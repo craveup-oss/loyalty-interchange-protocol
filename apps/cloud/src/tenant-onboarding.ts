@@ -31,7 +31,7 @@ export type RotatedTenantCredentials = RotatedEnvironmentCredentials;
  * deprecated root runtime key is never handed out.
  */
 export interface TenantOnboardingTarget {
-  /** Base URL of the control plane, e.g. https://crave-loyalty-development.onrender.com */
+  /** Base URL of the control plane, e.g. https://loyalty-development.example.com */
   cloudUrl: string;
   /** Per-operator API key (`lip_ok_...`). The shared key is not accepted. */
   apiKey: string;

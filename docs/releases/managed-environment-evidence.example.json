@@ -4,7 +4,7 @@
   "environments": {
     "development": {
       "serviceId": "srv-crave-loyalty-development",
-      "hostname": "crave-loyalty-development.onrender.com",
+      "hostname": "loyalty-development.example.com",
       "neonProjectId": "neon-development-project",
       "neonBranchId": "br-development-main",
       "connectionMode": "direct",
@@ -49,7 +49,7 @@
     },
     "sandbox": {
       "serviceId": "srv-crave-loyalty-sandbox",
-      "hostname": "crave-loyalty-sandbox.onrender.com",
+      "hostname": "loyalty-sandbox.example.com",
       "neonProjectId": "neon-sandbox-project",
       "neonBranchId": "br-sandbox-main",
       "connectionMode": "direct",
@@ -94,7 +94,7 @@
     },
     "production": {
       "serviceId": "srv-crave-loyalty-production",
-      "hostname": "crave-loyalty-production.onrender.com",
+      "hostname": "loyalty-production.example.com",
       "neonProjectId": "neon-production-project",
       "neonBranchId": "br-production-main",
       "connectionMode": "direct",

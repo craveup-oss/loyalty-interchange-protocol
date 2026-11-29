@@ -307,7 +307,7 @@ clusters as a migration):
    ```bash
    LIP_CLOUD_API_KEY=<shared key> npm run cloud:operator -- create \
      --cloud-url https://<service>.onrender.com \
-     --subject alvin@craveup.com --email alvin@craveup.com \
+     --subject <operator-email> --email <operator-email> \
      --role platform-admin
    ```
 

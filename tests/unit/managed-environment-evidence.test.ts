@@ -22,7 +22,7 @@ describe("managed environment release evidence", () => {
       ...environments["sandbox"],
       controlPlaneDatabaseFingerprint: "1122334455667788",
       dataPlaneDatabaseFingerprint: "1122334455667788",
-      hostname: "crave-loyalty-development.onrender.com",
+      hostname: "loyalty-development.example.com",
       neonBranchId: "br-development-main",
       neonProjectId: "neon-development-project",
       serviceId: "srv-crave-loyalty-development"
@@ -40,7 +40,7 @@ describe("managed environment release evidence", () => {
     const environments = document["environments"] as Record<string, Record<string, unknown>>;
     environments["development"] = {
       ...environments["sandbox"],
-      hostname: "crave-loyalty-development.onrender.com",
+      hostname: "loyalty-development.example.com",
       neonBranchId: "br-development-main",
       neonProjectId: "neon-development-project",
       serviceId: "srv-crave-loyalty-development"

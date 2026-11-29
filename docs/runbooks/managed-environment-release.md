@@ -80,7 +80,7 @@ does not by itself prove end-to-end order settlement.
 6. Verify the exact candidate:
 
    ```bash
-   LIP_DEPLOYMENT_URL=https://crave-loyalty-sandbox.onrender.com \
+   LIP_DEPLOYMENT_URL=https://loyalty-sandbox.example.com \
    LIP_EXPECTED_ENVIRONMENT=sandbox \
    LIP_EXPECTED_RELEASE=<git-commit> \
    LIP_CLOUD_OPERATOR_KEY=lip_ok_... \

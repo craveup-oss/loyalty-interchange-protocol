@@ -51,8 +51,6 @@ import type {
 } from "./access-control.js";
 import {
   isDemoProgram,
-  removeSampleLocation,
-  sampleMemberIds,
   workspaceState,
   type WorkspaceState
 } from "./demo.js";
@@ -2561,7 +2559,20 @@ export function createReferenceRequestHandler(
         const actor = await adminActor(request, options, adminSessions);
 
         if (method === "PUT" && path === "/admin/api/v1/program/draft") {
-          sendJson(response, 200, await programManagement.saveDraft(values["program"], actor));
+          const expectedDraft = values["expected_draft_version"];
+          if (expectedDraft !== undefined && (!Number.isInteger(expectedDraft) || (expectedDraft as number) < 0)) {
+            throw new TransportError(
+              422,
+              "validation_failed",
+              "Request validation failed",
+              "expected_draft_version must be a whole number, or 0 when no draft exists"
+            );
+          }
+          sendJson(response, 200, await programManagement.saveDraft(
+            values["program"],
+            actor,
+            expectedDraft as number | undefined
+          ));
           return;
         }
         if (method === "DELETE" && path === "/admin/api/v1/program/draft") {
@@ -2598,17 +2609,11 @@ export function createReferenceRequestHandler(
               "expected_draft_version must be a positive integer"
             );
           }
-          const replaceSampleData = values["replace_sample_data"] === true;
-          const published = await programManagement.publish(
+          sendJson(response, 200, await programManagement.publish(
             expectedVersion as number,
             actor,
-            { replaceSampleData }
-          );
-          if (replaceSampleData) {
-            await options.admin?.customerData?.removeMembers(sampleMemberIds());
-            if (options.admin?.locations) await removeSampleLocation(options.admin.locations, actor);
-          }
-          sendJson(response, 200, published);
+            { replaceSampleData: values["replace_sample_data"] === true }
+          ));
           return;
         }
         if (method === "POST" && path === "/admin/api/v1/program/rollback") {

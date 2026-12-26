@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { buildProgramFromSetup } from "@loyalty-interchange/reference";
-import { createPostgresProtocolPlatform } from "@loyalty-interchange/server";
+import { describe, expect, it, vi } from "vitest";
+import { LoyaltyEngine, buildProgramFromSetup } from "@loyalty-interchange/reference";
+import { createDemoProgram, createPostgresProtocolPlatform } from "@loyalty-interchange/server";
 import { makeEnroll, makeMembershipProgram } from "../fixtures.js";
 
 const postgresDescribe = process.env["LIP_TEST_POSTGRES_URL"] ? describe : describe.skip;
@@ -147,6 +147,54 @@ postgresDescribe("Postgres protocol platform with admin services", () => {
       expect(inUse.engine.exportState().members).toHaveLength(7);
     } finally {
       await inUse.close();
+    }
+  });
+
+  it("finishes an interrupted sample replacement, or undoes it for a real guest", async () => {
+    const connectionString = process.env["LIP_TEST_POSTGRES_URL"]!;
+    const open = (tenantId: string) => createPostgresProtocolPlatform({ connectionString, tenantId });
+    const interrupt = async (tenantId: string, realGuest: boolean): Promise<void> => {
+      const platform = await open(tenantId);
+      const report = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const samples = platform.engine.exportState();
+        const { draft } = await platform.programs.saveDraft(
+          { ...createDemoProgram(), name: "Corner Coffee" }, "test"
+        );
+        vi.spyOn(platform.customerData, "removeMembers").mockRejectedValueOnce(new Error("crash"));
+        await platform.programs.publish(draft!.version, "test", { replaceSampleData: true });
+        const scratch = new LoyaltyEngine(createDemoProgram(), { state: samples });
+        if (realGuest) scratch.enroll(makeEnroll("real-guest"));
+        const stored = await platform.store.load();
+        await platform.store.save(scratch.exportState(), stored!.revision);
+      } finally {
+        report.mockRestore();
+        await platform.close();
+      }
+    };
+
+    const sampleTenant = `test-platform-${randomUUID()}`;
+    await interrupt(sampleTenant, false);
+    const finished = await open(sampleTenant);
+    try {
+      expect(finished.programs.activeProgram().name).toBe("Corner Coffee");
+      expect(finished.engine.exportState().members).toEqual([]);
+      expect(finished.customerData.snapshot().profiles).toEqual([]);
+      expect(finished.locations.listLocations()).toEqual([]);
+      expect(finished.programs.sampleRemovalPending()).toBe(false);
+    } finally {
+      await finished.close();
+    }
+
+    const guestTenant = `test-platform-${randomUUID()}`;
+    await interrupt(guestTenant, true);
+    const undone = await open(guestTenant);
+    try {
+      expect(undone.programs.activeProgram().name).toBe("Demo Foodservice Rewards");
+      expect(undone.engine.exportState().members).toHaveLength(7);
+      expect(undone.programs.sampleRemovalPending()).toBe(false);
+    } finally {
+      await undone.close();
     }
   });
 });

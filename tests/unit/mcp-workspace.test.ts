@@ -4,7 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { RunningServer } from "@loyalty-interchange/server";
 import { startMockServer } from "../../packages/cli/src/mock.js";
 import { createLipMcpServer } from "../../packages/mcp/src/server.js";
-import { workspaceConnection } from "../../packages/mcp/src/workspace.js";
+import { WorkspaceClient, workspaceConnection, type SetupAnswers } from "../../packages/mcp/src/workspace.js";
 
 const answers = {
   restaurant_name: "Corner Coffee",
@@ -51,6 +51,23 @@ describe("operating a workspace through MCP", () => {
     expect(status).toContain("Unpublished draft: version");
     expect(await tool("lip_draft_program", answers)).toContain("Not saved");
     expect(await tool("lip_draft_program", { ...answers, replace_draft: true })).toContain("Draft saved");
+  });
+
+  it("does not overwrite a draft that appeared while it was working", async () => {
+    let raced = false;
+    const racing: typeof fetch = async (input, init) => {
+      if (init?.method === "PUT" && !raced) {
+        raced = true;
+        await tool("lip_draft_program", { ...answers, restaurant_name: "Other Agent", replace_draft: true });
+      }
+      return fetch(input, init);
+    };
+    const workspace = new WorkspaceClient(workspaceConnection(), racing);
+    expect(await workspace.draft(answers as SetupAnswers, true)).toMatch(/^Not saved\..*changed/);
+    const snapshot = await fetch(`${running.url}/admin/api/v1/snapshot`, {
+      headers: { authorization: "Bearer lip-dev-key" }
+    }).then((response) => response.json()) as any;
+    expect(snapshot.program_management.draft.program.name).toBe("Other Agent Rewards");
   });
 
   it("offers no way to publish", async () => {

@@ -68,6 +68,10 @@ npm run lip -- quickstart --reset
 npm run lip -- quickstart --reset --no-seed
 ```
 
+Each SQLite database belongs to one running server. A second server on the same
+database stops with an error instead of overwriting its guests. Stop the first
+server, or choose another file with `--database`.
+
 `--reset` is intentionally explicit. A normal process restart hydrates members,
 balances, point lots, reservations, ledger entries, adjustments, and idempotency
 records from the existing database.

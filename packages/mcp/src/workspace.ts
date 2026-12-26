@@ -53,6 +53,12 @@ interface Preview {
   };
 }
 
+class WorkspaceRequestError extends Error {
+  public constructor(message: string, public readonly status: number) {
+    super(message);
+  }
+}
+
 export class WorkspaceClient {
   public constructor(
     private readonly connection: WorkspaceConnection,
@@ -85,7 +91,15 @@ export class WorkspaceClient {
       return `Not saved. Draft version ${existing.version} already exists. Ask the user before replacing it, then retry with replace_draft: true.`;
     }
     const preview = await this.requestPreview(answers);
-    await this.request("PUT", "program/draft", { program: preview.program });
+    try {
+      await this.request("PUT", "program/draft", {
+        program: preview.program,
+        expected_draft_version: existing?.version ?? 0
+      });
+    } catch (error) {
+      if (!(error instanceof WorkspaceRequestError) || error.status !== 409) throw error;
+      return "Not saved. Someone else changed the draft while this one was being prepared. Check lip_workspace_status, then ask the user which draft to keep.";
+    }
     return [
       "Draft saved. It is NOT live, and this tool cannot publish it.",
       this.describe(preview),
@@ -130,7 +144,10 @@ export class WorkspaceClient {
     }
     if (!response.ok) {
       const problem = await response.json().catch(() => undefined) as { detail?: string; title?: string } | undefined;
-      throw new Error(problem?.detail ?? problem?.title ?? `Loyalty Interchange returned HTTP ${response.status}`);
+      throw new WorkspaceRequestError(
+        problem?.detail ?? problem?.title ?? `Loyalty Interchange returned HTTP ${response.status}`,
+        response.status
+      );
     }
     return await response.json() as T;
   }

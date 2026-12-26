@@ -1,9 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildProgramFromSetup, type ProgramSetupAnswers } from "@loyalty-interchange/reference";
-import { createDemoPlatform, type DemoPlatform } from "@loyalty-interchange/server";
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildProgramFromSetup, type ProgramDefinition, type ProgramSetupAnswers } from "@loyalty-interchange/reference";
+import { createDemoPlatform, createDemoProgram, type DemoPlatform } from "@loyalty-interchange/server";
+import { SqliteStateStore } from "@loyalty-interchange/storage-sqlite";
 import { startMockServer } from "../../packages/cli/src/mock.js";
 import { makeEnroll } from "../fixtures.js";
 
@@ -25,9 +27,35 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
-async function publish(platform: DemoPlatform, replaceSampleData: boolean) {
-  const { draft } = await platform.programs.saveDraft(stampProgram, "test");
+async function publish(
+  platform: DemoPlatform,
+  replaceSampleData: boolean,
+  program: ProgramDefinition = stampProgram
+) {
+  const { draft } = await platform.programs.saveDraft(program, "test");
   return platform.programs.publish(draft!.version, "test", { replaceSampleData });
+}
+
+/** Copies the database as a crash at this moment would leave it. */
+function crashImage(name: string): string {
+  const image = join(directory, name);
+  const source = new Database(databasePath);
+  source.prepare("VACUUM INTO ?").run(image);
+  source.close();
+  return image;
+}
+
+async function expectFinishedReplacement(image: string, programName: string): Promise<void> {
+  for (let start = 0; start < 2; start += 1) {
+    const platform = await createDemoPlatform({ databasePath: image });
+    expect(platform.engine.inspectAdmin()).toMatchObject({
+      program: { name: programName }, summary: { active_members: 0, ledger_entries: 0 }
+    });
+    expect(platform.customerData.snapshot().profiles).toEqual([]);
+    expect(platform.locations.listLocations()).toEqual([]);
+    expect(platform.programs.sampleRemovalPending()).toBe(false);
+    await platform.close();
+  }
 }
 
 describe("replacing sample data", () => {
@@ -80,19 +108,113 @@ describe("replacing sample data", () => {
     await platform.close();
   });
 
-  it("finishes an interrupted replacement on the next start", async () => {
+  it("writes nothing when it refuses because of a real guest", async () => {
     const platform = await createDemoPlatform({ databasePath });
-    const sampleState = platform.engine.exportState();
-    await publish(platform, true);
-    platform.store.save(sampleState);
+    platform.engine.enroll(makeEnroll("real-guest"));
+    const { draft } = await platform.programs.saveDraft(stampProgram, "test");
+    const stored = (): unknown => {
+      const database = new Database(databasePath, { readonly: true });
+      const row = database.prepare(
+        "SELECT revision, value FROM lip_state WHERE state_key = 'reference:program-management'"
+      ).get();
+      database.close();
+      return row;
+    };
+    const before = stored();
+    await expect(platform.programs.publish(draft!.version, "test", { replaceSampleData: true }))
+      .rejects.toThrow(/not sample data/);
+    expect(stored()).toEqual(before);
+    await platform.close();
+  });
+
+  it.each([
+    ["a stamp card", stampProgram],
+    ["the same currency and units", { ...createDemoProgram(), name: "Corner Coffee Rewards" }]
+  ])("finishes a replacement with %s after a crash at either step", async (_label, program) => {
+    const platform = await createDemoPlatform({ databasePath });
+    const images: string[] = [];
+    const saveEngine = platform.store.save.bind(platform.store);
+    vi.spyOn(platform.store, "save").mockImplementationOnce((state) => {
+      images.push(crashImage("before-engine.db"));
+      saveEngine(state);
+    });
+    const removeMembers = platform.customerData.removeMembers.bind(platform.customerData);
+    vi.spyOn(platform.customerData, "removeMembers").mockImplementationOnce(async (ids) => {
+      images.push(crashImage("before-profiles.db"));
+      await removeMembers(ids);
+    });
+    await publish(platform, true, program);
     await platform.close();
 
-    const restarted = await createDemoPlatform({ databasePath });
-    expect(restarted.engine.inspectAdmin()).toMatchObject({
-      program: { name: "Corner Coffee Rewards" },
-      summary: { active_members: 0 }
+    expect(images).toHaveLength(2);
+    for (const image of [...images, databasePath]) {
+      await expectFinishedReplacement(image, "Corner Coffee Rewards");
+    }
+  });
+
+  it("keeps a guest who joined just before a crash and returns to the old program", async () => {
+    const platform = await createDemoPlatform({ databasePath });
+    let image = "";
+    vi.spyOn(platform.store, "save").mockImplementationOnce(() => {
+      image = crashImage("guest-joined.db");
     });
+    platform.engine.enroll(makeEnroll("real-guest"));
+    const withGuest = platform.engine.exportState();
+    platform.engine.replaceState({
+      ...withGuest,
+      members: withGuest.members.slice(0, 6),
+      identity_index: withGuest.identity_index.filter(([, id]) => id !== withGuest.members[6]![0]),
+      points: withGuest.points.filter(([id]) => id !== withGuest.members[6]![0])
+    });
+    await publish(platform, true);
+    await platform.close();
+    const store = new SqliteStateStore({ path: image, key: "demo-foodservice" });
+    store.save(withGuest);
+    store.close();
+
+    const restarted = await createDemoPlatform({ databasePath: image });
+    expect(restarted.engine.exportState().members).toHaveLength(7);
+    expect(restarted.programs.activeProgram().name).toBe("Demo Foodservice Rewards");
+    expect(restarted.programs.snapshot().draft?.program).toMatchObject({ name: "Corner Coffee Rewards" });
+    expect(restarted.programs.sampleRemovalPending()).toBe(false);
+    expect(restarted.customerData.snapshot().profiles.length).toBeGreaterThanOrEqual(6);
     await restarted.close();
+  });
+
+  it("does not expose the pending marker", async () => {
+    const platform = await createDemoPlatform({ databasePath });
+    vi.spyOn(platform.customerData, "removeMembers").mockRejectedValueOnce(new Error("disk full"));
+    const report = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const published = await publish(platform, true);
+    expect(published.active_program.name).toBe("Corner Coffee Rewards");
+    expect(platform.programs.sampleRemovalPending()).toBe(true);
+    expect(JSON.stringify(platform.programs.snapshot())).not.toContain("sample_removal");
+    expect(report).toHaveBeenCalledWith(expect.stringContaining("disk full"));
+    report.mockRestore();
+    await platform.close();
+    await expectFinishedReplacement(databasePath, "Corner Coffee Rewards");
+  });
+});
+
+describe("one server per database", () => {
+  it("refuses a second server, even with reset, and keeps the guests", async () => {
+    const platform = await createDemoPlatform({ databasePath });
+    platform.engine.enroll(makeEnroll("real-bob"));
+    platform.store.save(platform.engine.exportState());
+    await expect(createDemoPlatform({ databasePath })).rejects.toThrow(/already in use/);
+    await expect(createDemoPlatform({ databasePath, reset: true })).rejects.toThrow(/already in use/);
+    await platform.close();
+
+    const reopened = await createDemoPlatform({ databasePath });
+    expect(reopened.engine.exportState().members).toHaveLength(7);
+    await reopened.close();
+  });
+
+  it("releases the database when startup fails", async () => {
+    await expect(createDemoPlatform({
+      databasePath, program: { ...stampProgram, currency: "dollars" }
+    })).rejects.toThrow(/invalid/i);
+    await (await createDemoPlatform({ databasePath })).close();
   });
 });
 
@@ -120,6 +242,12 @@ describe("setup over HTTP", () => {
       expect((await call("GET", "snapshot")).body.program.name).toBe("Demo Foodservice Rewards");
 
       const draft = await call("PUT", "program/draft", { program: preview.body.program });
+      expect((await call("PUT", "program/draft", {
+        program: preview.body.program, expected_draft_version: 0
+      })).status).toBe(409);
+      expect((await call("PUT", "program/draft", {
+        program: preview.body.program, expected_draft_version: "latest"
+      })).status).toBe(422);
       expect((await call("POST", "program/publish", {
         expected_draft_version: draft.body.draft.version,
         replace_sample_data: true

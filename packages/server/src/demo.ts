@@ -6,6 +6,7 @@ import {
   type LoyaltyEngineState,
   type ProgramDefinition
 } from "@loyalty-interchange/reference";
+import type { CustomerDataService } from "./customer-data.js";
 import type { LocationDirectoryService } from "./locations.js";
 
 const DEMO_IDENTITY_ISSUER = "demo-crm";
@@ -28,7 +29,7 @@ export function isSampleState({ members }: LoyaltyEngineState): boolean {
   );
 }
 
-export function sampleMemberIds(): ReadonlySet<string> {
+function sampleMemberIds(): ReadonlySet<string> {
   return new Set(demoMembers.map(({ memberId }) => memberId));
 }
 
@@ -55,8 +56,7 @@ export function withoutLoyaltyHistory(state: LoyaltyEngineState): LoyaltyEngineS
   };
 }
 
-/** Clears the engine, refusing if any guest is not built-in sample data. */
-export function clearSampleData(engine: LoyaltyEngine): void {
+export function assertOnlySampleData(engine: LoyaltyEngine): void {
   if (workspaceState(engine) === "in_use") {
     throw new EngineError(
       "conflict",
@@ -64,10 +64,28 @@ export function clearSampleData(engine: LoyaltyEngine): void {
       409
     );
   }
+}
+
+/** Clears the engine, refusing if any guest is not built-in sample data. */
+export function clearSampleData(engine: LoyaltyEngine): void {
+  assertOnlySampleData(engine);
   engine.replaceState(withoutLoyaltyHistory(engine.exportState()));
 }
 
-export async function removeSampleLocation(
+/** Removes sample profiles and the sample location once their guests are gone. */
+export async function removeSampleRecords(
+  engine: LoyaltyEngine,
+  customerData: CustomerDataService,
+  locations: LocationDirectoryService,
+  actor: string
+): Promise<void> {
+  const sampleIds = sampleMemberIds();
+  if (engine.exportState().members.some(([memberId]) => sampleIds.has(memberId))) return;
+  await customerData.removeMembers(sampleIds);
+  await removeSampleLocation(locations, actor);
+}
+
+async function removeSampleLocation(
   locations: LocationDirectoryService,
   actor: string
 ): Promise<void> {

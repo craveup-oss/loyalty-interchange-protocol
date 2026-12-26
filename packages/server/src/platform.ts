@@ -11,7 +11,7 @@ import {
   type ProgramDefinition
 } from "@loyalty-interchange/reference";
 import type { AsyncStateStore } from "@loyalty-interchange/storage";
-import { AsyncSqliteStateStore, SqliteStateStore } from "@loyalty-interchange/storage-sqlite";
+import { AsyncSqliteStateStore, SqliteStateStore, lockSqliteDatabase } from "@loyalty-interchange/storage-sqlite";
 import {
   PostgresEngineRepository,
   PostgresJsonStateStore,
@@ -19,10 +19,12 @@ import {
   createPostgresPool
 } from "@loyalty-interchange/storage-postgres";
 import {
+  assertOnlySampleData,
   clearSampleData,
   createDemoProgram,
   isDemoProgram,
   isSampleState,
+  removeSampleRecords,
   seedDemoData,
   seedDemoLocations,
   withoutLoyaltyHistory
@@ -34,7 +36,11 @@ import { AccessControlService, type AccessControlState } from "./access-control.
 import { EventedLoyaltyEngine } from "./evented-engine.js";
 import { EngagementService, type EngagementState } from "./engagement.js";
 import { LocationDirectoryService, type LocationDirectoryState } from "./locations.js";
-import { ProgramManagementService, type ProgramManagementState } from "./program-management.js";
+import {
+  ProgramManagementService,
+  type ProgramManagementState,
+  type ProgramPublisher
+} from "./program-management.js";
 import { TelemetryService, type TelemetryState } from "./telemetry.js";
 import { WebhookOutboxJournal, type WebhookOutboxState } from "./webhook-outbox.js";
 import { WebhookHistoryJournal, type WebhookHistoryState } from "./webhook-history.js";
@@ -43,9 +49,9 @@ import { WebhookDispatcher, type WebhookSubscription } from "./webhooks.js";
 
 /**
  * A publish that replaces sample data persists the program before the emptied
- * engine. If the process stops in between, finish the replacement on boot.
+ * engine. A read in between sees the workspace as already emptied.
  */
-function retargetStoredState(
+function retargetForRead(
   state: LoyaltyEngineState,
   previous: ProgramDefinition,
   next: ProgramDefinition
@@ -189,7 +195,49 @@ function discoverAdminAssetRoot(): string | undefined {
   return candidates.find((candidate) => existsSync(candidate));
 }
 
+/**
+ * Brings the stored engine in line with the published program. An interrupted
+ * sample replacement is completed, or undone if a real guest joined first.
+ * Returns undefined when the state belongs to a program that is not on record.
+ */
+async function settleStoredState(
+  stored: LoyaltyEngineState,
+  programs: ProgramManagementService
+): Promise<LoyaltyEngineState | undefined> {
+  const pending = programs.sampleRemovalPending();
+  const state = pending && isSampleState(stored) ? withoutLoyaltyHistory(stored) : stored;
+  const program = programs.activeProgram();
+  if (state.program_fingerprint === programDefinitionFingerprint(program)) return state;
+  const previous = programs.programForFingerprint(state.program_fingerprint);
+  if (!previous) return undefined;
+  if (pending && state.members.length > 0) {
+    await programs.revertInterruptedPublish();
+    return state;
+  }
+  return retargetProgramState(state, previous, program);
+}
+
 export async function createDemoPlatform(options: DemoPlatformOptions): Promise<DemoPlatform> {
+  const release = lockSqliteDatabase(options.databasePath);
+  try {
+    const platform = await openDemoPlatform(options);
+    return {
+      ...platform,
+      close: async () => {
+        try {
+          await platform.close();
+        } finally {
+          release();
+        }
+      }
+    };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
+async function openDemoPlatform(options: DemoPlatformOptions): Promise<DemoPlatform> {
   const configuredProgram = options.program ?? createDemoProgram();
   const programs = await ProgramManagementService.create({
     store: new AsyncSqliteStateStore<ProgramManagementState>({
@@ -199,7 +247,7 @@ export async function createDemoPlatform(options: DemoPlatformOptions): Promise<
     initialProgram: configuredProgram,
     ...(options.reset ? { reset: true } : {})
   });
-  const program = programs.activeProgram();
+  let program = programs.activeProgram();
   const store = new SqliteStateStore<LoyaltyEngineState>({
     path: options.databasePath,
     key: program.program_id
@@ -217,12 +265,11 @@ export async function createDemoPlatform(options: DemoPlatformOptions): Promise<
   try {
     if (options.reset) store.clear();
     let state = store.load();
-    if (state && state.program_fingerprint !== programDefinitionFingerprint(program)) {
-      const previousProgram = programs.programForFingerprint(state.program_fingerprint);
-      if (previousProgram) {
-        state = retargetStoredState(state, previousProgram, program);
-        store.save(state);
-      }
+    if (state) {
+      const settled = await settleStoredState(state, programs);
+      program = programs.activeProgram();
+      if (settled && settled !== state) store.save(settled);
+      state = settled ?? state;
     }
     webhookSubscriptionStore = new WebhookSubscriptionJournal({
       store: new AsyncSqliteStateStore<WebhookSubscriptionState>({
@@ -337,7 +384,9 @@ export async function createDemoPlatform(options: DemoPlatformOptions): Promise<
       ...(options.reset ? { reset: true } : {})
     });
     if (options.seed !== false && !options.program && isDemoProgram(program)) await seedDemoLocations(locations);
-    programs.bindPublisher((nextProgram, { replaceSampleData }) => {
+    const sampleProfiles = customerData;
+    const sampleLocations = locations;
+    const apply: ProgramPublisher["apply"] = (nextProgram, { replaceSampleData }) => {
       const previousProgram = engine.getProgramDefinition();
       const previousState = engine.exportState();
       try {
@@ -352,7 +401,14 @@ export async function createDemoPlatform(options: DemoPlatformOptions): Promise<
         restoreEngine(engine, previousProgram, previousState);
         throw error;
       }
-    }, () => engine.hasHistory());
+    };
+    programs.bindPublisher({
+      apply,
+      hasHistory: () => engine.hasHistory(),
+      assertOnlySampleData: () => assertOnlySampleData(engine),
+      removeSampleRecords: (actor) => removeSampleRecords(engine, sampleProfiles, sampleLocations, actor)
+    });
+    await programs.finishSampleRemoval();
     dispatcher.resumePending();
     store.save(engine.exportState());
     const adminAssetRoot = options.adminAssetRoot ?? discoverAdminAssetRoot();
@@ -442,7 +498,7 @@ export async function createPostgresProtocolPlatform(
       initialProgram: configuredProgram,
       ...(options.reset ? { reset: true } : {})
     });
-    const program = programs.activeProgram();
+    let program = programs.activeProgram();
     store = new PostgresEngineRepository({
       pool,
       tenantId,
@@ -450,19 +506,17 @@ export async function createPostgresProtocolPlatform(
     });
     if (options.reset) await store.clear();
     let stored = await store.load();
-    if (
-      stored &&
-      stored.state.program_fingerprint !== programDefinitionFingerprint(program)
-    ) {
-      const previousProgram = programs.programForFingerprint(stored.state.program_fingerprint);
-      if (!previousProgram) {
+    if (stored) {
+      const settled = await settleStoredState(stored.state, programs);
+      program = programs.activeProgram();
+      if (!settled) {
         throw new Error(
           "Postgres engine state uses a different program definition; publish a compatible migration or reset explicitly"
         );
       }
-      const retargeted = retargetStoredState(stored.state, previousProgram, program);
-      const revision = await store.save(retargeted, stored.revision);
-      stored = { state: retargeted, revision };
+      if (settled !== stored.state) {
+        stored = { state: settled, revision: await store.save(settled, stored.revision) };
+      }
     }
 
     subscriptionJournal = new WebhookSubscriptionJournal({
@@ -552,7 +606,7 @@ export async function createPostgresProtocolPlatform(
             "Stored engine state uses an unknown program definition; cannot serve a read snapshot"
           );
         }
-        snapshotState = retargetStoredState(snapshotState, previousProgram, activeProgram);
+        snapshotState = retargetForRead(snapshotState, previousProgram, activeProgram);
       }
       const scratch = new LoyaltyEngine(
         activeProgram,
@@ -615,7 +669,9 @@ export async function createPostgresProtocolPlatform(
     if (options.seed !== false && !options.program && isDemoProgram(program)) await seedDemoLocations(locations);
     const boundCampaigns = campaigns;
     const boundMemberships = memberships;
-    programs.bindPublisher(async (nextProgram, { replaceSampleData }) => {
+    const sampleProfiles = customerData;
+    const sampleLocations = locations;
+    const apply: ProgramPublisher["apply"] = async (nextProgram, { replaceSampleData }) => {
       const previousProgram = engine.getProgramDefinition();
       let previousState = engine.exportState();
       try {
@@ -632,7 +688,14 @@ export async function createPostgresProtocolPlatform(
         restoreEngine(engine, previousProgram, previousState);
         throw error;
       }
-    }, () => engine.hasHistory());
+    };
+    programs.bindPublisher({
+      apply,
+      hasHistory: () => engine.hasHistory(),
+      assertOnlySampleData: () => readEngineSnapshot(assertOnlySampleData),
+      removeSampleRecords: (actor) => removeSampleRecords(engine, sampleProfiles, sampleLocations, actor)
+    });
+    await programs.finishSampleRemoval();
     dispatcher.resumePending();
 
     const adminAssetRoot = options.adminAssetRoot ?? discoverAdminAssetRoot();

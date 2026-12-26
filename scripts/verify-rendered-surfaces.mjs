@@ -284,6 +284,9 @@ try {
   writeFileSync(join(outputDirectory, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify({ ok: true, outputDirectory, report }, null, 2));
 } finally {
+  // Chrome keeps writing to its profile until it has exited.
+  const chromeExited = new Promise((done) => processHandle.once("exit", done));
   processHandle.kill("SIGTERM");
+  await chromeExited;
   rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

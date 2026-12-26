@@ -54,12 +54,15 @@ row-level security and a database role named `lip_tenant_runtime`. The upgrade
 runs in one transaction, so if it fails, 0.1.2 still starts on the same
 database.
 
-If the database user cannot create roles, startup stops with instructions. An
-administrator runs this once, replacing `your_database_user`:
+If the database user cannot create that role or does not own the schema, startup
+stops with instructions. An administrator runs this in the loyalty database,
+replacing `your_database_user` and, if needed, `public`. Skip the first line if
+the role already exists:
 
 ```sql
 CREATE ROLE lip_tenant_runtime NOLOGIN NOBYPASSRLS;
 GRANT lip_tenant_runtime TO your_database_user;
+GRANT USAGE ON SCHEMA public TO lip_tenant_runtime;
 ```
 
 Postgres mode also refuses pooled URLs, the default `lip-dev-key`, and short

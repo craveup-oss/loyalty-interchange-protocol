@@ -52,7 +52,8 @@ support is contractual and separate.
 
 The release job validates `NPM_TOKEN` with `npm whoami` and confirms read-write
 access to the existing protocol package before installing dependencies or
-building artifacts. Store the token only in the GitHub `npm` environment. A
-missing, blank, expired, or incorrectly scoped token must fail this preflight,
-which dry runs also perform; rotate
-it rather than bypassing the gate or moving an existing tag.
+building artifacts. Dry runs perform the same check. A missing, blank, or
+expired token fails it; rotate the token rather than bypassing the gate or
+moving an existing tag. It cannot prove that the token may create packages, so
+grant the whole `@loyalty-interchange` scope. Store the token only in the GitHub
+`npm` environment.

@@ -7,7 +7,7 @@ If this is your first time in the repo, start with
 [Getting started](getting-started.md). This page adds validation, Docker, reset,
 and conformance details.
 
-Canonical source: [`craveup-oss/loyalty-interchange-protocol`](https://github.com/craveup-oss/loyalty-interchange-protocol).
+Canonical source: [`craveup-oss/openregulars`](https://github.com/craveup-oss/openregulars).
 
 ## 1. Install and start
 
@@ -16,8 +16,8 @@ Use npm for source installs. This repo uses npm workspaces and
 is intentionally migrated later.
 
 ```sh
-git clone https://github.com/craveup-oss/loyalty-interchange-protocol.git
-cd loyalty-interchange-protocol
+git clone https://github.com/craveup-oss/openregulars.git
+cd openregulars
 npm install
 npm start
 ```

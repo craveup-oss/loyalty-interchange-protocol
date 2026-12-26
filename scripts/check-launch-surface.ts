@@ -2,6 +2,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { extname, join, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
+const siteUrl = "https://craveup-oss.github.io/openregulars/";
 const failures: string[] = [];
 
 const readme = await readFile(join(root, "README.md"), "utf8");
@@ -16,7 +17,7 @@ for (const competitorName of prohibitedReadmeCompetitorNames) {
 }
 for (const [needle, label] of [
   ["docs/images/readme/hero.png", "verified Admin visual"],
-  ["https://opensource-loyalty.vercel.app/#walkthrough", "browser walkthrough call to action"],
+  [`${siteUrl}#walkthrough`, "browser walkthrough call to action"],
   ["Run checkout through refund in your browser", "primary newcomer path"]
 ] as const) requireText(readme, needle, `README ${label}`);
 const readmeAdminVisual = await readFile(join(root, "docs/images/readme/hero.png")).catch(() => undefined);
@@ -43,7 +44,7 @@ async function files(directory: string): Promise<string[]> {
 
 const landing = await readFile(join(root, "landing/index.html"), "utf8");
 for (const [needle, label] of [
-  ['rel="canonical" href="https://opensource-loyalty.vercel.app/"', "canonical URL"],
+  [`rel="canonical" href="${siteUrl}"`, "canonical URL"],
   ['type="application/ld+json"', "structured data"],
   ['id="walkthrough"', "browser walkthrough"],
   ["Evaluate", "evaluate step"],
@@ -88,8 +89,8 @@ try {
 const robots = await readFile(join(root, "landing/robots.txt"), "utf8");
 const sitemap = await readFile(join(root, "landing/sitemap.xml"), "utf8");
 requireText(robots, "Allow: /", "robots.txt");
-requireText(robots, "https://opensource-loyalty.vercel.app/sitemap.xml", "robots.txt sitemap");
-requireText(sitemap, "<loc>https://opensource-loyalty.vercel.app/</loc>", "sitemap canonical");
+requireText(robots, `${siteUrl}sitemap.xml`, "robots.txt sitemap");
+requireText(sitemap, `<loc>${siteUrl}</loc>`, "sitemap canonical");
 
 const technicalPages = [
   "docs/open-source-loyalty-api.md",

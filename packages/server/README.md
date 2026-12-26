@@ -2,7 +2,7 @@
 
 HTTP reference binding for OpenRegulars.
 
-Part of [OpenRegulars](https://github.com/craveup-oss/loyalty-interchange-protocol)
+Part of [OpenRegulars](https://github.com/craveup-oss/openregulars)
 — an open, vendor-neutral loyalty protocol and reference platform for
 restaurant, QSR, coffee, and franchise ordering systems.
 
@@ -15,7 +15,7 @@ npm install @loyalty-interchange/server
 ## Documentation
 
 - Docs site: https://loyalty-interchange.mintlify.app
-- Source and issues: https://github.com/craveup-oss/loyalty-interchange-protocol
+- Source and issues: https://github.com/craveup-oss/openregulars
 - npm scope: https://www.npmjs.com/org/loyalty-interchange
 
 ## License

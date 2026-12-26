@@ -6,7 +6,7 @@
   <a href="https://www.npmjs.com/org/loyalty-interchange"><img src="https://img.shields.io/npm/v/%40loyalty-interchange%2Fsdk?logo=npm&label=npm&color=16A34A" alt="npm version" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-16A34A" alt="License: Apache-2.0" /></a>
   <a href="https://loyalty-interchange.mintlify.app"><img src="https://img.shields.io/badge/docs-read-16A34A" alt="Documentation" /></a>
-  <a href="https://github.com/craveup-oss/loyalty-interchange-protocol/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-181717?logo=github" alt="GitHub Discussions" /></a>
+  <a href="https://github.com/craveup-oss/openregulars/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-181717?logo=github" alt="GitHub Discussions" /></a>
   <img src="https://img.shields.io/badge/protocol-working%20draft%200.1-orange" alt="Protocol status: working draft 0.1" />
 </p>
 
@@ -16,7 +16,7 @@
   Open source. Run points, stamps, and rewards on your own server, with your own guest data. Set it up in a few questions, change it by asking your AI assistant, and keep balances right when orders are retried or refunded.
 </p>
 
-<h3 align="center"><a href="#install"><ins>Install OpenRegulars</ins></a> &nbsp;·&nbsp; <a href="https://opensource-loyalty.vercel.app/#walkthrough"><ins>Run checkout through refund in your browser →</ins></a></h3>
+<h3 align="center"><a href="#install"><ins>Install OpenRegulars</ins></a> &nbsp;·&nbsp; <a href="https://craveup-oss.github.io/openregulars/#walkthrough"><ins>Run checkout through refund in your browser →</ins></a></h3>
 
 <p align="center">
   <img src="docs/images/readme/hero.png" alt="OpenRegulars Admin showing members, points, tiers, and recent activity, with the guest wallet on a phone in front" width="960" />
@@ -90,11 +90,11 @@ See each point earned, spent, or taken back, and the order behind it. Entries ar
 
 An order sent twice with the same key counts once. A refund takes back the points it earned, and a failed payment can release the reserved reward.
 
-[Try it in your browser →](https://opensource-loyalty.vercel.app/#walkthrough) · [Docs →](docs/restaurant-checkout-and-refunds.md)
+[Try it in your browser →](https://craveup-oss.github.io/openregulars/#walkthrough) · [Docs →](docs/restaurant-checkout-and-refunds.md)
 
 </td>
 <td width="50%">
-  <a href="https://opensource-loyalty.vercel.app/#walkthrough"><img src="docs/images/readme/checkout.png" alt="The browser walkthrough after a partial refund, showing the request, response, and balance" width="100%" /></a>
+  <a href="https://craveup-oss.github.io/openregulars/#walkthrough"><img src="docs/images/readme/checkout.png" alt="The browser walkthrough after a partial refund, showing the request, response, and balance" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -155,7 +155,7 @@ not an uptime guarantee.
 Paste this into Claude Code, Codex, or Cursor:
 
 ```text
-Install https://github.com/craveup-oss/loyalty-interchange-protocol and open it.
+Install https://github.com/craveup-oss/openregulars and open it.
 Then ask about our current loyalty setup and compare the two in a table.
 ```
 
@@ -175,8 +175,8 @@ Then ask about our current loyalty setup and compare the two in a table.
 Requires Git and Node.js 22 or newer.
 
 ```bash
-git clone https://github.com/craveup-oss/loyalty-interchange-protocol.git
-cd loyalty-interchange-protocol
+git clone https://github.com/craveup-oss/openregulars.git
+cd openregulars
 npm install
 npm start
 ```
@@ -187,8 +187,8 @@ skip the browser. Your data stays in `.lip/` on your computer.
 ### With Docker
 
 ```bash
-git clone https://github.com/craveup-oss/loyalty-interchange-protocol.git
-cd loyalty-interchange-protocol
+git clone https://github.com/craveup-oss/openregulars.git
+cd openregulars
 docker compose up --build
 ```
 
@@ -206,9 +206,9 @@ npm install @loyalty-interchange/sdk
 npm packages can be older than this repository. Check the version before you
 rely on a new feature.
 
-OpenRegulars was called Loyalty Interchange Protocol. The repository, npm
-packages, `lip` commands, and `/lip/v1` API keep their original names, so
-existing integrations continue to work.
+OpenRegulars was called Loyalty Interchange Protocol. The npm packages, `lip`
+commands, and `/lip/v1` API keep their original names, so existing integrations
+continue to work. Old GitHub links redirect here.
 
 Next: [run and configure OpenRegulars](docs/running-lip.md) ·
 [deploy it](docs/deployment.md) · [API endpoints](docs/api-endpoints.md) ·
@@ -218,12 +218,12 @@ Next: [run and configure OpenRegulars](docs/running-lip.md) ·
 
 ## Community &amp; Support
 
-- **Questions and ideas:** [GitHub Discussions](https://github.com/craveup-oss/loyalty-interchange-protocol/discussions)
-- **Bugs:** [Open an issue](https://github.com/craveup-oss/loyalty-interchange-protocol/issues)
+- **Questions and ideas:** [GitHub Discussions](https://github.com/craveup-oss/openregulars/discussions)
+- **Bugs:** [Open an issue](https://github.com/craveup-oss/openregulars/issues)
 - **Try it with us:** [Design partner path](docs/design-partners.md) for teams with a real ordering or refund problem
 - **Security:** Report privately. See [SECURITY.md](SECURITY.md)
 - **Privacy:** [Telemetry](docs/telemetry.md) is off by default
-- **Show support:** [Star this repository](https://github.com/craveup-oss/loyalty-interchange-protocol)
+- **Show support:** [Star this repository](https://github.com/craveup-oss/openregulars)
 
 ---
 

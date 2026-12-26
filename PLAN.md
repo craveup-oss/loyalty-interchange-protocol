@@ -193,7 +193,7 @@ Repository work cannot check these boxes:
 - Verify anonymous GHCR pulls before advertising the container as public.
   Changing package visibility can be irreversible and organization-policy
   controlled, so it requires action-time owner confirmation.
-- Keep the verified Vercel canonical URL until the custom domain is live and
+- Keep the GitHub Pages canonical URL until the custom domain is live and
   independently verified; do not publish an aspirational DNS claim.
 - Do not claim Square or Toast partnership/certification from repository tests.
 

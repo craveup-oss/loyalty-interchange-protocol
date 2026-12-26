@@ -7,7 +7,7 @@ loyalty events, these guides cover the fastest path from zero to a correct
 implementation.
 
 Canonical source and install examples use
-[`craveup-oss/loyalty-interchange-protocol`](https://github.com/craveup-oss/loyalty-interchange-protocol).
+[`craveup-oss/openregulars`](https://github.com/craveup-oss/openregulars).
 
 OpenRegulars is not an identity provider. Your app or backend-for-frontend (BFF) owns
 customer sign-in; OpenRegulars owns the loyalty ledger. Agents should follow that split

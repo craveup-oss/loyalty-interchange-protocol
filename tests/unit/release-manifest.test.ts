@@ -107,7 +107,7 @@ describe("OpenRegulars release manifest", () => {
     expect(() =>
       validateLipReleaseManifest({
         ...manifest,
-        image: { ...manifest.image, reference: "ghcr.io/craveup-oss/opensource-loyalty:latest" }
+        image: { ...manifest.image, reference: "ghcr.io/craveup-oss/openregulars:latest" }
       })
     ).toThrow(/image\.reference/);
 
@@ -206,11 +206,11 @@ describe("OpenRegulars release manifest", () => {
   });
 
   it("normalizes supported GitHub remote URLs", () => {
-    expect(normalizeRepository("https://github.com/craveup-oss/loyalty-interchange-protocol.git")).toBe(
-      "craveup-oss/loyalty-interchange-protocol"
+    expect(normalizeRepository("https://github.com/craveup-oss/openregulars.git")).toBe(
+      "craveup-oss/openregulars"
     );
-    expect(normalizeRepository("git@github.com:craveup-oss/loyalty-interchange-protocol.git")).toBe(
-      "craveup-oss/loyalty-interchange-protocol"
+    expect(normalizeRepository("git@github.com:craveup-oss/openregulars.git")).toBe(
+      "craveup-oss/openregulars"
     );
   });
 
@@ -264,7 +264,7 @@ describe("OpenRegulars release manifest", () => {
         git: async (args) => {
           if (args.join(" ") === "rev-parse HEAD") return `${manifest.source.commit}\n`;
           if (args.join(" ") === "tag --points-at HEAD") return `${manifest.source.tag}\n`;
-          if (args.join(" ") === "remote get-url origin") return "https://github.com/craveup-oss/loyalty-interchange-protocol.git\n";
+          if (args.join(" ") === "remote get-url origin") return "https://github.com/craveup-oss/openregulars.git\n";
           throw new Error(`unexpected git args ${args.join(" ")}`);
         },
         npm: async (args) => {

@@ -4,6 +4,23 @@
 
 ## 0.3.0 - 2026-12-26
 
+### Upgrade from 0.1.2
+
+- **Update apps before the server.** The server now returns `location_id` on
+  ledger entries and reservations. The 0.1.2 SDK rejects unknown fields, so it
+  reports an error even though the points were posted or held. The 0.3.0 SDK
+  works with a 0.1.2 server.
+- **Postgres:** back up first and follow
+  [Upgrade from 0.1.2](docs/postgres.md#upgrade-from-012). The database user needs permission to create a
+  role, or an administrator must create it. Going back needs one SQL step.
+  Pooled URLs, the default API key, and short API keys are refused.
+- **Webhooks:** private and local network addresses are refused unless
+  `LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS=true`. Use that only for local work.
+- **SQLite:** existing databases open unchanged. `LIP_RESET=true` now clears
+  SQLite data too, so remove it before upgrading.
+
+### Changes
+
 - Fix `npm install && npm start` failing on a fresh clone.
 - Open Admin in the browser on `npm start`, sign in to local workspaces
   automatically, and use the next free port when 3210 is taken.
@@ -20,10 +37,17 @@
 - Allow a program to change currency or unit while no guest has activity.
 - Refuse to open a SQLite database that another server is using, so two servers
   cannot overwrite each other's guests.
+- Add a Square order adapter.
+- Add customer data, segment, and campaign tools, including guest erasure.
+- Add optional usage reporting. It is off by default and sends nothing until an
+  operator enables it and sets an address.
+- Enforce tenant isolation inside Postgres. A failed upgrade now rolls back
+  completely and says what the database administrator needs to run.
+- Block webhook delivery to private, local, and reserved network addresses.
 - Update dependencies to clear every known moderate, high, and critical `npm audit` finding.
   The MCP server now uses Zod 4.
-- Check the npm token during release dry runs, so a missing token is found
-  before a release is created.
+- Check the npm token during release dry runs, and let an interrupted publish
+  resume without republishing packages.
 - First npm release since 0.1.2. It also carries everything listed under 0.2.0,
   which was tagged on GitHub but never published to npm.
 

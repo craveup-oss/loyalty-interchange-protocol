@@ -110,10 +110,11 @@ proof before this manifest contract changes.
 
 Bump changed package versions and internal dependency ranges together, then
 publish a GitHub release. The release workflow verifies the repository and
-publishes packages in dependency order.
+publishes `adapter-kit` first, because it is new to npm, and skips any version
+already published. Rerun a failed job to finish a partial publish.
 
 The immutable GitHub `v0.2.0` release exists, but its two publish attempts
-stopped at the first npm package because the protected environment supplied no
+stopped at the first npm package because the `npm` environment supplied no
 `NPM_TOKEN`. No `0.2.0` package exists in the live registry, and its changes
 ship in `0.3.0`. Do not move or recreate that tag. Before creating a release,
 run the workflow with `dry_run` enabled, which also checks the token.

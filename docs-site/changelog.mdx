@@ -14,9 +14,30 @@ description: "Release notes and product updates for OpenRegulars"
     program, and a person publishes it.
   - SQLite databases refuse a second server, so two servers cannot overwrite
     each other's guests.
+  - A Square order adapter is included.
+  - Customer data, segment, and campaign tools are available, including guest
+    erasure.
+  - Optional usage reporting is off by default.
+  - Postgres enforces tenant isolation, and a failed upgrade rolls back
+    completely.
   - Dependencies are updated to clear known security findings.
   - First npm release since 0.1.2. It includes everything listed under 0.2.0,
     which was never published to npm.
+
+  ### Upgrade from 0.1.2
+
+  - **Update apps before the server.** The server now returns `location_id` on
+    ledger entries and reservations. The 0.1.2 SDK rejects unknown fields, so it
+    reports an error even though the points were posted or held. The 0.3.0 SDK
+    works with a 0.1.2 server.
+  - **Postgres:** back up first and follow
+    [Upgrade from 0.1.2](/guides/postgres#upgrade-from-0-1-2). The database user needs permission to create a
+    role, or an administrator must create it. Going back needs one SQL step.
+    Pooled URLs, the default API key, and short API keys are refused.
+  - **Webhooks:** private and local network addresses are refused unless
+    `LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS=true`. Use that only for local work.
+  - **SQLite:** existing databases open unchanged. `LIP_RESET=true` now clears
+    SQLite data too, so remove it before upgrading.
 </Update>
 
 <Update label="0.2.0" description="2026-08-15">

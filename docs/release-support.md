@@ -38,11 +38,11 @@ support is contractual and separate.
    npm run test:visual
    ```
 5. Merge only after the remote verify check passes.
-6. Confirm npm authorization in the protected `npm` environment before creating
+6. Confirm npm authorization in the `npm` environment before creating
    a release. Choose a new unused version, bump every changed package and exact
    internal dependency together, then tag that version at the reviewed merge
-   commit and publish the GitHub release. The release workflow publishes packages
-   in dependency order and attaches evidence.
+   commit and publish the GitHub release. The release workflow attaches evidence
+   and publishes each package that is not already on npm.
 7. Confirm npm package versions, docs, landing, image digest, release assets,
    and an anonymous `docker manifest inspect` of the versioned GHCR tag.
 8. If any confirmation fails, stop distribution and document the rollback or

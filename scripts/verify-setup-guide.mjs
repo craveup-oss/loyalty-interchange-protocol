@@ -86,7 +86,7 @@ try {
   await shot("9-program");
   await press("Save draft");
   const review = page.getByRole("region", { name: /Draft waiting for your review/ });
-  await review.getByText("8 stamps earns: Free coffee.").waitFor();
+  await review.getByText("8 stamps earns: Free coffee (free item worth up to $6).").waitFor();
   await shot("10-draft");
   await review.getByRole("button", { name: "Publish" }).click();
   await review.waitFor({ state: "detached" });

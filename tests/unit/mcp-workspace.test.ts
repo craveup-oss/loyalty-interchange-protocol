@@ -41,6 +41,7 @@ afterAll(async () => {
 describe("operating a workspace through MCP", () => {
   it("drafts from plain answers but leaves the live program alone", async () => {
     expect(await tool("lip_workspace_status")).toContain("6 (built-in samples)");
+    expect(await tool("lip_workspace_status")).toContain('"reward_id":"five-off"');
     expect(await tool("lip_preview_program", answers)).toContain("Orders to first reward: 10");
     expect(await tool("lip_workspace_status")).toContain("Unpublished draft: none");
 
@@ -54,6 +55,7 @@ describe("operating a workspace through MCP", () => {
 
   it("offers no way to publish", async () => {
     const { tools } = await client.listTools();
+    expect(tools.find(({ name }) => name === "lip_draft_program")?.description).toContain("REPLACES THE WHOLE PROGRAM");
     expect(tools.map(({ name }) => name).filter((name) => /publish/.test(name))).toEqual([]);
   });
 

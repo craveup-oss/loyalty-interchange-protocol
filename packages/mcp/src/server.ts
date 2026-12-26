@@ -124,7 +124,7 @@ export function createLipMcpServer(): McpServer {
   server.registerTool(
     "lip_workspace_status",
     {
-      description: "Show the running workspace: live program, guest count, and any unpublished draft. Returns no guest details.",
+      description: "Show the running workspace: live program rules, guest count, and any unpublished draft. Returns no guest details.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true }
     },
@@ -144,7 +144,7 @@ export function createLipMcpServer(): McpServer {
   server.registerTool(
     "lip_draft_program",
     {
-      description: "Save a loyalty program as an unpublished draft. A person reviews and publishes it in Admin; no tool can publish.",
+      description: "Save a loyalty program as an unpublished draft. It REPLACES THE WHOLE PROGRAM with one earning rule and one reward, so any other rewards, tiers, or policies are dropped. If lip_workspace_status shows more than that, tell the user to edit on the Admin Configure page instead. A person reviews and publishes it in Admin; no tool can publish.",
       inputSchema: z.object({
         ...setupAnswersShape,
         replace_draft: z.boolean().optional()

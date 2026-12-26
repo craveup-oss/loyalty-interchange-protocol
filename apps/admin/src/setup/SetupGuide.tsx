@@ -4,12 +4,12 @@ import { adminWrite, messageOf } from "../admin-api.js";
 import { CommandButton } from "../components/ui/index.js";
 import type { AdminSnapshot, ProgramManagement } from "../types.js";
 import { ConnectAi } from "./ConnectAi.js";
+import { GuestImport } from "./GuestImport.js";
 import { counted, currencyStep, formatMoney, toMinor } from "./program-form.js";
 
 type Step = "welcome" | "restaurant" | "model" | "rules" | "test" | "guests" | "done";
 const numberedSteps: Step[] = ["restaurant", "model", "rules", "test", "guests"];
 const currencies = ["USD", "CAD", "GBP", "EUR", "AED", "KRW"];
-const CSV_LIMIT_BYTES = 1_048_576;
 
 interface Answers {
   restaurantName: string;
@@ -66,7 +66,6 @@ export function SetupGuide({ snapshot, onChanged, onClose }: {
   const [step, setStep] = useState<Step>("welcome");
   const [answers, setAnswers] = useState(initialAnswers);
   const [preview, setPreview] = useState<Preview>();
-  const [csv, setCsv] = useState<{ name: string; text: string }>();
   const [importNote, setImportNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -99,6 +98,8 @@ export function SetupGuide({ snapshot, onChanged, onClose }: {
 
   const runTest = () => attempt(async () => {
     setPreview(await adminWrite<Preview>("/admin/api/v1/setup/preview", "POST", { answers: toRequest(answers) }));
+    // An assistant may have saved a draft since this guide opened.
+    await onChanged();
     setStep("test");
   });
 
@@ -110,26 +111,6 @@ export function SetupGuide({ snapshot, onChanged, onClose }: {
     });
     await onChanged();
     setStep("guests");
-  });
-
-  const chooseFile = (file: File | undefined) => attempt(async () => {
-    setCsv(undefined);
-    if (!file) return;
-    if (file.size > CSV_LIMIT_BYTES) throw new Error("Choose a CSV file smaller than 1 MB.");
-    setCsv({ name: file.name, text: await file.text() });
-  });
-
-  const importGuests = () => attempt(async () => {
-    const { import: result } = await adminWrite<{
-      import: { created: number; updated: number; failed: number; errors: Array<{ row: number; detail: string }> };
-    }>("/admin/api/v1/setup/members", "POST", { csv: csv?.text, idempotency_key: `setup-${crypto.randomUUID()}` });
-    await onChanged();
-    const added = result.created + result.updated;
-    if (added === 0) throw new Error(`No guests were added. Row ${result.errors[0]?.row}: ${result.errors[0]?.detail}`);
-    setImportNote(result.failed > 0
-      ? `${added} guests added. ${result.failed} rows need attention, starting with row ${result.errors[0]?.row}: ${result.errors[0]?.detail}`
-      : `${added} ${added === 1 ? "guest" : "guests"} added.`);
-    setStep("done");
   });
 
   function submit(action: () => void) {
@@ -255,24 +236,21 @@ export function SetupGuide({ snapshot, onChanged, onClose }: {
                 </li>
               ))}
             </ol>
+            {snapshot.program_management?.draft ? <p className="setup-note">Going live replaces the unpublished draft that is waiting for review.</p> : null}
             {sampleGuests > 0 ? <p className="setup-note">Going live removes the {sampleGuests} sample guests and their activity.</p> : null}
             {actions("rules", <CommandButton disabled={busy} onClick={() => void publish()}>{busy ? "Publishing" : "Go live"}</CommandButton>)}
           </>
         ) : null}
 
         {step === "guests" ? (
-          <form onSubmit={submit(() => void importGuests())}>
+          <>
             {title("Bring your existing guests")}
-            <p className="setup-lead">Your program is live. Add a guest list now, or let guests join as they order.</p>
-            <label>Guest list (CSV)
-              <input accept=".csv,text/csv" aria-describedby="csv-note" onChange={(event) => void chooseFile(event.target.files?.[0])} type="file" />
-              <small id="csv-note">Needs a <code>member_id</code> column. Optional: <code>display_name</code>, <code>email</code>, <code>phone</code>, <code>marketing_consent</code>. Balances are not imported.</small>
-            </label>
-            <div className="setup-actions">
-              <CommandButton onClick={() => go("done")} type="button" variant="text">Skip for now</CommandButton>
-              <CommandButton disabled={busy || !csv} type="submit">{busy ? "Adding guests" : "Add guests"}</CommandButton>
-            </div>
-          </form>
+            <p className="setup-lead">Your program is live. Add a guest list now or later from Members.</p>
+            <GuestImport
+              onImported={async (note) => { await onChanged(); setImportNote(note); setStep("done"); }}
+              secondary={<CommandButton onClick={() => go("done")} type="button" variant="text">Skip for now</CommandButton>}
+            />
+          </>
         ) : null}
 
         {step === "done" ? (

@@ -656,3 +656,10 @@ td code { display: block; margin-top: 3px; max-width: 260px; overflow: hidden; t
 .draft-review details { margin-top: 10px; }
 .draft-review summary { cursor: pointer; font-weight: 600; }
 .draft-review details p { color: #525252; margin: 6px 0 0; }
+.guest-import { display: grid; gap: 12px; }
+.guest-import label { display: grid; font-size: 13px; font-weight: 600; gap: 6px; }
+.guest-import input { background: #fff; border: 1px solid var(--border-strong); border-radius: 6px; font-size: 14px; min-height: 42px; padding: 8px 11px; width: 100%; }
+.guest-import small { color: #636363; font-size: 12px; font-weight: 400; line-height: 1.45; }
+.guest-import-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 16px; padding: 14px 16px; }
+.guest-import-panel summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.guest-import-panel .guest-import { margin-top: 14px; max-width: 520px; }

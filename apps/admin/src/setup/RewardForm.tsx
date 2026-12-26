@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CommandButton } from "../components/ui/index.js";
 import {
-  applyRewardFields, currencyStep, primaryUnit, rewardFields,
+  applyRewardFields, currencyStep, highestRedeemableCost, primaryUnit, rewardFields,
   type EditableProgram, type ProgramReward, type RewardFields
 } from "./program-form.js";
 
@@ -14,7 +14,9 @@ export function RewardForm({ program, reward, busy, onCancel, onSave }: {
   onCancel: () => void;
   onSave: (reward: ProgramReward) => void;
 }) {
-  const [fields, setFields] = useState(() => (reward && rewardFields(reward, program.currency)) ?? newReward);
+  const maximumCost = highestRedeemableCost(program);
+  const [fields, setFields] = useState(() => (reward && rewardFields(reward, program.currency)) ??
+    { ...newReward, cost: Math.min(newReward.cost, maximumCost ?? newReward.cost) });
   const dialog = useRef<HTMLDialogElement>(null);
   const cardReward = reward?.reward_id !== undefined &&
     program.visit_stamp_policy?.issue_reward_id === reward.reward_id;
@@ -39,7 +41,7 @@ export function RewardForm({ program, reward, busy, onCancel, onSave }: {
         </label>
         {cardReward ? <p className="setup-note">Guests get this when the card is full. Change the card length in the program rules.</p> : (
           <label>Cost ({reward?.cost?.unit ?? primaryUnit(program)})
-            <input min={0} onChange={(event) => update({ cost: event.target.valueAsNumber })} required step={1} type="number" value={Number.isNaN(fields.cost) ? "" : fields.cost} />
+            <input max={maximumCost} min={0} onChange={(event) => update({ cost: event.target.valueAsNumber })} required step={1} type="number" value={Number.isNaN(fields.cost) ? "" : fields.cost} />
           </label>
         )}
         <label>Type

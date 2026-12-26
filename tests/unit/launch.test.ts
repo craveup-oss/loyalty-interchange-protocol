@@ -1,7 +1,10 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { nextFreePort, runningServerUrl } from "../../packages/cli/src/launch.js";
+import { nextFreePort, recordServer, serverForDatabase } from "../../packages/cli/src/launch.js";
 
 const servers: Server[] = [];
 async function listen(body: unknown): Promise<number> {
@@ -19,11 +22,22 @@ afterEach(async () => {
 });
 
 describe("quickstart launch", () => {
-  it("recognizes a LIP server but not another app on the same port", async () => {
-    const lip = await listen({ protocol: "LIP" });
-    const other = await listen({ hello: "world" });
-    expect(await runningServerUrl("127.0.0.1", lip)).toBe(`http://127.0.0.1:${lip}`);
-    expect(await runningServerUrl("127.0.0.1", other)).toBeUndefined();
+  it("reopens only the server that uses the same database", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "lip-launch-"));
+    try {
+      const mine = join(directory, "mine.db");
+      const url = `http://127.0.0.1:${await listen({ protocol: "LIP" })}`;
+      const forget = recordServer(mine, url);
+      expect(await serverForDatabase(mine)).toBe(url);
+      expect(await serverForDatabase(join(directory, "another-clone.db"))).toBeUndefined();
+      forget();
+      expect(await serverForDatabase(mine)).toBeUndefined();
+
+      recordServer(mine, `http://127.0.0.1:${await listen({ hello: "world" })}`);
+      expect(await serverForDatabase(mine)).toBeUndefined();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it("moves past a busy port", async () => {

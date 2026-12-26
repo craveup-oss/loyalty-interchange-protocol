@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 
 const PORT_ATTEMPTS = 10;
@@ -15,15 +16,34 @@ export function openBrowser(url: string, platform: NodeJS.Platform = process.pla
   child.unref();
 }
 
-/** Returns the URL when a LIP server already answers on this address. */
-export async function runningServerUrl(host: string, port: number): Promise<string | undefined> {
-  const url = `http://${host}:${port}`;
+const markerPath = (databasePath: string): string => `${databasePath}.server.json`;
+
+/** Remembers which server owns a database, so a second start can reopen it. */
+export function recordServer(databasePath: string, url: string): () => void {
+  const path = markerPath(databasePath);
+  writeFileSync(path, JSON.stringify({ url, pid: process.pid }), { mode: 0o600 });
+  return () => rmSync(path, { force: true });
+}
+
+/** Returns the URL of a live server that already uses this database. */
+export async function serverForDatabase(databasePath: string): Promise<string | undefined> {
+  try {
+    const { url, pid } = JSON.parse(readFileSync(markerPath(databasePath), "utf8")) as { url: string; pid: number };
+    process.kill(pid, 0);
+    return await answersAsLip(url) ? url : undefined;
+  } catch {
+    // No marker, or the server behind it has stopped.
+    return undefined;
+  }
+}
+
+async function answersAsLip(url: string): Promise<boolean> {
   try {
     const response = await fetch(`${url}/.well-known/lip`, { signal: AbortSignal.timeout(1_000) });
     const body = await response.json() as { protocol?: unknown };
-    return response.ok && body.protocol === "LIP" ? url : undefined;
+    return response.ok && body.protocol === "LIP";
   } catch {
-    return undefined;
+    return false;
   }
 }
 

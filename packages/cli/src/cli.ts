@@ -6,7 +6,7 @@ import { runCloudVerification } from "./cloud-verify.js";
 import { defaultConfig, initializeConfig, readConfig } from "./config.js";
 import { formatReport, runBaselineConformance, runDoctor } from "./diagnostics.js";
 import { runStateExport, runStateImport, type StateExportOptions, type StateImportOptions } from "./migration.js";
-import { nextFreePort, openBrowser, runningServerUrl } from "./launch.js";
+import { nextFreePort, openBrowser, serverForDatabase } from "./launch.js";
 import { runMockServer } from "./mock.js";
 import {
   runMemberImportPlan,
@@ -91,14 +91,13 @@ program
 
 function addMockCommand(name: "mock" | "quickstart" | "serve", description: string): void {
   const isQuickstart = name === "quickstart";
-  const defaultDatabase = process.env.LIP_DATABASE_PATH ?? ".lip/reference.db";
   const command = program
     .command(name)
     .description(description)
     .option("--host <host>", "listen host", "127.0.0.1")
     .option("-p, --port <port>", "listen port", positiveInteger, 3210)
     .option("-k, --api-key <key>", "Admin/API key for dashboard sign-in and Bearer auth", "lip-dev-key")
-    .option("-d, --database <path>", "SQLite state path", defaultDatabase)
+    .option("-d, --database <path>", "SQLite state path", process.env.LIP_DATABASE_PATH ?? ".lip/reference.db")
     .option("--reset", "clear persisted state before starting")
     .option("--no-seed", "start without synthetic members and activity")
     .option("--program <path>", "JSON program definition replacing the built-in demo program")
@@ -126,11 +125,11 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
       const open = Boolean(options.open) && !process.env.CI;
       let port = options.port;
       if (isQuickstart) {
-        const running = await runningServerUrl(options.host, port);
+        const running = await serverForDatabase(resolve(options.database));
         if (running && options.reset) {
           throw new Error(`Stop the LIP server at ${running} before resetting its data`);
         }
-        if (running && options.database === defaultDatabase) {
+        if (running) {
           console.log(`LIP is already running: ${running}/admin/`);
           if (open) openBrowser(`${running}/admin/`);
           return;

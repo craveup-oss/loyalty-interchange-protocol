@@ -60,7 +60,7 @@ Tell Claude Code or Cursor "buy 10 coffees, get one free." It tests the rule and
 
 ### Points, Stamps, and More
 
-Run points with tiers, stamp cards, wallet credit, paid membership, or a mix. Edit rules in a form, and roll back to an earlier version when you need to.
+Run points with tiers, stamp cards, wallet credit, paid membership, or a mix. Edit earning rules and rewards in a form, use the JSON editor for the rest, and roll back when you need to.
 
 [Docs →](https://loyalty-interchange.mintlify.app/guides/reference-platform)
 

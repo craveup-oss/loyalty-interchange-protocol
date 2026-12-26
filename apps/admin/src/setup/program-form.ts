@@ -162,6 +162,12 @@ export function requiresEmptyWorkspace(live: EditableProgram, draft: EditablePro
   return live.currency !== draft.currency || primaryUnit(live) !== primaryUnit(draft);
 }
 
+/** A stamp card resets when full, so no balance ever reaches its full length. */
+export function highestRedeemableCost(program: EditableProgram): number | undefined {
+  const policy = program.visit_stamp_policy;
+  return policy && policy.unit === primaryUnit(program) ? Math.max(0, policy.threshold - 1) : undefined;
+}
+
 export function withEarnRate(program: EditableProgram, points: number, spendMinorUnits: number): EditableProgram {
   return { ...program, earn_rate: { points, spend_minor_units: spendMinorUnits } };
 }

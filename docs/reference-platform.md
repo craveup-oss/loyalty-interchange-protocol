@@ -84,7 +84,7 @@ server exchanges it for an eight-hour, HttpOnly,
 The Configure view supports versioned points-program drafts, validation,
 optimistic publish, retained revision history, and rollback. Compatible changes
 to earn rates, tiers, expiration, eligibility, and rewards take effect live
-without replacing member balances or immutable ledger history. Program ids cannot change. The currency and the points or stamps unit can change only before any guest has activity, or when publishing also removes the untouched sample guests. Writes use a double-submit CSRF
+without replacing member balances or immutable ledger history. Program ids cannot change. The currency and the points or stamps unit can change only before any guest has activity, or when publishing also removes the sample guests and any test orders made with them. Publishing refuses that as soon as one real guest exists. Writes use a double-submit CSRF
 token tied to the local Admin session; Bearer-authenticated automation is also
 supported.
 

@@ -5,7 +5,7 @@ import {
   type RunningServer
 } from "@loyalty-interchange/server";
 import type { ProgramDefinition } from "@loyalty-interchange/reference";
-import { openBrowser } from "./launch.js";
+import { openBrowser, recordServer } from "./launch.js";
 import { formatServerReady } from "./presentation.js";
 
 export interface MockOptions {
@@ -106,10 +106,12 @@ export async function runMockServer(
     testCommand: `${commandPrefix} test ${connectionArgs}`
   }));
 
+  const forgetServer = options.databasePath ? recordServer(options.databasePath, apiBaseUrl) : undefined;
   if (options.open) openBrowser(`${apiBaseUrl}/admin/`);
 
   await new Promise<void>((resolve) => {
     const close = (): void => {
+      forgetServer?.();
       void running.close().then(resolve);
     };
     process.once("SIGINT", close);

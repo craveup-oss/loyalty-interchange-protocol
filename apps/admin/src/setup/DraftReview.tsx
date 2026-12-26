@@ -11,7 +11,7 @@ export function DraftReview({ snapshot, onChanged }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [removeSample, setRemoveSample] = useState<boolean>();
+  const [removeSample, setRemoveSample] = useState(false);
   const management = snapshot.program_management;
   const draft = management?.draft;
   if (!management || !draft) return null;
@@ -21,7 +21,7 @@ export function DraftReview({ snapshot, onChanged }: {
   const changes = live && proposed ? otherChanges(live, proposed) : [];
   const sample = snapshot.workspace?.state === "sample";
   const mustReplace = Boolean(live && proposed && requiresEmptyWorkspace(live, proposed));
-  const replaceSampleData = sample && (mustReplace || (removeSample ?? live?.name !== proposed?.name));
+  const replaceSampleData = sample && (mustReplace || removeSample);
   const blocked = mustReplace && snapshot.workspace?.state === "in_use";
 
   async function write(path: string, method: string, body: unknown) {
@@ -58,7 +58,7 @@ export function DraftReview({ snapshot, onChanged }: {
         {sample ? (
           <label className="draft-review-option">
             <input checked={replaceSampleData} disabled={mustReplace} onChange={(event) => setRemoveSample(event.target.checked)} type="checkbox" />
-            Remove the {snapshot.summary.active_members} sample guests{mustReplace ? " (required for this change)" : ""}
+            Remove the {snapshot.summary.active_members} sample guests and their test orders{mustReplace ? " (required for this change)" : ""}
           </label>
         ) : null}
         {error ? <p className="form-error" role="alert">{error}</p> : null}

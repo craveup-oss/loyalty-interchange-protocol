@@ -4,6 +4,7 @@ import {
   asEditableProgram,
   describeProgram,
   formatMoney,
+  highestRedeemableCost,
   otherChanges,
   requiresEmptyWorkspace,
   rewardFields,
@@ -81,6 +82,11 @@ describe("program form", () => {
     expect(changed.visit_stamp_policy?.threshold).toBe(8);
     expect(changed.rewards[0]).toMatchObject({ points_cost: 8, cost: { amount: 8 } });
     expect(stamps.visit_stamp_policy?.threshold).toBe(10);
+  });
+
+  it("caps extra stamp rewards below the card length", () => {
+    expect(highestRedeemableCost(stamps)).toBe(9);
+    expect(highestRedeemableCost(points)).toBeUndefined();
   });
 
   it("edits a reward without losing funding or eligible categories", () => {

@@ -38,10 +38,11 @@ import { adminPath } from "./admin-path.js";
 import { adminWrite, startAdminSession } from "./admin-api.js";
 import { ConnectAi } from "./setup/ConnectAi.js";
 import { DraftReview } from "./setup/DraftReview.js";
+import { GuestImport } from "./setup/GuestImport.js";
 import { ProgramRulesForm } from "./setup/ProgramRulesForm.js";
 import { RewardForm } from "./setup/RewardForm.js";
 import { SetupGuide } from "./setup/SetupGuide.js";
-import { asEditableProgram, describeProgram, rewardFields, type ProgramReward } from "./setup/program-form.js";
+import { asEditableProgram, describeProgram, formatMoney, rewardFields, type ProgramReward } from "./setup/program-form.js";
 import type {
   AdminBootstrap,
   AdminMember,
@@ -327,7 +328,13 @@ function MemberDetail({ member, onClose, unit }: {
   );
 }
 
-function Members({ members, unit }: { members: AdminMember[]; unit: string }) {
+function Members({ members, unit, canImport, onChanged }: {
+  members: AdminMember[];
+  unit: string;
+  canImport: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const [importNote, setImportNote] = useState("");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string>();
   const filtered = useMemo(() => {
@@ -344,6 +351,12 @@ function Members({ members, unit }: { members: AdminMember[]; unit: string }) {
   return (
     <>
       <div className="page-heading"><div><p className="eyebrow">Accounts</p><h2>Members</h2></div><span className="record-count">{formatNumber(filtered.length)} records</span></div>
+      {/* Mixing real guests into the samples would block clearing the samples. */}
+      {canImport ? <details className="guest-import-panel">
+        <summary>Add guests from a CSV file</summary>
+        <GuestImport onImported={async (note) => { await onChanged(); setImportNote(note); }} />
+        {importNote ? <p className="program-notice" role="status">{importNote}</p> : null}
+      </details> : null}
       <div className={`members-layout ${selected ? "has-detail" : ""}`}>
         <Section className="member-list-section">
           <div className="toolbar">
@@ -706,7 +719,7 @@ function Program({ snapshot, onChanged }: {
         </div>
         <dl>
           <div><dt>Earn rate</dt><dd>{editable ? describeProgram(asEditableProgram(management?.active_program) ?? editable)[0] : "Not available"}</dd></div>
-          <div><dt>Minimum check</dt><dd>${(program.earning.minimum_eligible_spend.amount / 100).toFixed(2)}</dd></div>
+          <div><dt>Minimum check</dt><dd>{formatMoney(program.earning.minimum_eligible_spend.amount, program.earning.minimum_eligible_spend.currency)}</dd></div>
           <div><dt>Channels</dt><dd>{program.earning.eligible_channels.join(", ")}</dd></div>
           <div><dt>Rounding</dt><dd>{program.earning.rounding.replace("_", " ")}</dd></div>
           <div><dt>Exclusions</dt><dd>{exclusions.length}</dd></div>
@@ -1698,7 +1711,7 @@ export function App() {
         <main className="main-content">
           <DraftReview key={snapshot.program_management?.draft?.version} onChanged={refresh} snapshot={snapshot} />
           {view === "overview" ? <Overview snapshot={snapshot} onViewMembers={() => setView("members")} /> : null}
-          {view === "members" ? <Members members={snapshot.members} unit={snapshot.program.earning.rate.unit} /> : null}
+          {view === "members" ? <Members canImport={Boolean(snapshot.workspace) && snapshot.workspace?.state !== "sample"} onChanged={refresh} members={snapshot.members} unit={snapshot.program.earning.rate.unit} /> : null}
           {view === "ledger" ? <Ledger snapshot={snapshot} /> : null}
           {view === "program" ? <Program snapshot={snapshot} onChanged={refresh} /> : null}
           {view === "marketing" ? <Marketing snapshot={snapshot} onChanged={refresh} /> : null}

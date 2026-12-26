@@ -43,7 +43,7 @@ interface Snapshot {
   program: { name: string };
   summary: { active_members: number };
   workspace?: { state: string; needs_setup: boolean };
-  program_management?: { draft?: { version: number; updated_at: string } };
+  program_management?: { active_program?: unknown; draft?: { version: number; updated_at: string } };
 }
 interface Preview {
   program: unknown;
@@ -68,6 +68,7 @@ export class WorkspaceClient {
       snapshot.program_management?.draft
         ? `Unpublished draft: version ${snapshot.program_management.draft.version}. A person can review it in Admin.`
         : "Unpublished draft: none",
+      `Live rules: ${JSON.stringify(snapshot.program_management?.active_program ?? "unavailable")}`,
       ...(snapshot.workspace?.needs_setup
         ? ["Setup is not finished. Ask for the restaurant's answers, then use lip_preview_program."]
         : [])

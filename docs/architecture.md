@@ -10,7 +10,7 @@ ordering app -> merchant BFF -> OpenRegulars /lip/v1 -> engine -> SQLite or Post
 operator -> Admin API/UI                  operator -> Cloud /cloud/v1
 ```
 
-## OpenRegulars
+## OpenRegulars Protocol
 
 The normative layer defines request context, exact integer money, foodservice
 orders, member/account reads, evaluate/accrue/reserve/capture/reverse/adjust,

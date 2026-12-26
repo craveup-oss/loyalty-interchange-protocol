@@ -19,7 +19,7 @@ Never reuse the evaluate key for accrual, never derive a refund key from the
 current time, and never automatically retry a mutation with a new key.
 
 Offline queues must persist source event id, operation, payload fingerprint,
-and delivery status. Delivery can be at least once because LIP deduplicates the
+and delivery status. Delivery can be at least once because Loyalty Interchange deduplicates the
 mutation, but the source adapter must map the same event deterministically.
 Webhook consumers apply the same rule: verify the signature, deduplicate the
 delivery id, then reconcile the underlying resource rather than trusting order.

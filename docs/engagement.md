@@ -13,7 +13,7 @@ portable member, ledger, reservation, issued-reward, and campaign models.
 - reservation outcomes by reward
 - campaign run, targeting, and issuance totals
 
-These aggregates are calculated from current engine state and do not alter LIP
+These aggregates are calculated from current engine state and do not alter Loyalty Interchange
 protocol routes.
 
 ## CRM member export

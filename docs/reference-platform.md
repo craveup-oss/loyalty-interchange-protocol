@@ -1,6 +1,6 @@
 # Reference platform
 
-The LIP reference platform is a runnable implementation for development,
+The Loyalty Interchange reference platform is a runnable implementation for development,
 evaluation, and conformance work. It combines the protocol engine, durable local
 storage, an HTTP server, seeded foodservice data, and a browser Admin.
 
@@ -40,7 +40,7 @@ packages/storage-sqlite  packages/storage-postgres
   SQLite directly.
 
 This separation lets another implementation replace SQLite, the Admin, or the
-entire reference engine while continuing to expose the same LIP contract.
+entire reference engine while continuing to expose the same Loyalty Interchange contract.
 
 ## Start and persistence
 
@@ -68,6 +68,10 @@ npm run lip -- quickstart --reset
 npm run lip -- quickstart --reset --no-seed
 ```
 
+Each SQLite database belongs to one running server. A second server on the same
+database stops with an error instead of overwriting its guests. Stop the first
+server, or choose another file with `--database`.
+
 `--reset` is intentionally explicit. A normal process restart hydrates members,
 balances, point lots, reservations, ledger entries, adjustments, and idempotency
 records from the existing database.
@@ -84,8 +88,7 @@ server exchanges it for an eight-hour, HttpOnly,
 The Configure view supports versioned points-program drafts, validation,
 optimistic publish, retained revision history, and rollback. Compatible changes
 to earn rates, tiers, expiration, eligibility, and rewards take effect live
-without replacing member balances or immutable ledger history. Program ids and
-currencies cannot change after publication. Writes use a double-submit CSRF
+without replacing member balances or immutable ledger history. Program ids cannot change. The currency and the points or stamps unit can change only before any guest has activity, or when publishing also removes the sample guests and any test orders made with them. Publishing refuses that as soon as one real guest exists. Writes use a double-submit CSRF
 token tied to the local Admin session; Bearer-authenticated automation is also
 supported.
 
@@ -200,7 +203,7 @@ Membership plans are program configuration. The non-normative Admin API grants
 or ends a member entitlement after an external billing system reports payment
 state. Active plans can multiply earning and gate rewards through
 `reward.metadata.membership_plan_ids`; expired memberships are lapsed by the
-embedded scheduler. Billing and customer authentication remain outside LIP.
+embedded scheduler. Billing and customer authentication remain outside Loyalty Interchange.
 
 ## Engagement integrations
 

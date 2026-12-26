@@ -34,7 +34,7 @@ npm run test:packages
 
 ## Release manifest evidence
 
-Every release candidate carries a LIP release manifest. The manifest pins the
+Every release candidate carries a Loyalty Interchange release manifest. The manifest pins the
 source commit and tag, OpenAPI digest, ordered Postgres migration-set digest,
 package versions and npm SRI values, OCI image digest and provenance URL,
 dependency evidence hashes, direct database connection mode, and conformance
@@ -47,7 +47,7 @@ npm run release:manifest:check
 ```
 
 The published JSON Schema validates manifest shape. Consumers must also run the
-LIP release manifest semantic validator, because release evidence contains
+Loyalty Interchange release manifest semantic validator, because release evidence contains
 cross-field bindings that JSON Schema cannot express portably, including the
 requirement that `image.reference` is pinned to `image.digest`.
 

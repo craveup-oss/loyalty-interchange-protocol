@@ -1,7 +1,7 @@
 # `@loyalty-interchange/adapter-kit`
 
 Build and certify ordering/POS mappings without putting vendor behavior into the
-normative LIP routes.
+normative Loyalty Interchange routes.
 
 An adapter maps a provider order into `FoodserviceOrder`, maps refunds or voids
 into `OrderAdjustment`, and derives stable operation-scoped idempotency keys.

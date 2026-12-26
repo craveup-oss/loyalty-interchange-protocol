@@ -8,7 +8,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: LIP version
+      label: Loyalty Interchange version
       placeholder: 0.2.0
     validations:
       required: true

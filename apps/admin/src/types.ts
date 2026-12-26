@@ -414,6 +414,7 @@ export interface AdminSnapshot {
   program: ProgramCatalog;
   program_configuration: ProgramConfiguration;
   program_management?: ProgramManagement;
+  workspace?: { state: "empty" | "sample" | "in_use"; needs_setup: boolean };
   campaigns: CampaignPlatform;
   customer_data: CustomerDataPlatform;
   access_control?: AccessControl;

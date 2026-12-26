@@ -1,6 +1,6 @@
 # Webhook signature profile
 
-LIP webhook receivers MUST verify the exact request body before parsing or
+Loyalty Interchange webhook receivers MUST verify the exact request body before parsing or
 transforming JSON. Delivery uses these HTTP headers:
 
 - `LIP-Webhook-Timestamp`: nonnegative Unix seconds

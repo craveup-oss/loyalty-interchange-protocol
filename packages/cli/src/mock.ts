@@ -5,6 +5,7 @@ import {
   type RunningServer
 } from "@loyalty-interchange/server";
 import type { ProgramDefinition } from "@loyalty-interchange/reference";
+import { openBrowser, recordServer } from "./launch.js";
 import { formatServerReady } from "./presentation.js";
 
 export interface MockOptions {
@@ -25,6 +26,8 @@ export interface MockOptions {
   writeFrozen?: boolean;
   /** Development-only opt-in for loopback/private webhook receivers. */
   allowPrivateWebhookNetworks?: boolean;
+  /** Open Admin in the default browser once the server is ready. */
+  open?: boolean;
 }
 
 async function loadProgram(path: string): Promise<ProgramDefinition> {
@@ -68,6 +71,9 @@ export async function startMockServer(options: MockOptions): Promise<RunningServ
       locations: platform.locations,
       webhookManager: platform.webhooks
     }
+  }).catch(async (error: unknown) => {
+    await platform.close();
+    throw error;
   });
   return {
     ...running,
@@ -103,8 +109,12 @@ export async function runMockServer(
     testCommand: `${commandPrefix} test ${connectionArgs}`
   }));
 
+  const forgetServer = options.databasePath ? recordServer(options.databasePath, Number(port)) : undefined;
+  if (options.open) openBrowser(`${apiBaseUrl}/admin/`);
+
   await new Promise<void>((resolve) => {
     const close = (): void => {
+      forgetServer?.();
       void running.close().then(resolve);
     };
     process.once("SIGINT", close);

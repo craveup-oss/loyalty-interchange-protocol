@@ -4,7 +4,7 @@ This comparison uses observable product boundaries, not unverified pricing,
 performance, or customer-count claims. Verify every vendor against its current
 documentation and contract.
 
-| Question | LIP | Typical commercial loyalty API | Build in-house |
+| Question | Loyalty Interchange | Typical commercial loyalty API | Build in-house |
 | --- | --- | --- | --- |
 | Portable transaction contract | Open spec and conformance suite | Usually provider contract | Team-defined |
 | Self-host option | Apache-2.0 reference platform | Varies | Yes |
@@ -15,7 +15,7 @@ documentation and contract.
 | Campaign breadth | Implemented core engagement; not positioned as category-leading | Often mature | Must build |
 | Migration/adapters | Open planner and certification kit; vendor mappings need partner validation | Often services-led | Must build |
 
-LIP is a strong fit when an ordering platform needs portable, inspectable
+Loyalty Interchange is a strong fit when an ordering platform needs portable, inspectable
 checkout correctness and can operate the reference platform or join a managed
 pilot. A mature commercial suite may fit better when marketer workflow,
 existing certified integrations, contractual global operations, or immediate

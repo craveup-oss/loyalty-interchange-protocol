@@ -1,4 +1,4 @@
-# LIP v1 working draft
+# Loyalty Interchange v1 working draft
 
 This directory contains the normative Loyalty Interchange Protocol contract.
 When prose, examples, and schemas disagree, the following precedence applies:
@@ -22,5 +22,5 @@ The checked-in files under `schemas/` and `openapi.yaml` are generated with
 - `openapi.yaml`: normative HTTP binding
 - `examples`: complete protocol messages used by tests
 
-LIP uses JSON Schema Draft 2020-12, OpenAPI 3.1, CloudEvents 1.0 structured
+Loyalty Interchange uses JSON Schema Draft 2020-12, OpenAPI 3.1, CloudEvents 1.0 structured
 events, and RFC 9457 problem details.

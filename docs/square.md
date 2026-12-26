@@ -1,6 +1,6 @@
 # Square Orders adapter
 
-`SquareFoodserviceAdapter` maps Square Order-shaped objects into the LIP
+`SquareFoodserviceAdapter` maps Square Order-shaped objects into the Loyalty Interchange
 foodservice order model. The checked-in adapter version is pinned to the Square
 Orders API version `2026-08-19` and is tested only with public synthetic
 fixtures. It is not a claim of Square certification or production partnership.
@@ -16,8 +16,8 @@ fixtures. It is not a claim of Square certification or production partnership.
 - void and partial-refund adjustment shapes.
 
 Free-form line notes and Square customer identifiers are deliberately not copied
-into the LIP order. The integrator supplies `resolveMemberId` and should return
-only the opaque LIP member id.
+into the Loyalty Interchange order. The integrator supplies `resolveMemberId` and should return
+only the opaque Loyalty Interchange member id.
 
 ## Refund rule
 

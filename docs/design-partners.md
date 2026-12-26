@@ -1,6 +1,6 @@
 # Design partner program
 
-LIP is looking for ordering platforms, restaurant technology teams, and
+Loyalty Interchange is looking for ordering platforms, restaurant technology teams, and
 multi-location operators that need a portable loyalty transaction layer.
 
 ## Good fit
@@ -21,10 +21,10 @@ multi-location operators that need a portable loyalty transaction layer.
 
 ## Evidence and privacy
 
-Success means a reproducible lifecycle report, not a logo or testimonial. LIP
+Success means a reproducible lifecycle report, not a logo or testimonial. Loyalty Interchange
 will not publish a partner name, metric, screenshot, or quote without written
 approval. Sanitized examples must exclude customer PII and credentials.
 
-[Start a private design-partner conversation](mailto:opensource@craveup.com?subject=LIP%20design%20partner)
+[Start a private design-partner conversation](mailto:opensource@craveup.com?subject=Loyalty%20Interchange%20design%20partner)
 or post a non-confidential integration question in
 [Discussions](https://github.com/craveup-oss/loyalty-interchange-protocol/discussions).

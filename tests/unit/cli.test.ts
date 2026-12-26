@@ -184,10 +184,38 @@ describe("lip cloud-verify command", () => {
         "--expect-member", "known-guest",
         "--expect-available", "0"
       ]);
-      expect(stdout).toContain("LIP diagnostics");
+      expect(stdout).toContain("Loyalty Interchange diagnostics");
       expect(stdout).toContain("known member available: expected 0, got 0");
     } finally {
       await server.close();
+    }
+  });
+
+  it("frees the database when the port is taken", async () => {
+    const options = {
+      host: "127.0.0.1", port: 0, apiKey: "lip-dev-key",
+      databasePath: resolve(await temporaryDirectory(), "retry.db")
+    };
+    const other = await startMockServer({ ...options, databasePath: ":memory:" });
+    const port = Number(new URL(other.url).port);
+    await expect(startMockServer({ ...options, port })).rejects.toThrow(/EADDRINUSE/);
+    await other.close();
+    await (await startMockServer(options)).close();
+  });
+
+  it("explains a database that is in use without a stack trace", async () => {
+    const database = resolve(await temporaryDirectory(), "busy.db");
+    const running = await startMockServer({
+      host: "127.0.0.1", port: 0, apiKey: "lip-dev-key", databasePath: database
+    });
+    try {
+      const failure = await execFileAsync(process.execPath, [
+        cliEntry, "serve", "--database", database, "--port", "1"
+      ]).catch((error: { code: number; stderr: string }) => error) as { code: number; stderr: string };
+      expect(failure.code).toBe(1);
+      expect(failure.stderr.trim().split("\n")).toEqual([expect.stringMatching(/^\[fail\] .*already in use/)]);
+    } finally {
+      await running.close();
     }
   });
 

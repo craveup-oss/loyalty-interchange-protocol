@@ -35,6 +35,14 @@ import {
 } from "./components/ui/index.js";
 import { formatDate, formatNumber, memberName, percentage } from "./format.js";
 import { adminPath } from "./admin-path.js";
+import { adminWrite, startAdminSession } from "./admin-api.js";
+import { ConnectAi } from "./setup/ConnectAi.js";
+import { DraftReview } from "./setup/DraftReview.js";
+import { GuestImport } from "./setup/GuestImport.js";
+import { ProgramRulesForm } from "./setup/ProgramRulesForm.js";
+import { RewardForm } from "./setup/RewardForm.js";
+import { SetupGuide } from "./setup/SetupGuide.js";
+import { asEditableProgram, describeProgram, formatMoney, rewardFields, type ProgramReward } from "./setup/program-form.js";
 import type {
   AdminBootstrap,
   AdminMember,
@@ -43,7 +51,6 @@ import type {
   LedgerOperation,
   ProgramModelId,
   ProgramModelStatus,
-  RewardDefinition,
   TenantRole
 } from "./types.js";
 
@@ -67,7 +74,7 @@ const modelIcons: Record<ProgramModelId, typeof Gift> = {
 };
 
 function displayProgramName(program: AdminSnapshot["program"]): string {
-  if (program.program_id === "demo-foodservice") return "Main Loyalty Program";
+  if (program.name === "Demo Foodservice Rewards") return "Main Loyalty Program";
   return program.name;
 }
 
@@ -93,31 +100,6 @@ function statusTone(status: ProgramModelStatus): "success" | "info" | "muted" {
   return "muted";
 }
 
-function adminCsrfToken(): string {
-  const cookie = document.cookie
-    .split(";")
-    .map((value) => value.trim())
-    .find((value) => value.startsWith("lip_admin_csrf="));
-  return cookie ? decodeURIComponent(cookie.slice("lip_admin_csrf=".length)) : "";
-}
-
-async function adminWrite(path: string, method: "PUT" | "POST" | "DELETE", body: unknown): Promise<unknown> {
-  const response = await fetch(adminPath(path), {
-    method,
-    credentials: "same-origin",
-    headers: {
-      "content-type": "application/json",
-      "x-lip-csrf": adminCsrfToken()
-    },
-    body: JSON.stringify(body)
-  });
-  if (!response.ok) {
-    const problem = await response.json().catch(() => undefined) as { detail?: string; title?: string } | undefined;
-    throw new Error(problem?.detail ?? problem?.title ?? `Admin API returned HTTP ${response.status}`);
-  }
-  return response.json();
-}
-
 function memberSubtitle(member: AdminMember["member"]): string {
   if (typeof member.attributes?.email === "string") return member.attributes.email;
   return member.member_id.replace(/^demo-member-/, "customer-");
@@ -140,13 +122,7 @@ function Login({ bootstrap, onAuthenticated }: {
     setSubmitting(true);
     setError("");
     try {
-      const response = await fetch(adminPath("/admin/api/v1/session"), {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ api_key: apiKey })
-      });
-      if (!response.ok) throw new Error("The API key was not accepted.");
+      await startAdminSession(apiKey);
       await onAuthenticated();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Sign in failed.");
@@ -276,7 +252,7 @@ function Overview({ snapshot, onViewMembers }: { snapshot: AdminSnapshot; onView
         <Stat label="Issued" value={formatNumber(snapshot.summary.primary_balance_issued)} detail={`Positive ${unit} ledger value`} icon={Activity} />
         <Stat label="Redeemed" value={formatNumber(snapshot.summary.primary_balance_redeemed)} detail={`${formatNumber(snapshot.summary.expiring_primary_balance)} ${unit} still expiring`} icon={Gift} />
       </section>
-      <div className="overview-grid">
+      {tiers.length > 0 || snapshot.program.point_expiration ? <div className="overview-grid">
         <Section className="tier-distribution" heading="Tier distribution" description="Current annual qualification">
           <div className="tier-bars">
             {tiers.map((tier) => (
@@ -294,7 +270,7 @@ function Overview({ snapshot, onViewMembers }: { snapshot: AdminSnapshot; onView
             <div><dt>Scheduled</dt><dd>{formatNumber(snapshot.summary.expiring_primary_balance)} {unit}</dd></div>
           </dl>
         </Section>
-      </div>
+      </div> : null}
       <Section
         action={<CommandButton icon={<ChevronRight size={15} aria-hidden="true" />} onClick={onViewMembers} variant="text">View members</CommandButton>}
         description={`${formatNumber(snapshot.summary.ledger_entries)} total entries`}
@@ -352,7 +328,13 @@ function MemberDetail({ member, onClose, unit }: {
   );
 }
 
-function Members({ members, unit }: { members: AdminMember[]; unit: string }) {
+function Members({ members, unit, canImport, onChanged }: {
+  members: AdminMember[];
+  unit: string;
+  canImport: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const [importNote, setImportNote] = useState("");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string>();
   const filtered = useMemo(() => {
@@ -369,6 +351,12 @@ function Members({ members, unit }: { members: AdminMember[]; unit: string }) {
   return (
     <>
       <div className="page-heading"><div><p className="eyebrow">Accounts</p><h2>Members</h2></div><span className="record-count">{formatNumber(filtered.length)} records</span></div>
+      {/* Mixing real guests into the samples would block clearing the samples. */}
+      {canImport ? <details className="guest-import-panel">
+        <summary>Add guests from a CSV file</summary>
+        <GuestImport onImported={async (note) => { await onChanged(); setImportNote(note); }} />
+        {importNote ? <p className="program-notice" role="status">{importNote}</p> : null}
+      </details> : null}
       <div className={`members-layout ${selected ? "has-detail" : ""}`}>
         <Section className="member-list-section">
           <div className="toolbar">
@@ -448,6 +436,11 @@ function Program({ snapshot, onChanged }: {
     JSON.stringify(management?.draft?.program ?? management?.active_program ?? {}, null, 2)
   );
   const [dirty, setDirty] = useState(false);
+  const [editingReward, setEditingReward] = useState<{ reward?: ProgramReward }>();
+  const editable = asEditableProgram(management?.draft?.program ?? management?.active_program);
+  const draftVersion = management?.draft?.version ?? 0;
+  const hasDraft = draftVersion > 0;
+  useEffect(() => { if (!hasDraft) setWriteNotice(""); }, [hasDraft]);
   const [busy, setBusy] = useState(false);
   const [writeError, setWriteError] = useState("");
   const [writeNotice, setWriteNotice] = useState("");
@@ -496,7 +489,7 @@ function Program({ snapshot, onChanged }: {
       return;
     }
     await runWrite(async () => {
-      await adminWrite("/admin/api/v1/program/draft", "PUT", { program: parsed });
+      await adminWrite("/admin/api/v1/program/draft", "PUT", { program: parsed, expected_draft_version: draftVersion });
     }, "Draft saved and validated.");
   }
 
@@ -512,15 +505,6 @@ function Program({ snapshot, onChanged }: {
     }, "Draft discarded.");
   }
 
-  async function publishDraft() {
-    if (!management?.draft) return;
-    await runWrite(async () => {
-      await adminWrite("/admin/api/v1/program/publish", "POST", {
-        expected_draft_version: management.draft!.version
-      });
-    }, "Program published live.");
-  }
-
   async function rollback(revision: number) {
     if (!window.confirm(`Rollback the live program to revision ${revision}?`)) return;
     await runWrite(async () => {
@@ -528,44 +512,11 @@ function Program({ snapshot, onChanged }: {
     }, `Program rolled back from revision ${revision}.`);
   }
 
-  async function editReward(reward?: RewardDefinition) {
-    const initial = reward
-      ? {
-          reward_id: reward.reward_id,
-          name: reward.name,
-          ...(reward.description ? { description: reward.description } : {}),
-          points_cost: reward.cost.amount,
-          cost: reward.cost,
-          effect: reward.effect,
-          funding: reward.funding
-        }
-      : {
-          reward_id: "new-reward",
-          name: "New reward",
-          points_cost: 100,
-          cost: {
-            unit: program.accounts.find((account) => account.is_primary)?.unit ?? "points",
-            amount: 100
-          },
-          effect: {
-            type: "discount",
-            amount: { currency: program.currency, amount: 100 },
-            allocations: [{ target: "order", amount: { currency: program.currency, amount: 100 } }]
-          },
-          funding: [{ party_type: "brand", party_id: "brand", share_bps: 10_000 }]
-        };
-    const value = window.prompt("Edit reward JSON", JSON.stringify(initial, null, 2));
-    if (!value) return;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(value);
-    } catch {
-      setWriteError("Reward must be valid JSON.");
-      return;
-    }
+  async function saveReward(reward: ProgramReward) {
+    setEditingReward(undefined);
     await runWrite(async () => {
-      await adminWrite("/admin/api/v1/program/rewards", "PUT", { reward: parsed });
-    }, "Reward saved to the program draft.");
+      await adminWrite("/admin/api/v1/program/rewards", "PUT", { reward });
+    }, "Reward saved to the draft.");
   }
 
   async function deleteReward(rewardId: string) {
@@ -625,8 +576,22 @@ function Program({ snapshot, onChanged }: {
       {management ? (
         <Section
           heading={`Published revision ${management.active_revision}`}
-          description="Edit a versioned JSON draft. Publishing updates earning, tier, expiration, and reward policy live without changing member balances or ledger history."
+          description="Changes are saved as a draft. Guests see nothing until you publish, and existing balances stay as they are."
         >
+          {editable ? (
+            <ProgramRulesForm
+              busy={busy}
+              key={`${management.active_revision}-${management.draft?.version ?? 0}`}
+              onSave={(next) => void runWrite(async () => {
+                await adminWrite("/admin/api/v1/program/draft", "PUT", { program: next, expected_draft_version: draftVersion });
+              }, "Draft saved. Review and publish it above.")}
+              program={editable}
+            />
+          ) : null}
+          {writeError ? <div className="error-banner" role="alert">{writeError}</div> : null}
+          {writeNotice ? <div className="program-notice" role="status">{writeNotice}</div> : null}
+          <details className="program-advanced">
+          <summary>Advanced: edit JSON</summary>
           <div className="program-editor">
             <textarea
               aria-label="Program definition JSON"
@@ -655,12 +620,6 @@ function Program({ snapshot, onChanged }: {
               >
                 Discard
               </CommandButton>
-              <CommandButton
-                disabled={busy || !management.draft?.validation.ok || dirty}
-                onClick={() => void publishDraft()}
-              >
-                Publish live
-              </CommandButton>
               <span className="record-count">
                 {management.draft
                   ? `Draft v${management.draft.version} · ${management.draft.validation.ok ? "valid" : "invalid"}`
@@ -674,9 +633,8 @@ function Program({ snapshot, onChanged }: {
                 ))}
               </div>
             ) : null}
-            {writeError ? <div className="error-banner" role="alert">{writeError}</div> : null}
-            {writeNotice ? <div className="program-notice" role="status">{writeNotice}</div> : null}
           </div>
+          </details>
           {management.history.length > 0 ? (
             <div className="program-history">
               <h4>Published history</h4>
@@ -761,8 +719,8 @@ function Program({ snapshot, onChanged }: {
           <p>These values are served by the local loyalty engine.</p>
         </div>
         <dl>
-          <div><dt>Earn rate</dt><dd>{program.earning.rate.amount} {program.earning.rate.unit} / ${(program.earning.rate.spend.amount / 100).toFixed(2)}</dd></div>
-          <div><dt>Minimum check</dt><dd>${(program.earning.minimum_eligible_spend.amount / 100).toFixed(2)}</dd></div>
+          <div><dt>Earn rate</dt><dd>{editable ? describeProgram(asEditableProgram(management?.active_program) ?? editable)[0] : "Not available"}</dd></div>
+          <div><dt>Minimum check</dt><dd>{formatMoney(program.earning.minimum_eligible_spend.amount, program.earning.minimum_eligible_spend.currency)}</dd></div>
           <div><dt>Channels</dt><dd>{program.earning.eligible_channels.join(", ")}</dd></div>
           <div><dt>Rounding</dt><dd>{program.earning.rounding.replace("_", " ")}</dd></div>
           <div><dt>Exclusions</dt><dd>{exclusions.length}</dd></div>
@@ -786,28 +744,48 @@ function Program({ snapshot, onChanged }: {
           </div>
         </Section>
       ) : null}
-      <Section heading="Tiers" description="Annual qualification thresholds">
+      {program.tiers.length > 0 ? <Section heading="Tiers" description="Annual qualification thresholds">
         <div className="table-scroll"><table><thead><tr><th>Tier</th><th>Threshold</th><th>Earn multiplier</th><th>Benefits</th></tr></thead><tbody>
           {program.tiers.map((tier) => <tr key={tier.tier_id}><td><TierBadge tier={tier.tier_id} /></td><td>{formatNumber(tier.minimum)} points</td><td>{percentage(tier.earn_multiplier_bps ?? 10_000)}</td><td>{tier.benefits.map((benefit) => benefit.name).join(", ") || "—"}</td></tr>)}
         </tbody></table></div>
-      </Section>
+      </Section> : null}
       <Section heading="Rewards" description={`${program.rewards.length} configured rewards`}>
-        <div className="program-editor-actions">
-          <CommandButton disabled={busy} onClick={() => void editReward()}>Add reward</CommandButton>
+        <div className="toolbar ledger-toolbar">
+          <CommandButton disabled={busy} onClick={() => setEditingReward({})}>Add reward</CommandButton>
           <span className="record-count">Changes are saved to the current draft and require publish.</span>
         </div>
+        {editingReward && editable ? (
+          <RewardForm
+            busy={busy}
+            onCancel={() => setEditingReward(undefined)}
+            onSave={(reward) => void saveReward(reward)}
+            program={editable}
+            {...editingReward}
+          />
+        ) : null}
         <div className="reward-grid">
-          {program.rewards.map((reward) => (
+          {program.rewards.map((reward) => {
+            const draftReward = editable?.rewards.find((candidate) => candidate.reward_id === reward.reward_id);
+            const formReady = Boolean(editable && draftReward && rewardFields(draftReward, editable.currency));
+            return (
             <article className="reward-card" key={reward.reward_id}>
               <div><span className="reward-icon"><Gift size={17} /></span><div><h4>{reward.name}</h4><p>{reward.description ?? reward.effect.type.replace("_", " ")}</p></div></div>
               <strong>{formatNumber(reward.cost.amount)} {reward.cost.unit}</strong>
               <small>{reward.funding.map((share) => `${share.party_type} ${percentage(share.share_bps)}`).join(" · ")}</small>
               <div className="reward-actions">
-                <CommandButton disabled={busy} onClick={() => void editReward(reward)} variant="text">Edit</CommandButton>
+                <CommandButton
+                  disabled={busy || !formReady}
+                  onClick={() => draftReward && setEditingReward({ reward: draftReward })}
+                  title={formReady ? undefined : "Edit this reward in the JSON draft"}
+                  variant="text"
+                >
+                  Edit
+                </CommandButton>
                 <CommandButton disabled={busy} onClick={() => void deleteReward(reward.reward_id)} variant="text">Delete</CommandButton>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       </Section>
       {membershipPlans.length > 0 ? (
@@ -1600,6 +1578,24 @@ function Developer({ snapshot, onChanged }: {
   );
 }
 
+const GUIDE_DISMISSED_KEY = "lip-setup-guide-dismissed";
+
+function guideWasDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(GUIDE_DISMISSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function rememberGuideDismissed(): void {
+  try {
+    window.localStorage.setItem(GUIDE_DISMISSED_KEY, "true");
+  } catch {
+    // Private browsing can block storage; the guide simply opens again.
+  }
+}
+
 export function App() {
   const [snapshot, setSnapshot] = useState<AdminSnapshot>();
   const [bootstrap, setBootstrap] = useState<AdminBootstrap>();
@@ -1607,6 +1603,7 @@ export function App() {
   const [view, setView] = useState<View>("overview");
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [guideOpen, setGuideOpen] = useState<boolean>();
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -1621,7 +1618,11 @@ export function App() {
         return;
       }
       if (!response.ok) throw new Error(`Admin API returned HTTP ${response.status}`);
-      setSnapshot(await response.json() as AdminSnapshot);
+      const next = await response.json() as AdminSnapshot;
+      setSnapshot(next);
+      setGuideOpen((current) => current ?? Boolean(
+        next.workspace?.needs_setup && !next.program_management?.draft && !guideWasDismissed()
+      ));
       setAuthenticated(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Admin API unavailable");
@@ -1641,6 +1642,12 @@ export function App() {
         const data = await response.json() as AdminBootstrap;
         if (cancelled) return;
         setBootstrap(data);
+        if (!data.session.authenticated && data.auth.default_local_key) {
+          // The built-in key is public and only works on this computer.
+          await startAdminSession("lip-dev-key");
+          if (!cancelled) await refresh();
+          return;
+        }
         if (data.session.authenticated) {
           await refresh();
           return;
@@ -1669,6 +1676,16 @@ export function App() {
   if (authenticated === false) return <Login bootstrap={bootstrap} onAuthenticated={refresh} />;
   if (!snapshot) return <main className="loading-page"><p>{error || "Admin data unavailable"}</p><CommandButton icon={<RefreshCw size={16} />} onClick={() => void refresh()}>Retry</CommandButton></main>;
 
+  if (guideOpen) {
+    return (
+      <SetupGuide
+        onChanged={refresh}
+        onClose={() => { rememberGuideDismissed(); setGuideOpen(false); }}
+        snapshot={snapshot}
+      />
+    );
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -1679,6 +1696,7 @@ export function App() {
             return <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)} title={item.label}><Icon size={17} /><span>{item.label}</span></button>;
           })}
         </nav>
+        {snapshot.workspace?.needs_setup ? <button className="setup-link" onClick={() => setGuideOpen(true)} type="button"><Sparkles size={16} /><span>Set up my restaurant</span></button> : null}
         <div className="sidebar-footer"><span className="environment-dot" />Local workspace · {snapshot.platform.storage.driver}</div>
       </aside>
       <div className="workspace">
@@ -1692,12 +1710,13 @@ export function App() {
         </header>
         {error ? <div className="error-banner" role="alert">{error}</div> : null}
         <main className="main-content">
+          <DraftReview key={snapshot.program_management?.draft?.version} onChanged={refresh} snapshot={snapshot} />
           {view === "overview" ? <Overview snapshot={snapshot} onViewMembers={() => setView("members")} /> : null}
-          {view === "members" ? <Members members={snapshot.members} unit={snapshot.program.earning.rate.unit} /> : null}
+          {view === "members" ? <Members canImport={Boolean(snapshot.workspace) && snapshot.workspace?.state !== "sample"} onChanged={refresh} members={snapshot.members} unit={snapshot.program.earning.rate.unit} /> : null}
           {view === "ledger" ? <Ledger snapshot={snapshot} /> : null}
           {view === "program" ? <Program snapshot={snapshot} onChanged={refresh} /> : null}
           {view === "marketing" ? <Marketing snapshot={snapshot} onChanged={refresh} /> : null}
-          {view === "developer" ? <Developer snapshot={snapshot} onChanged={refresh} /> : null}
+          {view === "developer" ? <><Section heading="AI assistant" description="Preview and draft changes in plain language"><ConnectAi /></Section><Developer snapshot={snapshot} onChanged={refresh} /></> : null}
         </main>
       </div>
     </div>

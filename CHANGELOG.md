@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- Fix `npm install && npm start` failing on a fresh clone.
+- Open Admin in the browser on `npm start`, sign in to local workspaces
+  automatically, and use the next free port when 3210 is taken.
+- Add a first-run setup guide with a simulated test order and guest CSV import.
+- Add forms for program rules and rewards, and a plain-language draft review.
+- Add MCP tools to preview and draft programs. Publishing stays with a person.
+- Call the project Loyalty Interchange instead of LIP. Commands, `/lip/v1`,
+  `LIP_*` settings, and package names stay the same.
+- Rewrite the README around screenshots of the real product, and move server
+  options to `docs/running-lip.md`.
+- Add `AGENTS.md` and a guide for comparing it with a current loyalty setup.
+- Allow a program to change currency or unit while no guest has activity.
+- Refuse to open a SQLite database that another server is using, so two servers
+  cannot overwrite each other's guests.
+
 ## 0.2.0 - 2026-08-15
 
 - Add executable points, visit/stamp, wallet-credit, paid-membership, and hybrid

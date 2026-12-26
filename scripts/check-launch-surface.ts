@@ -15,11 +15,11 @@ for (const competitorName of prohibitedReadmeCompetitorNames) {
   }
 }
 for (const [needle, label] of [
-  ["docs/images/admin-overview.png", "verified Admin visual"],
+  ["docs/images/readme/hero.png", "verified Admin visual"],
   ["https://opensource-loyalty.vercel.app/#walkthrough", "browser walkthrough call to action"],
   ["Run checkout through refund in your browser", "primary newcomer path"]
 ] as const) requireText(readme, needle, `README ${label}`);
-const readmeAdminVisual = await readFile(join(root, "docs/images/admin-overview.png")).catch(() => undefined);
+const readmeAdminVisual = await readFile(join(root, "docs/images/readme/hero.png")).catch(() => undefined);
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 if (!readmeAdminVisual || readmeAdminVisual.length < 10_000 ||
     !readmeAdminVisual.subarray(0, pngSignature.length).equals(pngSignature)) {

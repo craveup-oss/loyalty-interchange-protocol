@@ -401,7 +401,7 @@ describe("reference HTTP server", () => {
 
   it("serves an authenticated, non-normative Admin snapshot and persists operations", async () => {
     const directory = mkdtempSync(join(tmpdir(), "lip-admin-assets-"));
-    writeFileSync(join(directory, "index.html"), "<!doctype html><title>LIP Admin</title>");
+    writeFileSync(join(directory, "index.html"), "<!doctype html><title>Loyalty Interchange Admin</title>");
     const persisted: unknown[] = [];
     const running = await startReferenceServer(new LoyaltyEngine(makeProgram()), {
       apiKey: "admin-test-key",
@@ -432,7 +432,7 @@ describe("reference HTTP server", () => {
 
       const admin = await fetch(`${running.url}/admin/`);
       expect(admin.status).toBe(200);
-      expect(await admin.text()).toContain("LIP Admin");
+      expect(await admin.text()).toContain("Loyalty Interchange Admin");
 
       const bootstrap = await fetch(`${running.url}/admin/api/v1/bootstrap`);
       expect(bootstrap.status).toBe(200);
@@ -1148,6 +1148,26 @@ describe("reference HTTP server", () => {
         expect(body.code, path).toBe("location_scoped_forbidden");
         expect(body.detail, path).toContain("/admin/api/v1/reports/locations");
       }
+
+      const scopedAdmin = await platform.access.createApiKey({
+        name: "Franchisee 42 admin",
+        role: "admin",
+        allowed_location_ids: ["location-42"]
+      }, platform.access.rootPrincipal());
+      for (const [method, path, body] of [
+        ["PUT", "program/draft", { program: makeProgram() }],
+        ["POST", "program/publish", { expected_draft_version: 1, replace_sample_data: true }],
+        ["POST", "program/rollback", { revision: 1 }]
+      ] as const) {
+        const denied = await fetch(`${running.url}/admin/api/v1/${path}`, {
+          method,
+          headers: { authorization: `Bearer ${scopedAdmin.secret}`, "content-type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        expect(denied.status, path).toBe(403);
+        expect(await denied.json(), path).toMatchObject({ code: "location_scoped_forbidden" });
+      }
+      expect(platform.programs.snapshot().draft).toBeUndefined();
 
       const scopedReport = await fetch(`${running.url}/admin/api/v1/reports/locations`, {
         headers: scopedHeaders

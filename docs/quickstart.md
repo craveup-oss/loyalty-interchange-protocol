@@ -22,14 +22,16 @@ npm install
 npm start
 ```
 
-Keep that terminal open. It prints the Admin URL and `Admin/API key`. The
+Keep that terminal open. Admin opens in your browser and signs in with the local
+development key. The setup guide asks for your restaurant name, how guests earn,
+and the first reward, then runs a test order. Finishing it replaces the sample
+guests with your program. Choose **Look around first** to keep them. The
 default server is `http://127.0.0.1:3210`, and the default development key is
 `lip-dev-key`. Quickstart creates
 `.lip/reference.db`, seeds six synthetic members, and preserves all subsequent
 activity across restarts.
 
-Open `http://127.0.0.1:3210/admin/` and sign in with the printed Admin/API key
-to inspect account balances, tiers, expiring points, ledger history, program
+Use `http://127.0.0.1:3210/admin/` to inspect account balances, tiers, expiring points, ledger history, program
 configuration, and storage status.
 
 The same runtime serves the non-normative customer engagement API at
@@ -117,5 +119,5 @@ Use `--database <path>` to select another SQLite file. `LIP_DATABASE_PATH`
 provides the default path for CLI and container starts.
 
 The Admin API and application are reference-platform conveniences, not part of
-the normative LIP HTTP contract. See [Reference platform](reference-platform.md)
+the normative Loyalty Interchange HTTP contract. See [Reference platform](reference-platform.md)
 for the package and security boundaries.

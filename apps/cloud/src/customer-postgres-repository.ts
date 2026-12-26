@@ -350,7 +350,7 @@ export class PostgresCustomerRepository implements CustomerRepository {
       if (isUniqueViolation(error)) {
         throw new CustomerRepositoryConflictError(
           "member_conflict",
-          "LIP member id is already mapped to another customer"
+          "Loyalty Interchange member id is already mapped to another customer"
         );
       }
       throw error;

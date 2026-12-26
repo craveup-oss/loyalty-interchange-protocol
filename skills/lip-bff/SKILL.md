@@ -1,12 +1,12 @@
 ---
 name: lip-bff
 description: >-
-  Build a backend-for-frontend for LIP-powered mobile or web apps. Use when the
+  Build a backend-for-frontend for Loyalty Interchange mobile or web apps. Use when the
   app must not hold the merchant API key, mapping app users to member_id,
   server-side order pricing, engine-backed cart preview, or similar BFF stacks.
 ---
 
-# LIP BFF pattern
+# Loyalty Interchange BFF pattern
 
 Customer apps **must not** hold `LIP_API_KEY`. Add a thin backend that:
 
@@ -17,14 +17,14 @@ Customer apps **must not** hold `LIP_API_KEY`. Add a thin backend that:
 | Merchant API key | BFF only |
 | `member_id` mapping | BFF store |
 | Order pricing (minor units) | BFF |
-| `orders/evaluate` preview | BFF → LIP |
-| Checkout lifecycle | BFF orchestrates LIP |
+| `orders/evaluate` preview | BFF → Loyalty Interchange |
+| Checkout lifecycle | BFF orchestrates Loyalty Interchange |
 
 ## Identity and enrollment
 
 Use the provider's native SDK for sign-up and sign-in. The BFF validates the
 provider access token and maps `{tenant_id, issuer, subject}` to a stable
-internal customer id. Enroll that customer id as an opaque `external` LIP
+internal customer id. Enroll that customer id as an opaque `external` Loyalty Interchange
 identity and store the returned `member_id`. Do not send raw JWTs, email
 addresses, phone numbers, or provider subjects to `/lip/v1`.
 
@@ -45,10 +45,10 @@ the stored order — do not double-accrue. Lifecycle:
 
 ## Reference implementation
 
-A typical stack: mobile app → Node BFF (`server/index.mjs`) → LIP server, with
+A typical stack: mobile app → Node BFF (`server/index.mjs`) → Loyalty Interchange server, with
 an end-to-end test suite booting both as child processes.
 
 ## Reference
 
-- [Using LIP with AI](../../docs/using-lip-with-ai.md)
+- [Using Loyalty Interchange with AI](../../docs/using-lip-with-ai.md)
 - [Punchh compatibility](../../docs/punchh-compatibility.md)

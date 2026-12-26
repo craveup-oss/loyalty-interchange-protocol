@@ -6,6 +6,7 @@ import { runCloudVerification } from "./cloud-verify.js";
 import { defaultConfig, initializeConfig, readConfig } from "./config.js";
 import { formatReport, runBaselineConformance, runDoctor } from "./diagnostics.js";
 import { runStateExport, runStateImport, type StateExportOptions, type StateImportOptions } from "./migration.js";
+import { nextFreePort, openBrowser, serverForDatabase } from "./launch.js";
 import { runMockServer } from "./mock.js";
 import {
   runMemberImportPlan,
@@ -61,7 +62,7 @@ program
     console.log("");
     console.log("Agent setup (recommended for Cursor, Claude Code, Codex):");
     console.log("  npx skills add .");
-    console.log("  Enable MCP: add mcp.json from this repo to your Cursor MCP settings");
+    console.log("  Enable MCP: Claude Code reads .mcp.json from this repo; in Cursor, add mcp.json to MCP settings");
     console.log("  Docs: docs/using-lip-with-ai.md");
   });
 
@@ -74,7 +75,7 @@ program
 
 program
   .command("validate <file>")
-  .description("Validate a JSON payload against a LIP schema")
+  .description("Validate a JSON payload against a Loyalty Interchange schema")
   .requiredOption("-s, --schema <name>", "schema name, for example FoodserviceOrder")
   .action(async (file: string, options: { schema: string }) => {
     const result = await validateFile(file, options.schema);
@@ -89,7 +90,8 @@ program
   });
 
 function addMockCommand(name: "mock" | "quickstart" | "serve", description: string): void {
-  program
+  const isQuickstart = name === "quickstart";
+  const command = program
     .command(name)
     .description(description)
     .option("--host <host>", "listen host", "127.0.0.1")
@@ -102,8 +104,10 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
     .option("--rate-limit <requests>", "requests allowed per client window", positiveCount, 120)
     .option("--rate-window-ms <milliseconds>", "rate-limit window in milliseconds", positiveCount, 60_000)
     .option("--no-structured-logs", "disable JSON request logs")
-    .option("--write-freeze", "start with /lip/v1 writes frozen (maintenance mode)")
-    .action(async (options: {
+    .option("--write-freeze", "start with /lip/v1 writes frozen (maintenance mode)");
+  if (isQuickstart) command.option("--no-open", "do not open Admin in the browser");
+  else command.option("--open", "open Admin in the browser");
+  command.action(async (options: {
       host: string;
       port: number;
       apiKey: string;
@@ -115,11 +119,27 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
       rateWindowMs: number;
       structuredLogs: boolean;
       writeFreeze?: boolean;
+      open?: boolean;
     }) => {
       if (options.apiKey.length < 8) throw new Error("API key must contain at least 8 characters");
+      const open = Boolean(options.open) && !process.env.CI;
+      let port = options.port;
+      if (isQuickstart) {
+        const running = await serverForDatabase(resolve(options.database), options.host === "0.0.0.0" ? "127.0.0.1" : options.host);
+        if (running && options.reset) {
+          throw new Error(`Stop the Loyalty Interchange server at ${running} before resetting its data`);
+        }
+        if (running) {
+          console.log(`Loyalty Interchange is already running: ${running}/admin/`);
+          if (open) openBrowser(`${running}/admin/`);
+          return;
+        }
+        port = await nextFreePort(options.host, port);
+      }
       await runMockServer({
         host: options.host,
-        port: options.port,
+        port,
+        open,
         apiKey: options.apiKey,
         databasePath: resolve(options.database),
         ...(options.reset ? { reset: true } : {}),
@@ -138,8 +158,8 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
     });
 }
 
-addMockCommand("mock", "Start the stateful LIP reference server");
-addMockCommand("quickstart", "Start the local environment and print connection details");
+addMockCommand("mock", "Start the stateful Loyalty Interchange reference server");
+addMockCommand("quickstart", "Start the local environment and open Admin in the browser");
 addMockCommand("serve", "Start the local reference API and Admin dashboard");
 
 const state = program
@@ -165,8 +185,8 @@ const migration = program
 
 migration
   .command("plan")
-  .description("Create a checksummed LIP enrollment and opening-balance plan from JSON or CSV")
-  .requiredOption("--program-id <id>", "target LIP program id")
+  .description("Create a checksummed Loyalty Interchange enrollment and opening-balance plan from JSON or CSV")
+  .requiredOption("--program-id <id>", "target Loyalty Interchange program id")
   .requiredOption("-i, --input <path>", "JSON array or CSV source")
   .requiredOption("-o, --output <path>", "private plan output path")
   .option("--force", "replace an existing plan")
@@ -180,9 +200,9 @@ migration
 
 migration
   .command("reconcile")
-  .description("Compare a member import plan with a checksummed LIP state archive")
+  .description("Compare a member import plan with a checksummed Loyalty Interchange state archive")
   .requiredOption("--plan <path>", "member import plan")
-  .requiredOption("--archive <path>", "LIP state archive exported after migration")
+  .requiredOption("--archive <path>", "Loyalty Interchange state archive exported after migration")
   .option("-o, --output <path>", "optional private reconciliation report")
   .option("--force", "replace an existing report")
   .action(async (options: { plan: string; archive: string; output?: string; force?: boolean }) => {
@@ -260,4 +280,9 @@ program
     if (!report.ok) process.exitCode = 1;
   });
 
-await program.parseAsync();
+try {
+  await program.parseAsync();
+} catch (error) {
+  console.error(`[fail] ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+}

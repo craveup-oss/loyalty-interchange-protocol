@@ -1,4 +1,4 @@
-# Contributing to LIP
+# Contributing to Loyalty Interchange
 
 Loyalty Interchange Protocol is developed in the open. Changes to normative
 behavior start as an issue or proposal and must include conformance fixtures.

@@ -1,18 +1,18 @@
 ---
-title: "Using LIP with AI"
+title: "Using Loyalty Interchange with AI"
 description: "The fastest path from zero to a correct loyalty integration when you build with coding agents and MCP."
 icon: "robot"
 ---
 
-Loyalty Interchange Protocol (LIP) is designed for agent-assisted development. Whether you drive Cursor, Claude Code, Codex, or another coding agent to build a restaurant loyalty integration — or you wire an automation that reacts to loyalty events — the resources on this page take an agent from zero to a correct implementation.
+Loyalty Interchange Protocol is designed for agent-assisted development. Whether you drive Cursor, Claude Code, Codex, or another coding agent to build a restaurant loyalty integration — or you wire an automation that reacts to loyalty events — the resources on this page take an agent from zero to a correct implementation.
 
 <Note>
-  LIP is **not** an identity provider. Your app or backend-for-frontend (BFF) owns customer sign-in; LIP owns the loyalty ledger. Agents should follow that split unless they are building a provider adapter.
+  Loyalty Interchange is **not** an identity provider. Your app or backend-for-frontend (BFF) owns customer sign-in; Loyalty Interchange owns the loyalty ledger. Agents should follow that split unless they are building a provider adapter.
 </Note>
 
 ## AI resources
 
-Everything an agent needs to reason about LIP correctly — no guessing loyalty semantics from training data.
+Everything an agent needs to reason about Loyalty Interchange correctly — no guessing loyalty semantics from training data.
 
 <CardGroup cols={2}>
   <Card title="Agent Skills" icon="wand-magic-sparkles" href="#agent-skills">
@@ -55,6 +55,14 @@ Everything an agent needs to reason about LIP correctly — no guessing loyalty 
   </Step>
 </Steps>
 
+## Install, compare, and set up by asking
+
+Ask your assistant to do any of these:
+
+- "Install Loyalty Interchange and open it." It follows [`AGENTS.md`](https://github.com/craveup-oss/loyalty-interchange-protocol/blob/main/AGENTS.md).
+- "Compare Loyalty Interchange with our current loyalty setup." It follows [Compare Loyalty Interchange with your current loyalty setup](https://github.com/craveup-oss/loyalty-interchange-protocol/blob/main/docs/evaluate-with-ai.md).
+- "Make it buy 10 coffees, get one free." It previews the rule and saves a draft. You publish it in Admin.
+
 ## The `llms.txt` index
 
 The repo root includes [`llms.txt`](https://github.com/craveup-oss/loyalty-interchange-protocol/blob/main/llms.txt), a compact index of the normative spec, OpenAPI contract, SDK entry points, CLI commands, and the files agents should read before changing behavior. Point your agent at it first:
@@ -69,7 +77,7 @@ The repo root includes [`llms.txt`](https://github.com/craveup-oss/loyalty-inter
 
 ## Agent Skills
 
-LIP ships installable [Agent Skills](https://agentskills.io/) in the [`skills/`](https://github.com/craveup-oss/loyalty-interchange-protocol/tree/main/skills) directory. They give coding agents specialized knowledge for the checkout lifecycle, webhooks, the BFF pattern, SDK usage, and conformance.
+Loyalty Interchange ships installable [Agent Skills](https://agentskills.io/) in the [`skills/`](https://github.com/craveup-oss/loyalty-interchange-protocol/tree/main/skills) directory. They give coding agents specialized knowledge for the checkout lifecycle, webhooks, the BFF pattern, SDK usage, and conformance.
 
 <CodeGroup>
 ```bash Install all
@@ -103,7 +111,9 @@ Works with Cursor, Claude Code, Codex, Windsurf, GitHub Copilot, and other agent
 
 ## MCP server
 
-LIP includes an official MCP server that exposes spec lookups, the `llms.txt` index, OpenAPI operation lists, schema validation, checkout lifecycle checklists, and SDK snippets — so agents do not guess loyalty semantics from training data.
+Loyalty Interchange includes an official MCP server that can preview and draft your loyalty program. It also exposes spec lookups, the `llms.txt` index, OpenAPI operation lists, schema validation, checkout lifecycle checklists, and SDK snippets — so agents do not guess loyalty semantics from training data.
+
+**Claude Code:** open the clone and approve the `lip` server from `.mcp.json`.
 
 **Cursor:** enable the repo-root [`mcp.json`](https://github.com/craveup-oss/loyalty-interchange-protocol/blob/main/mcp.json) (Settings → MCP).
 
@@ -156,14 +166,17 @@ npm run mcp
 | `lip_validate_json` | Validate JSON against a schema |
 | `lip_checkout_flow` | Checkout + refund lifecycle checklist |
 | `lip_sdk_snippet` | TypeScript snippet for an operation |
+| `lip_workspace_status` | Live program, guest count, and any draft |
+| `lip_preview_program` | Simulate a points or stamps program; saves nothing |
+| `lip_draft_program` | Save a draft for a person to publish in Admin |
 
 <Note>
-  In MCP, the **client** is the LLM application (Cursor, Claude) and the **server** is the tool provider. LIP's MCP server supplies docs and validation — it does not hold member data or merchant keys. Runtime loyalty calls still go through your BFF and the HTTP API. To expose live loyalty operations as MCP tools in your product, wrap `LipClient` in a custom server and keep the merchant key server-side.
+  In MCP, the **client** is the LLM application (Cursor, Claude) and the **server** is the tool provider. The program tools talk to your local Loyalty Interchange server, return no guest details, and cannot publish. For another server, set `LIP_BASE_URL` and `LIP_API_KEY`. Runtime loyalty calls still go through your BFF and the HTTP API. To expose live loyalty operations as MCP tools in your product, wrap `LipClient` in a custom server and keep the merchant key server-side.
 </Note>
 
 ## CLI
 
-The `lip` CLI is the primary tool for agents and humans to validate, serve, and test a LIP deployment. Use the published package with `npx`, or `npm run lip` from a clone.
+The `lip` CLI is the primary tool for agents and humans to validate, serve, and test a Loyalty Interchange deployment. Use the published package with `npx`, or `npm run lip` from a clone.
 
 <CodeGroup>
 ```bash Published package
@@ -205,7 +218,7 @@ See the [Quickstart](/get-started/quickstart) and [Essentials](/get-started/esse
 
 ## Spec and OpenAPI as agent context
 
-LIP's contract is machine-readable. Before implementing or modifying loyalty behavior, agents should load:
+Loyalty Interchange's contract is machine-readable. Before implementing or modifying loyalty behavior, agents should load:
 
 | Resource | Path | Use when |
 | --- | --- | --- |
@@ -289,7 +302,7 @@ Receivers must verify the raw body with `verifyWebhook` from `@loyalty-interchan
     Your BFF or worker exposes `POST /loyalty/webhook`.
   </Step>
   <Step title="Receive signed events">
-    The LIP server pushes signed CloudEvents after mutations.
+    The Loyalty Interchange server pushes signed CloudEvents after mutations.
   </Step>
   <Step title="Verify, dedupe, and act">
     The receiver verifies the raw body, deduplicates on `source` + `id`, and triggers downstream automation (CRM sync, push notifications, analytics).
@@ -304,15 +317,15 @@ Receivers must verify the raw body with `verifyWebhook` from `@loyalty-interchan
 
 ### The BFF pattern
 
-Mobile and web apps should not hold the LIP merchant API key. Agents building customer-facing apps should introduce a thin backend that:
+Mobile and web apps should not hold the Loyalty Interchange merchant API key. Agents building customer-facing apps should introduce a thin backend that:
 
-- Owns customer auth (email, OTP, social — outside LIP today)
+- Owns customer auth (email, OTP, social — outside Loyalty Interchange today)
 - Maps app users to `member_id` and enrolls via `members/enroll`
 - Prices orders server-side and calls `orders/evaluate` for earn/redeem previews
 - Runs checkout: `redemptions/reserve` → payment → `accruals` → `redemptions/capture`, with `redemptions/reverse` on failure
 - Posts `orders/adjust` on refunds
 
-A typical reference for this pattern is a mobile app → Node BFF → LIP server stack, with webhooks wired for event inspection. See [Customer identity](/guides/customer-identity) for where sign-in lives relative to the loyalty ledger.
+A typical reference for this pattern is a mobile app → Node BFF → Loyalty Interchange server stack, with webhooks wired for event inspection. See [Customer identity](/guides/customer-identity) for where sign-in lives relative to the loyalty ledger.
 
 ### Checkout preview
 
@@ -342,7 +355,7 @@ For a full-stack integration, add HTTP end-to-end tests that boot the real serve
 
 ## AI prompts
 
-Curated prompts help agents implement LIP correctly on the first pass — enroll flows, checkout lifecycle, webhook receivers, refund adjustments, and conformance checks.
+Curated prompts help agents implement Loyalty Interchange correctly on the first pass — enroll flows, checkout lifecycle, webhook receivers, refund adjustments, and conformance checks.
 
 <Card title="AI prompts" icon="message-code" href="/guides/ai-prompts">
   Copy-ready prompts for every core loyalty flow.
@@ -354,7 +367,7 @@ Curated prompts help agents implement LIP correctly on the first pass — enroll
   Agents often assume `/lip/v1` provides platform features it deliberately leaves out. Do **not** implement these against the protocol.
 </Warning>
 
-- **Customer sign-in, OTP, or social auth.** LIP is a merchant-key API; customer authentication belongs in your BFF. See [Customer identity](/guides/customer-identity).
+- **Customer sign-in, OTP, or social auth.** Loyalty Interchange is a merchant-key API; customer authentication belongs in your BFF. See [Customer identity](/guides/customer-identity).
 - **Issued coupon wallets or QR check-in flows.** Build these in your BFF on top of the portable issued-reward and redemption operations.
 - **Push or email delivery itself.** The platform signs, retries, and journals messages, but provider SDKs plug in through `MessagingConnectorAdapter`.
 

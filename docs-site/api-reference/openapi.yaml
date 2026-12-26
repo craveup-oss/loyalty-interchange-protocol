@@ -25,7 +25,7 @@ paths:
   /.well-known/lip:
     get:
       operationId: discoverLoyaltyProtocol
-      summary: Discover LIP endpoints and authentication
+      summary: Discover Loyalty Interchange endpoints and authentication
       tags:
         - Discovery
       servers:
@@ -34,7 +34,7 @@ paths:
       x-lip-safe-to-retry: true
       responses:
         "200":
-          description: LIP discovery document
+          description: Loyalty Interchange discovery document
           content:
             application/json:
               schema:
@@ -65,7 +65,7 @@ paths:
       x-lip-safe-to-retry: true
       responses:
         "200":
-          description: Supported LIP capabilities
+          description: Supported Loyalty Interchange capabilities
           content:
             application/json:
               schema:
@@ -405,7 +405,7 @@ paths:
 webhooks:
   loyaltyEvent:
     post:
-      summary: LIP lifecycle event encoded as CloudEvents 1.0 structured JSON
+      summary: Loyalty Interchange lifecycle event encoded as CloudEvents 1.0 structured JSON
       requestBody:
         required: true
         content:

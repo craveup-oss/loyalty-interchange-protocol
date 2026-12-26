@@ -411,6 +411,16 @@ export class CustomerDataService {
     return created;
   }
 
+  /** Drops profiles, consent, and events for members that no longer exist. */
+  public async removeMembers(memberIds: ReadonlySet<string>): Promise<void> {
+    this.state = {
+      ...this.state,
+      profiles: this.state.profiles.filter(({ member_id }) => !memberIds.has(member_id)),
+      events: this.state.events.filter(({ member_id }) => !memberIds.has(member_id))
+    };
+    await this.save();
+  }
+
   public async ingestEvent(input: {
     event_id?: string;
     idempotency_key: string;

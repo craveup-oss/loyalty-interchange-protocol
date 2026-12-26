@@ -89,13 +89,13 @@ const openapi = {
     "/.well-known/lip": {
       get: {
         operationId: "discoverLoyaltyProtocol",
-        summary: "Discover LIP endpoints and authentication",
+        summary: "Discover Loyalty Interchange endpoints and authentication",
         tags: ["Discovery"],
         servers: [{ url: "https://loyalty.example.com" }],
         security: [],
         "x-lip-safe-to-retry": true,
         responses: {
-          200: jsonResponse("LIP discovery document", schemaRef("WellKnownDocument"))
+          200: jsonResponse("Loyalty Interchange discovery document", schemaRef("WellKnownDocument"))
         }
       }
     },
@@ -119,7 +119,7 @@ const openapi = {
         tags: ["Discovery"],
         "x-lip-safe-to-retry": true,
         responses: {
-          200: jsonResponse("Supported LIP capabilities", schemaRef("CapabilitiesDocument")),
+          200: jsonResponse("Supported Loyalty Interchange capabilities", schemaRef("CapabilitiesDocument")),
           default: { $ref: "#/components/responses/Problem" }
         }
       }
@@ -173,7 +173,7 @@ const openapi = {
   webhooks: {
     loyaltyEvent: {
       post: {
-        summary: "LIP lifecycle event encoded as CloudEvents 1.0 structured JSON",
+        summary: "Loyalty Interchange lifecycle event encoded as CloudEvents 1.0 structured JSON",
         requestBody: requestBody("LoyaltyEvent"),
         responses: { 204: { description: "Event accepted" } }
       }
@@ -209,7 +209,7 @@ await Promise.all(
 const catalog = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://loyalty-interchange.org/schema/v1/catalog.json",
-  title: "LIP v1 schema catalog",
+  title: "Loyalty Interchange v1 schema catalog",
   $defs: Object.fromEntries(
     Object.keys(schemaRegistry).map((name) => [name, { $ref: `./${name}.json` }])
   )

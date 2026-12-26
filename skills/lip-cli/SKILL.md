@@ -1,16 +1,17 @@
 ---
 name: lip-cli
 description: >-
-  Operate the LIP CLI (lip binary) for local sandbox, diagnostics, conformance,
+  Operate the Loyalty Interchange CLI (lip binary) for local sandbox, diagnostics, conformance,
   and schema validation. Use when starting the reference server, running doctor
   or test checks, validating FoodserviceOrder JSON, or loading a custom program.
 ---
 
-# LIP CLI
+# Loyalty Interchange CLI
 
 From the repo root (or any project with `lip.config.json`):
 
 ```bash
+npm start                 # build, start, open Admin and the setup guide
 npm run lip -- init
 npm run lip -- serve --api-key lip-dev-key
 npm run lip -- doctor http://127.0.0.1:3210 --api-key lip-dev-key

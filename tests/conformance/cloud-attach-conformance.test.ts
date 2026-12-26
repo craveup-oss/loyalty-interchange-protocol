@@ -27,7 +27,7 @@ function seedContext(key: string) {
 }
 
 describe("Cloud attach -> cloud-verify conformance", () => {
-  it("creates an environment, attaches a real reference LIP host, and verifies it end to end", async () => {
+  it("creates an environment, attaches a real reference Loyalty Interchange host, and verifies it end to end", async () => {
     const directory = mkdtempSync(join(tmpdir(), "lip-cloud-verify-conformance-"));
     const databasePath = join(directory, "reference.db");
     const platform = await createDemoPlatform({ databasePath, reset: true, seed: false });
@@ -90,7 +90,7 @@ describe("Cloud attach -> cloud-verify conformance", () => {
         program_id: platform.engine.getProgramDefinition().program_id
       });
 
-      // The #4 attach flow: bind the environment to a real reference LIP host.
+      // The #4 attach flow: bind the environment to a real reference Loyalty Interchange host.
       const attach = await fetch(
         `${running.url}/cloud/v1/environments/${environment.environment_id}/attach`,
         {

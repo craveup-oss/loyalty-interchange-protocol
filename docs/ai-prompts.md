@@ -1,12 +1,12 @@
 # AI prompts
 
-Install LIP agent skills first:
+Install Loyalty Interchange agent skills first:
 
 ```bash
 npx skills add .
 ```
 
-Enable the MCP server via [`mcp.json`](../mcp.json). Then use these prompts with
+Claude Code finds the MCP server in `.mcp.json`. In Cursor, enable it via [`mcp.json`](../mcp.json). Then use these prompts with
 your agent (Cursor, Claude Code, Codex, etc.). Attach [`llms.txt`](../llms.txt)
 or enable the `lip` MCP server for accurate spec context.
 
@@ -19,12 +19,12 @@ The prompts reference `@loyalty-interchange/sdk`, published on npm under the
 ## Bootstrap a new integration
 
 ```text
-I am integrating Loyalty Interchange Protocol (LIP) into a restaurant ordering
+I am integrating Loyalty Interchange Protocol into a restaurant ordering
 app. Read llms.txt, spec/lifecycle.md, and examples/typescript/full-lifecycle.ts
 first.
 
 Requirements:
-- The mobile/web app must NOT hold the LIP merchant API key.
+- The mobile/web app must NOT hold the Loyalty Interchange merchant API key.
 - Add a backend-for-frontend that enrolls members, previews checkout with
   orders/evaluate, and runs reserve → pay → accrue → capture with reverse on
   failure.
@@ -57,7 +57,7 @@ points thresholds.
 ## Implement webhook delivery receiver
 
 ```text
-The LIP reference server can push signed CloudEvents. Implement a webhook
+The Loyalty Interchange reference server can push signed CloudEvents. Implement a webhook
 receiver in my backend.
 
 Read spec/webhooks.md, docs/webhook-delivery.md, and the SDK verifyWebhook
@@ -95,7 +95,7 @@ Add tests that assert the member balance after refund matches expectations.
 ## Validate a FoodserviceOrder payload
 
 ```text
-I have a JSON order export from our POS. Validate it against LIP before we
+I have a JSON order export from our POS. Validate it against Loyalty Interchange before we
 send it to orders/evaluate.
 
 Read spec/profiles/foodservice.md and spec/schemas/FoodserviceOrder.json.
@@ -113,7 +113,7 @@ Fix any validation errors and explain each fix.
 ## Run conformance and fix failures
 
 ```text
-My LIP deployment is failing conformance checks.
+My Loyalty Interchange deployment is failing conformance checks.
 
 Run:
   npm run lip -- doctor <url> --api-key <key>
@@ -141,7 +141,7 @@ sample order.
 ## End-to-end test suite
 
 ```text
-Add an end-to-end test suite that boots the real LIP server and my BFF as child
+Add an end-to-end test suite that boots the real Loyalty Interchange server and my BFF as child
 processes, then drives the full customer lifecycle over HTTP.
 
 Cover: signup/enroll, guest order (no accrual), member order (earn math),

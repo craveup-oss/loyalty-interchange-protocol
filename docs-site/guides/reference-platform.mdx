@@ -4,7 +4,7 @@ description: "Server, Admin dashboard, storage, and implementation boundaries"
 icon: "server"
 ---
 
-The LIP reference platform is a runnable implementation for development, evaluation, and conformance work. It combines the protocol engine, durable local storage, an HTTP server, seeded foodservice data, and a browser Admin.
+The Loyalty Interchange reference platform is a runnable implementation for development, evaluation, and conformance work. It combines the protocol engine, durable local storage, an HTTP server, seeded foodservice data, and a browser Admin.
 
 It is deliberately **not the protocol itself**. Portable provider behavior remains defined by the schemas, OpenAPI document, foodservice profile, and routes under `/lip/v1`. The Admin API, SQLite layout, snapshots, and user interface are non-normative implementation choices.
 
@@ -31,7 +31,7 @@ apps/admin                         POS, kiosk, ordering, SDK
 - `packages/server` exposes the normative HTTP binding and a separate, authenticated Admin API.
 - `apps/admin` renders operational state without importing the engine or reading SQLite directly.
 
-This separation lets another implementation replace SQLite, the Admin, or the entire reference engine while continuing to expose the same LIP contract.
+This separation lets another implementation replace SQLite, the Admin, or the entire reference engine while continuing to expose the same Loyalty Interchange contract.
 
 ## Start and persistence
 
@@ -52,13 +52,17 @@ npm run lip -- quickstart --reset
 npm run lip -- quickstart --reset --no-seed
 ```
 
+Each SQLite database belongs to one running server. A second server on the same
+database stops with an error instead of overwriting its guests. Stop the first
+server, or choose another file with `--database`.
+
 `--reset` is intentionally explicit. A normal restart hydrates members, balances, point lots, reservations, ledger entries, adjustments, and idempotency records from the existing database.
 
 ## Admin boundary
 
 Open `http://127.0.0.1:3210/admin/` and sign in with the configured Admin/API key. The server exchanges it for an eight-hour, HttpOnly, `SameSite=Strict` session cookie. Admin data is served from `/admin/api/v1/snapshot`; protocol clients do not need or use this route.
 
-The Configure view supports versioned points-program drafts, validation, optimistic publish, retained revision history, and rollback. Compatible changes to earn rates, tiers, expiration, eligibility, and rewards take effect live without replacing member balances or immutable ledger history. Program ids and currencies cannot change after publication. Writes use a double-submit CSRF token tied to the local Admin session; Bearer-authenticated automation is also supported.
+The Configure view supports versioned points-program drafts, validation, optimistic publish, retained revision history, and rollback. Compatible changes to earn rates, tiers, expiration, eligibility, and rewards take effect live without replacing member balances or immutable ledger history. Program ids cannot change. The currency and the points or stamps unit can change only before any guest has activity, or when publishing also removes the sample guests and any test orders made with them. Publishing refuses that as soon as one real guest exists. Writes use a double-submit CSRF token tied to the local Admin session; Bearer-authenticated automation is also supported.
 
 The same view reads program-model capability metadata from the Admin snapshot, so operators can compare points, visits, wallet credit, paid membership, and hybrid structures. All five models are runnable in the reference engine. Hybrid programs accrue each configured unit independently, expose every member balance, and reserve rewards against the reward's configured cost unit.
 
@@ -132,7 +136,7 @@ The runner creates deterministic `campaign_id:member_id` issued reward ids, so r
 
 ## Paid membership
 
-Membership plans are program configuration. The non-normative Admin API grants or ends a member entitlement after an external billing system reports payment state. Active plans can multiply earning and gate rewards through `reward.metadata.membership_plan_ids`; expired memberships are lapsed by the embedded scheduler. Billing and customer authentication remain outside LIP.
+Membership plans are program configuration. The non-normative Admin API grants or ends a member entitlement after an external billing system reports payment state. Active plans can multiply earning and gate rewards through `reward.metadata.membership_plan_ids`; expired memberships are lapsed by the embedded scheduler. Billing and customer authentication remain outside Loyalty Interchange.
 
 ## Engagement integrations
 

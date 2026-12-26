@@ -1,4 +1,4 @@
-# LIP Agent Skills
+# Loyalty Interchange Agent Skills
 
 Installable [Agent Skills](https://agentskills.io/) for Loyalty Interchange
 Protocol. Gives coding agents specialized knowledge for restaurant loyalty
@@ -29,8 +29,8 @@ agents that support the skills format.
 
 ## Connect the MCP server
 
-The repo includes an official LIP MCP server for accurate spec lookups and
-validation. In Cursor, enable the root [`mcp.json`](../mcp.json) or add:
+The repo includes an official Loyalty Interchange MCP server to preview and draft programs,
+look up the spec, and validate payloads. Claude Code reads `.mcp.json`. In Cursor, enable the root [`mcp.json`](../mcp.json) or add:
 
 ```json
 {
@@ -58,6 +58,6 @@ validation. In Cursor, enable the root [`mcp.json`](../mcp.json) or add:
 
 ## Docs
 
-- [Using LIP with AI](../docs/using-lip-with-ai.md)
+- [Using Loyalty Interchange with AI](../docs/using-lip-with-ai.md)
 - [AI prompts](../docs/ai-prompts.md)
 - [`llms.txt`](../llms.txt)

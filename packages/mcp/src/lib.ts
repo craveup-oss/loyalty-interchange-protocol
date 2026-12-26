@@ -47,7 +47,7 @@ export async function listApiOperations(): Promise<string> {
   const document = parseYaml(raw) as {
     paths?: Record<string, Record<string, { summary?: string; tags?: string[] }>>;
   };
-  const lines: string[] = ["# LIP HTTP operations (from spec/openapi.yaml)", ""];
+  const lines: string[] = ["# Loyalty Interchange HTTP operations (from spec/openapi.yaml)", ""];
   for (const [path, methods] of Object.entries(document.paths ?? {})) {
     for (const [method, operation] of Object.entries(methods)) {
       if (method === "parameters") continue;
@@ -82,11 +82,11 @@ export function validateJsonPayload(
   return { ok: false, message: issues };
 }
 
-export const CHECKOUT_FLOW = `# LIP foodservice checkout lifecycle
+export const CHECKOUT_FLOW = `# Loyalty Interchange foodservice checkout lifecycle
 
 1. orders/evaluate — preview earn + redeem eligibility (before payment)
 2. redemptions/reserve — optional reward hold
-3. [payment provider — not LIP]
+3. [payment provider — not Loyalty Interchange]
 4. accruals — post earned points
 5. redemptions/capture — finalize redemption
 

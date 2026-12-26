@@ -53,6 +53,8 @@ export interface ProgramManagementSnapshot {
 
 export interface ProgramManagementState extends ProgramManagementSnapshot {
   version: 1;
+  /** Set from the moment a sample-replacing publish is saved until cleanup ends. */
+  sample_removal_pending?: true;
 }
 
 export interface ProgramManagementServiceOptions {
@@ -151,11 +153,25 @@ export function validateProgramDefinition(program: unknown): ProgramValidationRe
   }
 }
 
+export interface PublishOptions {
+  /** Remove the built-in sample guests as part of this publish. */
+  replaceSampleData?: boolean;
+}
+
+export interface ProgramPublisher {
+  apply: (program: ProgramDefinition, options: PublishOptions) => void | Promise<void>;
+  hasHistory?: () => boolean;
+  /** Throws if any guest is not sample data. Runs before anything is saved. */
+  assertOnlySampleData?: () => void | Promise<void>;
+  /** Removes sample records kept outside the engine. Must be safe to repeat. */
+  removeSampleRecords?: (actor: string) => Promise<void>;
+}
+
 export class ProgramManagementService {
   private readonly store: AsyncStateStore<ProgramManagementState>;
   private state: ProgramManagementState;
   private revision: number;
-  private applyProgram?: (program: ProgramDefinition) => void | Promise<void>;
+  private publisher?: ProgramPublisher;
 
   private constructor(
     options: ProgramManagementServiceOptions,
@@ -205,7 +221,7 @@ export class ProgramManagementService {
   }
 
   public snapshot(): ProgramManagementSnapshot {
-    const { version: _version, ...snapshot } = this.state;
+    const { version: _version, sample_removal_pending: _pending, ...snapshot } = this.state;
     return clone(snapshot);
   }
 
@@ -222,7 +238,15 @@ export class ProgramManagementService {
     return match ? clone(match) : undefined;
   }
 
-  public async saveDraft(program: unknown, actor: string): Promise<ProgramManagementSnapshot> {
+  /** `expectedDraftVersion` guards against overwriting someone else's draft; 0 means none. */
+  public async saveDraft(
+    program: unknown,
+    actor: string,
+    expectedDraftVersion?: number
+  ): Promise<ProgramManagementSnapshot> {
+    if (expectedDraftVersion !== undefined && expectedDraftVersion !== (this.state.draft?.version ?? 0)) {
+      throw new EngineError("conflict", "Program draft changed; refresh before replacing it", 409);
+    }
     const timestamp = now();
     const draftVersion = (this.state.draft?.version ?? this.state.active_revision) + 1;
     this.state = {
@@ -314,13 +338,52 @@ export class ProgramManagementService {
     return this.snapshot();
   }
 
-  public bindPublisher(apply: (program: ProgramDefinition) => void | Promise<void>): void {
-    this.applyProgram = apply;
+  public bindPublisher(publisher: ProgramPublisher): void {
+    this.publisher = publisher;
+  }
+
+  private hasHistory(): boolean {
+    return this.publisher?.hasHistory?.() ?? true;
+  }
+
+  public sampleRemovalPending(): boolean {
+    return this.state.sample_removal_pending === true;
+  }
+
+  /** Completes a sample replacement, live or after an interrupted publish. */
+  public async finishSampleRemoval(): Promise<void> {
+    if (!this.sampleRemovalPending()) return;
+    await this.publisher?.removeSampleRecords?.(this.state.active_published_by);
+    const { sample_removal_pending: _pending, ...settled } = this.state;
+    this.state = settled;
+    await this.save();
+  }
+
+  /**
+   * Undoes a sample-replacing publish that was saved but never reached the
+   * engine, because a real guest joined first. The program returns to draft.
+   */
+  public async revertInterruptedPublish(): Promise<void> {
+    const [previous, ...history] = this.state.history;
+    if (!this.sampleRemovalPending() || !previous) return;
+    const { sample_removal_pending: _pending, active_program: interrupted, ...remaining } = this.state;
+    const actor = this.state.active_published_by;
+    this.state = {
+      ...remaining,
+      active_revision: previous.revision,
+      active_published_at: previous.published_at,
+      active_published_by: previous.published_by,
+      active_program: previous.program,
+      history,
+      audit: this.state.audit.slice(1)
+    };
+    await this.saveDraft(interrupted, actor);
   }
 
   public async publish(
     expectedDraftVersion: number,
-    actor: string
+    actor: string,
+    options: PublishOptions = {}
   ): Promise<ProgramManagementSnapshot> {
     const draft = this.state.draft;
     if (!draft) throw new EngineError("not_found", "No program draft exists", 404);
@@ -341,8 +404,11 @@ export class ProgramManagementService {
       );
     }
     const nextProgram = clone(draft.program as ProgramDefinition);
-    assertCompatibleProgramUpdate(this.state.active_program, nextProgram);
-    return this.applyPublishedProgram(nextProgram, actor, "program.published");
+    assertCompatibleProgramUpdate(this.state.active_program, nextProgram, {
+      hasHistory: !options.replaceSampleData && this.hasHistory()
+    });
+    if (options.replaceSampleData) await this.publisher?.assertOnlySampleData?.();
+    return this.applyPublishedProgram(nextProgram, actor, "program.published", options);
   }
 
   public async rollback(
@@ -351,7 +417,9 @@ export class ProgramManagementService {
   ): Promise<ProgramManagementSnapshot> {
     const target = this.state.history.find((candidate) => candidate.revision === revision);
     if (!target) throw new EngineError("not_found", `Program revision ${revision} was not found`, 404);
-    assertCompatibleProgramUpdate(this.state.active_program, target.program);
+    assertCompatibleProgramUpdate(this.state.active_program, target.program, {
+      hasHistory: this.hasHistory()
+    });
     return this.applyPublishedProgram(target.program, actor, "program.rolled_back");
   }
 
@@ -362,10 +430,11 @@ export class ProgramManagementService {
   private async applyPublishedProgram(
     program: ProgramDefinition,
     actor: string,
-    action: "program.published" | "program.rolled_back"
+    action: "program.published" | "program.rolled_back",
+    options: PublishOptions = {}
   ): Promise<ProgramManagementSnapshot> {
-    const apply = this.applyProgram;
-    if (!apply) throw new Error("Program publisher is not bound");
+    const publisher = this.publisher;
+    if (!publisher) throw new Error("Program publisher is not bound");
     const publishedProgram = clone(program);
     if (publishedProgram.metadata?.["lip_bootstrap"] === true) {
       const { lip_bootstrap: _bootstrapMarker, ...metadata } = publishedProgram.metadata;
@@ -389,7 +458,8 @@ export class ProgramManagementService {
       active_revision: revision,
       active_published_at: timestamp,
       active_published_by: actor,
-      active_program: clone(publishedProgram)
+      active_program: clone(publishedProgram),
+      ...(options.replaceSampleData ? { sample_removal_pending: true as const } : {})
     };
     this.recordAudit({
       audit_id: `audit_${crypto.randomUUID()}`,
@@ -402,11 +472,19 @@ export class ProgramManagementService {
     // snapshot to this compatible published definition after an interrupted write.
     await this.save();
     try {
-      await apply(clone(publishedProgram));
+      await publisher.apply(clone(publishedProgram), options);
     } catch (error) {
       this.state = previous;
       await this.save();
       throw error;
+    }
+    try {
+      await this.finishSampleRemoval();
+    } catch (error) {
+      // The program is already live. The saved marker retries this on the next start.
+      console.error(`[lip] Sample records remain until the next start: ${
+        error instanceof Error ? error.message : String(error)
+      }`);
     }
     return this.snapshot();
   }

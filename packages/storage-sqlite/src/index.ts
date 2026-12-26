@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import Database from "better-sqlite3";
 import {
@@ -16,6 +16,30 @@ interface StateRow {
 interface VersionedStateRow {
   value: string;
   revision: number;
+}
+
+/**
+ * Claims a database for one server until the returned function is called.
+ * Servers keep state in memory, so two on one file would overwrite each other.
+ * The operating system frees the claim if the process dies. The lock file stays
+ * on disk: deleting it would let two processes lock different files.
+ */
+export function lockSqliteDatabase(path: string): () => void {
+  if (path === ":memory:") return () => undefined;
+  const location = resolve(path);
+  mkdirSync(dirname(location), { recursive: true });
+  const target = existsSync(location) ? realpathSync(location) : location;
+  const lock = new Database(`${target}.lock`, { timeout: 0 });
+  try {
+    lock.exec("BEGIN EXCLUSIVE");
+  } catch (error) {
+    lock.close();
+    if ((error as { code?: unknown }).code !== "SQLITE_BUSY") throw error;
+    throw new Error(
+      `${location} is already in use by another Loyalty Interchange server. Stop that server first, or choose another database`
+    );
+  }
+  return () => { lock.close(); };
 }
 
 export interface SqliteStateStoreOptions {

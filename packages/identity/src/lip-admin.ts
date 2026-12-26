@@ -1,5 +1,5 @@
 /**
- * Cancels a LIP member via the reference Admin API so wallet writes fail while
+ * Cancels a Loyalty Interchange member via the reference Admin API so wallet writes fail while
  * ledger history is retained. Uses the same merchant/Admin bearer key as
  * protocol calls.
  */
@@ -28,7 +28,7 @@ export async function cancelLipMember(options: {
   };
   if (!response.ok) {
     throw new Error(
-      payload.detail ?? payload.title ?? `LIP member cancel failed (${response.status})`
+      payload.detail ?? payload.title ?? `Loyalty Interchange member cancel failed (${response.status})`
     );
   }
   return {

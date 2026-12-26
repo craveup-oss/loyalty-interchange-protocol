@@ -14,7 +14,7 @@
   },
   "favicon": "/favicon.svg",
   "banner": {
-    "content": "LIP 0.2.0 — foodservice adapters, migration planning, and managed operations",
+    "content": "Loyalty Interchange 0.2.0 — foodservice adapters, migration planning, and managed operations",
     "dismissible": true
   },
   "contextual": {

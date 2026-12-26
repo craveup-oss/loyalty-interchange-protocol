@@ -60,4 +60,4 @@ credentials or payment data in profile attributes.
 
 The machine-readable surface is [spec/platform-openapi.yaml](../spec/platform-openapi.yaml).
 It documents the reference product API and is intentionally separate from the
-normative [LIP OpenAPI](../spec/openapi.yaml).
+normative [Loyalty Interchange OpenAPI](../spec/openapi.yaml).

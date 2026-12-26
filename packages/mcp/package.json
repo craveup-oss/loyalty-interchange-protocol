@@ -1,6 +1,6 @@
 {
   "name": "@loyalty-interchange/mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Model Context Protocol server for OpenRegulars docs and validation.",
   "license": "Apache-2.0",
   "repository": {
@@ -48,9 +48,9 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@loyalty-interchange/protocol": "0.2.0",
+    "@loyalty-interchange/protocol": "0.3.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "yaml": "^2.9.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   }
 }

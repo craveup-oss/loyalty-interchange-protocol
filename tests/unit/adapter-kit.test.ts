@@ -20,7 +20,7 @@ describe("foodservice adapter certification", () => {
 
     expect(report).toMatchObject({
       schema_version: "lip.adapter-certification/1",
-      adapter: { name: "reference-ordering-bff", version: "0.2.0" },
+      adapter: { name: "reference-ordering-bff", version: "0.3.0" },
       generated_at: "2026-08-15T20:00:00.000Z",
       passed: true
     });

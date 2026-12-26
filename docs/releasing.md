@@ -114,11 +114,9 @@ publishes packages in dependency order.
 
 The immutable GitHub `v0.2.0` release exists, but its two publish attempts
 stopped at the first npm package because the protected environment supplied no
-`NPM_TOKEN`. Ten packages remain at `0.1.2`, `adapter-kit` is not published, and
-no `0.2.0` package exists in the live registry. Do not move or recreate that
-tag. Repair distribution with valid npm authority and a new reviewed release;
-until then, do not describe the GitHub release, npm packages, and GHCR image as
-one fully public `0.2.0` bundle.
+`NPM_TOKEN`. No `0.2.0` package exists in the live registry, and its changes
+ship in `0.3.0`. Do not move or recreate that tag. Before creating a release,
+run the workflow with `dry_run` enabled, which also checks the token.
 
 Publishing is intentionally not performed from a developer laptop. A failed
 package stops the workflow to avoid silently producing a partially ordered

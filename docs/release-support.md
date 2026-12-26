@@ -4,9 +4,9 @@
 
 | Surface | Current release | Stability |
 | --- | --- | --- |
-| GitHub source and evidence | `v0.2.0` | Immutable tag and release evidence |
-| npm packages | `0.1.2` for 10 packages; `adapter-kit` unpublished | Pre-1.0; live registry is authoritative |
-| GHCR reference platform | `v0.2.0` built, anonymous pull unavailable | Not a public distribution surface |
+| GitHub source and evidence | `v0.3.0` | Immutable tag and release evidence |
+| npm packages | `0.3.0`; `0.2.0` was never published | Pre-1.0; live registry is authoritative |
+| GHCR reference platform | Built per release, anonymous pull unavailable | Not a public distribution surface |
 | Protocol working draft | `0.1.0` | Draft; changes require a protocol proposal |
 | Foodservice profile | `foodservice/1.0` request profile | Implemented contract identifier; governed with protocol compatibility |
 | Cloud API | `/cloud/v1` | Non-normative preview |
@@ -53,5 +53,6 @@ support is contractual and separate.
 The release job validates `NPM_TOKEN` with `npm whoami` and confirms read-write
 access to the existing protocol package before installing dependencies or
 building artifacts. Store the token only in the GitHub `npm` environment. A
-missing, expired, or incorrectly scoped token must fail this preflight; rotate
+missing, blank, expired, or incorrectly scoped token must fail this preflight,
+which dry runs also perform; rotate
 it rather than bypassing the gate or moving an existing tag.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-26
+
 - Fix `npm install && npm start` failing on a fresh clone.
 - Open Admin in the browser on `npm start`, sign in to local workspaces
   automatically, and use the next free port when 3210 is taken.
@@ -18,6 +20,12 @@
 - Allow a program to change currency or unit while no guest has activity.
 - Refuse to open a SQLite database that another server is using, so two servers
   cannot overwrite each other's guests.
+- Update dependencies to clear every known moderate, high, and critical `npm audit` finding.
+  The MCP server now uses Zod 4.
+- Check the npm token during release dry runs, so a missing token is found
+  before a release is created.
+- First npm release since 0.1.2. It also carries everything listed under 0.2.0,
+  which was tagged on GitHub but never published to npm.
 
 ## 0.2.0 - 2026-08-15
 

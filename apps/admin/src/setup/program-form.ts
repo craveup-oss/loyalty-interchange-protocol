@@ -115,6 +115,11 @@ export function otherChanges(live: EditableProgram, draft: EditableProgram): str
   // The summary states the spend rate only when neither policy replaces it.
   if (!draft.visit_stamp_policy && !draft.wallet_credit_policy) summarized.add("earn_rate");
   const label = (reward: ProgramReward) => reward.name ?? reward.reward_id;
+  const changed = changedKeys(live, draft).filter((key) => !summarized.has(key));
+  const settings = (title: string, matches: (key: string) => boolean) => {
+    const names = changed.filter(matches).map((key) => key.replaceAll("_", " "));
+    return names.length > 0 ? [`${title}: ${names.join(", ")}`] : [];
+  };
   const liveRewards = new Map(live.rewards.map((reward) => [reward.reward_id, reward]));
   const kept = new Set(draft.rewards.map(({ reward_id }) => reward_id));
   return [
@@ -127,7 +132,8 @@ export function otherChanges(live: EditableProgram, draft: EditableProgram): str
         : [];
     }),
     ...live.rewards.filter(({ reward_id }) => !kept.has(reward_id)).map((reward) => `Reward removed: ${label(reward)}`),
-    ...changedKeys(live, draft).filter((key) => !summarized.has(key)).map((key) => key.replaceAll("_", " "))
+    ...settings("Settings changed", (key) => key in draft),
+    ...settings("Settings removed", (key) => !(key in draft))
   ];
 }
 

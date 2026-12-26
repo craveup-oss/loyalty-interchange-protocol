@@ -17,5 +17,9 @@ const entries = [
 await rm(target, { recursive: true, force: true });
 await mkdir(target, { recursive: true });
 for (const entry of entries) {
-  await cp(resolve(root, entry), resolve(target, entry), { recursive: true });
+  await cp(resolve(root, entry), resolve(target, entry), {
+    recursive: true,
+    // Assistants read text; images would only add to the download.
+    filter: (source) => !source.endsWith("docs/images")
+  });
 }

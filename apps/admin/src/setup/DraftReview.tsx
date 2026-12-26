@@ -46,7 +46,7 @@ export function DraftReview({ snapshot, onChanged }: {
         )}
         {changes.length > 0 ? (
           <details open>
-            <summary>{changes.length} other {changes.length === 1 ? "change" : "changes"} from the live program</summary>
+            <summary>Other changes from the live program</summary>
             <ul>{changes.map((change) => <li key={change}>{change}</li>)}</ul>
             <p>See the full draft on the Configure page under Advanced.</p>
           </details>

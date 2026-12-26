@@ -69,10 +69,11 @@ describe("program form", () => {
     expect(otherChanges(points, {
       ...points, tiers: [], earn_rate: { points: 99, spend_minor_units: 100 },
       rewards: [{ ...reward, funding: [reward.funding[0]!] }]
-    })).toEqual(["Reward \"Free entree\": funding", "tiers"]);
+    })).toEqual(["Reward \"Free entree\": funding", "Settings changed: tiers"]);
     expect(otherChanges(points, { ...points, rewards: [] })).toEqual(["Reward removed: Free entree"]);
     expect(otherChanges(stamps, { ...stamps, earn_rate: { points: 5, spend_minor_units: 1 } }))
-      .toEqual(["earn rate"]);
+      .toEqual(["Settings changed: earn rate"]);
+    expect(otherChanges({ ...points, tiers: [] }, points)).toEqual(["Settings removed: tiers"]);
   });
 
   it("keeps the stamp reward cost in step with the card length", () => {

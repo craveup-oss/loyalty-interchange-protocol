@@ -8,6 +8,8 @@
 - Add a first-run setup guide with a simulated test order and guest CSV import.
 - Add forms for program rules and rewards, and a plain-language draft review.
 - Add MCP tools to preview and draft programs. Publishing stays with a person.
+- Rewrite the README around screenshots of the real product, and move server
+  options to `docs/running-lip.md`.
 - Add `AGENTS.md` and a guide for comparing LIP with a current loyalty setup.
 - Allow a program to change currency or unit while no guest has activity.
 

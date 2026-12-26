@@ -54,7 +54,8 @@
     "wallet": "npm run build --workspace @loyalty-interchange/wallet && node apps/wallet/dist/cli.js",
     "wallet:dev": "tsx apps/wallet/src/cli.ts",
     "test:fresh-clone": "node scripts/verify-fresh-clone.mjs",
-    "test:setup-guide": "node scripts/verify-setup-guide.mjs"
+    "test:setup-guide": "node scripts/verify-setup-guide.mjs",
+    "readme:images": "node scripts/capture-readme-images.mjs"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^12.1.0",

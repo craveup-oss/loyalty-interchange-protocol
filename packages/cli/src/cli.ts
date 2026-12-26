@@ -6,6 +6,7 @@ import { runCloudVerification } from "./cloud-verify.js";
 import { defaultConfig, initializeConfig, readConfig } from "./config.js";
 import { formatReport, runBaselineConformance, runDoctor } from "./diagnostics.js";
 import { runStateExport, runStateImport, type StateExportOptions, type StateImportOptions } from "./migration.js";
+import { nextFreePort, openBrowser, runningServerUrl } from "./launch.js";
 import { runMockServer } from "./mock.js";
 import {
   runMemberImportPlan,
@@ -61,7 +62,7 @@ program
     console.log("");
     console.log("Agent setup (recommended for Cursor, Claude Code, Codex):");
     console.log("  npx skills add .");
-    console.log("  Enable MCP: add mcp.json from this repo to your Cursor MCP settings");
+    console.log("  Enable MCP: Claude Code reads .mcp.json from this repo; in Cursor, add mcp.json to MCP settings");
     console.log("  Docs: docs/using-lip-with-ai.md");
   });
 
@@ -89,21 +90,25 @@ program
   });
 
 function addMockCommand(name: "mock" | "quickstart" | "serve", description: string): void {
-  program
+  const isQuickstart = name === "quickstart";
+  const defaultDatabase = process.env.LIP_DATABASE_PATH ?? ".lip/reference.db";
+  const command = program
     .command(name)
     .description(description)
     .option("--host <host>", "listen host", "127.0.0.1")
     .option("-p, --port <port>", "listen port", positiveInteger, 3210)
     .option("-k, --api-key <key>", "Admin/API key for dashboard sign-in and Bearer auth", "lip-dev-key")
-    .option("-d, --database <path>", "SQLite state path", process.env.LIP_DATABASE_PATH ?? ".lip/reference.db")
+    .option("-d, --database <path>", "SQLite state path", defaultDatabase)
     .option("--reset", "clear persisted state before starting")
     .option("--no-seed", "start without synthetic members and activity")
     .option("--program <path>", "JSON program definition replacing the built-in demo program")
     .option("--rate-limit <requests>", "requests allowed per client window", positiveCount, 120)
     .option("--rate-window-ms <milliseconds>", "rate-limit window in milliseconds", positiveCount, 60_000)
     .option("--no-structured-logs", "disable JSON request logs")
-    .option("--write-freeze", "start with /lip/v1 writes frozen (maintenance mode)")
-    .action(async (options: {
+    .option("--write-freeze", "start with /lip/v1 writes frozen (maintenance mode)");
+  if (isQuickstart) command.option("--no-open", "do not open Admin in the browser");
+  else command.option("--open", "open Admin in the browser");
+  command.action(async (options: {
       host: string;
       port: number;
       apiKey: string;
@@ -115,11 +120,27 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
       rateWindowMs: number;
       structuredLogs: boolean;
       writeFreeze?: boolean;
+      open?: boolean;
     }) => {
       if (options.apiKey.length < 8) throw new Error("API key must contain at least 8 characters");
+      const open = Boolean(options.open) && !process.env.CI;
+      let port = options.port;
+      if (isQuickstart) {
+        const running = await runningServerUrl(options.host, port);
+        if (running && options.reset) {
+          throw new Error(`Stop the LIP server at ${running} before resetting its data`);
+        }
+        if (running && options.database === defaultDatabase) {
+          console.log(`LIP is already running: ${running}/admin/`);
+          if (open) openBrowser(`${running}/admin/`);
+          return;
+        }
+        port = await nextFreePort(options.host, port);
+      }
       await runMockServer({
         host: options.host,
-        port: options.port,
+        port,
+        open,
         apiKey: options.apiKey,
         databasePath: resolve(options.database),
         ...(options.reset ? { reset: true } : {}),
@@ -139,7 +160,7 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
 }
 
 addMockCommand("mock", "Start the stateful LIP reference server");
-addMockCommand("quickstart", "Start the local environment and print connection details");
+addMockCommand("quickstart", "Start the local environment and open Admin in the browser");
 addMockCommand("serve", "Start the local reference API and Admin dashboard");
 
 const state = program

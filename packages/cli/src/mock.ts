@@ -5,6 +5,7 @@ import {
   type RunningServer
 } from "@loyalty-interchange/server";
 import type { ProgramDefinition } from "@loyalty-interchange/reference";
+import { openBrowser } from "./launch.js";
 import { formatServerReady } from "./presentation.js";
 
 export interface MockOptions {
@@ -25,6 +26,8 @@ export interface MockOptions {
   writeFrozen?: boolean;
   /** Development-only opt-in for loopback/private webhook receivers. */
   allowPrivateWebhookNetworks?: boolean;
+  /** Open Admin in the default browser once the server is ready. */
+  open?: boolean;
 }
 
 async function loadProgram(path: string): Promise<ProgramDefinition> {
@@ -102,6 +105,8 @@ export async function runMockServer(
     doctorCommand: `${commandPrefix} doctor ${connectionArgs}`,
     testCommand: `${commandPrefix} test ${connectionArgs}`
   }));
+
+  if (options.open) openBrowser(`${apiBaseUrl}/admin/`);
 
   await new Promise<void>((resolve) => {
     const close = (): void => {

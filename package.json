@@ -13,6 +13,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "prepare": "npm run build:ts",
     "build": "npm run build:ts && npm run build:admin",
     "build:ts": "tsc -b",
     "build:admin": "npm run build --workspace @loyalty-interchange/admin",
@@ -36,11 +37,11 @@
     "lip": "tsx packages/cli/src/cli.ts",
     "mcp": "tsx packages/mcp/src/server.ts",
     "public-safety:check": "tsx scripts/check-public-safety.ts",
-    "quickstart": "npm run build:admin && tsx packages/cli/src/cli.ts quickstart",
+    "quickstart": "npm run build && tsx packages/cli/src/cli.ts quickstart",
     "release:evidence": "tsx scripts/prepare-release-evidence.ts",
     "release:manifest": "tsx scripts/generate-release-manifest.ts",
     "release:manifest:check": "tsx scripts/check-release-manifest.ts",
-    "serve": "npm run build:admin && tsx packages/cli/src/cli.ts serve",
+    "serve": "npm run build && tsx packages/cli/src/cli.ts serve",
     "spec:check": "npm run generate && git diff --exit-code -- spec/schemas spec/openapi.yaml spec/platform-openapi.yaml docs-site/api-reference/openapi.yaml docs-site/api-reference/platform-openapi.yaml packages/sdk/src/generated/client.ts",
     "start": "npm run quickstart",
     "test": "vitest run",
@@ -51,7 +52,9 @@
     "typecheck": "tsc -b --pretty false && npm run typecheck --workspace @loyalty-interchange/admin",
     "verify": "npm run public-safety:check && npm run generate && npm run typecheck && npm run test:coverage && npm run test:examples && npm run build && npm run test:packages && npm run docs:check && npm run launch:check",
     "wallet": "npm run build --workspace @loyalty-interchange/wallet && node apps/wallet/dist/cli.js",
-    "wallet:dev": "tsx apps/wallet/src/cli.ts"
+    "wallet:dev": "tsx apps/wallet/src/cli.ts",
+    "test:fresh-clone": "node scripts/verify-fresh-clone.mjs",
+    "test:setup-guide": "node scripts/verify-setup-guide.mjs"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^12.1.0",
@@ -59,6 +62,7 @@
     "@vitest/coverage-v8": "^4.1.10",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
+    "playwright-core": "^1.66.1",
     "tsx": "^4.23.1",
     "typescript": "^6.0.3",
     "vitest": "^4.1.10",

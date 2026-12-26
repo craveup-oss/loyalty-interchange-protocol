@@ -280,4 +280,9 @@ program
     if (!report.ok) process.exitCode = 1;
   });
 
-await program.parseAsync();
+try {
+  await program.parseAsync();
+} catch (error) {
+  console.error(`[fail] ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+}

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 import type { LoyaltyEvent, LoyaltyEventType } from "@loyalty-interchange/protocol";
 import {
+  EngineError,
   LoyaltyEngine,
   programDefinitionFingerprint,
   retargetProgramState,
@@ -17,7 +18,15 @@ import {
   assertSessionLeaseCompatibleUrl,
   createPostgresPool
 } from "@loyalty-interchange/storage-postgres";
-import { createDemoProgram, seedDemoData, seedDemoLocations } from "./demo.js";
+import {
+  clearSampleData,
+  createDemoProgram,
+  isDemoProgram,
+  isSampleState,
+  seedDemoData,
+  seedDemoLocations,
+  withoutLoyaltyHistory
+} from "./demo.js";
 import { CampaignService, type CampaignState } from "./campaigns.js";
 import { CustomerDataService, type CustomerDataState } from "./customer-data.js";
 import { MembershipService, type MembershipAuditState } from "./memberships.js";
@@ -31,6 +40,35 @@ import { WebhookOutboxJournal, type WebhookOutboxState } from "./webhook-outbox.
 import { WebhookHistoryJournal, type WebhookHistoryState } from "./webhook-history.js";
 import { WebhookSubscriptionJournal, type WebhookSubscriptionState } from "./webhook-subscriptions.js";
 import { WebhookDispatcher, type WebhookSubscription } from "./webhooks.js";
+
+/**
+ * A publish that replaces sample data persists the program before the emptied
+ * engine. If the process stops in between, finish the replacement on boot.
+ */
+function retargetStoredState(
+  state: LoyaltyEngineState,
+  previous: ProgramDefinition,
+  next: ProgramDefinition
+): LoyaltyEngineState {
+  try {
+    return retargetProgramState(state, previous, next);
+  } catch (error) {
+    if (!(error instanceof EngineError) || error.code !== "invalid_program" || !isSampleState(state)) {
+      throw error;
+    }
+    return retargetProgramState(withoutLoyaltyHistory(state), previous, next);
+  }
+}
+
+function restoreEngine(
+  engine: LoyaltyEngine,
+  program: ProgramDefinition,
+  state: LoyaltyEngineState
+): void {
+  engine.replaceState(withoutLoyaltyHistory(engine.exportState()));
+  engine.reconfigureProgram(program);
+  engine.replaceState(state);
+}
 
 export interface DemoPlatformOptions {
   databasePath: string;
@@ -182,7 +220,7 @@ export async function createDemoPlatform(options: DemoPlatformOptions): Promise<
     if (state && state.program_fingerprint !== programDefinitionFingerprint(program)) {
       const previousProgram = programs.programForFingerprint(state.program_fingerprint);
       if (previousProgram) {
-        state = retargetProgramState(state, previousProgram, program);
+        state = retargetStoredState(state, previousProgram, program);
         store.save(state);
       }
     }
@@ -298,10 +336,12 @@ export async function createDemoPlatform(options: DemoPlatformOptions): Promise<
       ...options.telemetry,
       ...(options.reset ? { reset: true } : {})
     });
-    if (options.seed !== false && !options.program) await seedDemoLocations(locations);
-    programs.bindPublisher((nextProgram) => {
+    if (options.seed !== false && !options.program && isDemoProgram(program)) await seedDemoLocations(locations);
+    programs.bindPublisher((nextProgram, { replaceSampleData }) => {
       const previousProgram = engine.getProgramDefinition();
+      const previousState = engine.exportState();
       try {
+        if (replaceSampleData) clearSampleData(engine);
         campaigns?.assertCompatibleProgram(nextProgram);
         memberships?.assertCompatibleProgram(
           nextProgram.membership_policy?.plans.map((plan) => plan.plan_id) ?? []
@@ -309,10 +349,10 @@ export async function createDemoPlatform(options: DemoPlatformOptions): Promise<
         engine.reconfigureProgram(nextProgram);
         store.save(engine.exportState());
       } catch (error) {
-        engine.reconfigureProgram(previousProgram);
+        restoreEngine(engine, previousProgram, previousState);
         throw error;
       }
-    });
+    }, () => engine.hasHistory());
     dispatcher.resumePending();
     store.save(engine.exportState());
     const adminAssetRoot = options.adminAssetRoot ?? discoverAdminAssetRoot();
@@ -420,7 +460,7 @@ export async function createPostgresProtocolPlatform(
           "Postgres engine state uses a different program definition; publish a compatible migration or reset explicitly"
         );
       }
-      const retargeted = retargetProgramState(stored.state, previousProgram, program);
+      const retargeted = retargetStoredState(stored.state, previousProgram, program);
       const revision = await store.save(retargeted, stored.revision);
       stored = { state: retargeted, revision };
     }
@@ -512,7 +552,7 @@ export async function createPostgresProtocolPlatform(
             "Stored engine state uses an unknown program definition; cannot serve a read snapshot"
           );
         }
-        snapshotState = retargetProgramState(snapshotState, previousProgram, activeProgram);
+        snapshotState = retargetStoredState(snapshotState, previousProgram, activeProgram);
       }
       const scratch = new LoyaltyEngine(
         activeProgram,
@@ -572,13 +612,16 @@ export async function createPostgresProtocolPlatform(
       ...options.telemetry,
       ...(options.reset ? { reset: true } : {})
     });
-    if (options.seed !== false && !options.program) await seedDemoLocations(locations);
+    if (options.seed !== false && !options.program && isDemoProgram(program)) await seedDemoLocations(locations);
     const boundCampaigns = campaigns;
     const boundMemberships = memberships;
-    programs.bindPublisher(async (nextProgram) => {
+    programs.bindPublisher(async (nextProgram, { replaceSampleData }) => {
       const previousProgram = engine.getProgramDefinition();
+      let previousState = engine.exportState();
       try {
         await executeEngineOperation(() => {
+          previousState = engine.exportState();
+          if (replaceSampleData) clearSampleData(engine);
           boundCampaigns.assertCompatibleProgram(nextProgram);
           boundMemberships.assertCompatibleProgram(
             nextProgram.membership_policy?.plans.map((plan) => plan.plan_id) ?? []
@@ -586,10 +629,10 @@ export async function createPostgresProtocolPlatform(
           engine.reconfigureProgram(nextProgram);
         });
       } catch (error) {
-        engine.reconfigureProgram(previousProgram);
+        restoreEngine(engine, previousProgram, previousState);
         throw error;
       }
-    });
+    }, () => engine.hasHistory());
     dispatcher.resumePending();
 
     const adminAssetRoot = options.adminAssetRoot ?? discoverAdminAssetRoot();

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { buildProgramFromSetup } from "@loyalty-interchange/reference";
 import { createPostgresProtocolPlatform } from "@loyalty-interchange/server";
 import { makeEnroll, makeMembershipProgram } from "../fixtures.js";
 
@@ -101,6 +102,51 @@ postgresDescribe("Postgres protocol platform with admin services", () => {
       expect(platformB.locations.snapshot().locations).toEqual([]);
     } finally {
       await platformB.close();
+    }
+  });
+
+  it("replaces sample guests on publish, but never a real guest", async () => {
+    const connectionString = process.env["LIP_TEST_POSTGRES_URL"]!;
+    const stampProgram = buildProgramFromSetup({
+      restaurant_name: "Corner Coffee",
+      currency: "USD",
+      model: "stamps",
+      reward_threshold: 10,
+      reward: { name: "Free coffee", type: "free_item", value_minor_units: 600 },
+      typical_order_minor_units: 550
+    }, "demo-foodservice");
+    const open = (tenantId: string) => createPostgresProtocolPlatform({ connectionString, tenantId });
+    const publish = async (platform: Awaited<ReturnType<typeof open>>) => {
+      const { draft } = await platform.programs.saveDraft(stampProgram, "test");
+      await platform.programs.publish(draft!.version, "test", { replaceSampleData: true });
+    };
+
+    const sampleTenant = `test-platform-${randomUUID()}`;
+    const sample = await open(sampleTenant);
+    try {
+      expect(sample.engine.inspectAdmin().summary.active_members).toBe(6);
+      await publish(sample);
+    } finally {
+      await sample.close();
+    }
+    const restarted = await open(sampleTenant);
+    try {
+      expect(restarted.engine.inspectAdmin()).toMatchObject({
+        program: { name: "Corner Coffee Rewards" }, summary: { active_members: 0 }
+      });
+    } finally {
+      await restarted.close();
+    }
+
+    const inUse = await open(`test-platform-${randomUUID()}`);
+    try {
+      await inUse.executeEngineOperation(() => inUse.engine.enroll(makeEnroll("real-guest")));
+      await expect(publish(inUse)).rejects.toThrow(/not sample data/);
+      const members = await inUse.readEngineSnapshot((engine) => engine.exportState().members.length);
+      expect(members).toBe(7);
+      expect(inUse.engine.exportState().members).toHaveLength(7);
+    } finally {
+      await inUse.close();
     }
   });
 });

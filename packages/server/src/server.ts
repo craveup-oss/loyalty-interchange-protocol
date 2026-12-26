@@ -27,6 +27,9 @@ import {
 } from "@loyalty-interchange/protocol";
 import {
   EngineError,
+  buildProgramFromSetup,
+  parseProgramSetupAnswers,
+  simulateProgramSetup,
   type LoyaltyEngine,
   type LoyaltyEngineState
 } from "@loyalty-interchange/reference";
@@ -46,6 +49,13 @@ import type {
   TenantPrincipal,
   TenantRole
 } from "./access-control.js";
+import {
+  isDemoProgram,
+  removeSampleLocation,
+  sampleMemberIds,
+  workspaceState,
+  type WorkspaceState
+} from "./demo.js";
 import { locationReport } from "./location-reports.js";
 import type { LocationDirectoryService } from "./locations.js";
 
@@ -400,6 +410,17 @@ async function adminBootstrapDocument(
       capabilities: mountedPath(options, "/lip/v1/capabilities"),
       api: mountedPath(options, "/lip/v1")
     }
+  };
+}
+
+/** Tells the Admin whether to open the setup guide and what publishing would replace. */
+function workspaceStatus(engine: LoyaltyEngine): { state: WorkspaceState; needs_setup: boolean } {
+  const program = engine.getProgramDefinition();
+  const state = workspaceState(engine);
+  return {
+    state,
+    needs_setup: state !== "in_use" &&
+      (isDemoProgram(program) || program.metadata?.["lip_bootstrap"] === true)
   };
 }
 
@@ -889,6 +910,8 @@ export function createReferenceRequestHandler(
       allowedMethods.set("/admin/api/v1/access/api-keys/rotate", ["POST"]);
     }
     if (options.admin?.programs) {
+      allowedMethods.set("/admin/api/v1/setup/preview", ["POST"]);
+      allowedMethods.set("/admin/api/v1/setup/members", ["POST"]);
       allowedMethods.set("/admin/api/v1/program/draft", ["PUT", "DELETE"]);
       allowedMethods.set("/admin/api/v1/program/draft/validate", ["POST"]);
       allowedMethods.set("/admin/api/v1/program/publish", ["POST"]);
@@ -1636,7 +1659,10 @@ export function createReferenceRequestHandler(
             recent: []
           },
           ...(options.admin?.programs
-            ? { program_management: options.admin.programs.snapshot() }
+            ? {
+                program_management: options.admin.programs.snapshot(),
+                workspace: workspaceStatus(engine)
+              }
             : {}),
           campaigns: options.admin?.campaigns?.snapshot() ?? {
             segments: [],
@@ -2439,6 +2465,60 @@ export function createReferenceRequestHandler(
       if (
         adminEnabled &&
         programManagement &&
+        path.startsWith("/admin/api/v1/setup/") &&
+        method === "POST"
+      ) {
+        if (!(await isAdminAuthorized(request, options, adminSessions))) {
+          sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
+          return;
+        }
+        const principal = await adminPrincipal(request, options, adminSessions);
+        if (
+          !(await isAdminWriteAuthorized(request, options, adminSessions, "admin:write")) ||
+          (principal && options.admin?.access?.locationScopeFor(principal))
+        ) {
+          sendJson(
+            response,
+            403,
+            problem(403, "Forbidden", "forbidden", "Setup requires tenant-wide write access and a valid CSRF token"),
+            "application/problem+json"
+          );
+          return;
+        }
+        const body = await readBody(request);
+        const values = body && typeof body === "object" && !Array.isArray(body)
+          ? body as Record<string, unknown>
+          : {};
+        if (path === "/admin/api/v1/setup/preview") {
+          const answers = parseProgramSetupAnswers(values["answers"]);
+          sendJson(response, 200, {
+            program: buildProgramFromSetup(answers, programManagement.activeProgram().program_id),
+            simulation: simulateProgramSetup(answers)
+          });
+          return;
+        }
+        if (path === "/admin/api/v1/setup/members" && options.admin?.customerData) {
+          if (typeof values["csv"] !== "string" || typeof values["idempotency_key"] !== "string") {
+            throw new TransportError(
+              422,
+              "validation_failed",
+              "Request validation failed",
+              "csv and idempotency_key are required"
+            );
+          }
+          sendJson(response, 201, {
+            import: await options.admin.customerData.importMemberCsv({
+              csv: values["csv"],
+              idempotency_key: values["idempotency_key"]
+            })
+          });
+          return;
+        }
+      }
+
+      if (
+        adminEnabled &&
+        programManagement &&
         path.startsWith("/admin/api/v1/program/") &&
         ["PUT", "POST", "DELETE"].includes(method)
       ) {
@@ -2503,7 +2583,17 @@ export function createReferenceRequestHandler(
               "expected_draft_version must be a positive integer"
             );
           }
-          sendJson(response, 200, await programManagement.publish(expectedVersion as number, actor));
+          const replaceSampleData = values["replace_sample_data"] === true;
+          const published = await programManagement.publish(
+            expectedVersion as number,
+            actor,
+            { replaceSampleData }
+          );
+          if (replaceSampleData) {
+            await options.admin?.customerData?.removeMembers(sampleMemberIds());
+            if (options.admin?.locations) await removeSampleLocation(options.admin.locations, actor);
+          }
+          sendJson(response, 200, published);
           return;
         }
         if (method === "POST" && path === "/admin/api/v1/program/rollback") {

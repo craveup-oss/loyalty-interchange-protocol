@@ -151,11 +151,19 @@ export function validateProgramDefinition(program: unknown): ProgramValidationRe
   }
 }
 
+export interface PublishOptions {
+  /** Remove the built-in sample guests as part of this publish. */
+  replaceSampleData?: boolean;
+}
+
+type ApplyProgram = (program: ProgramDefinition, options: PublishOptions) => void | Promise<void>;
+
 export class ProgramManagementService {
   private readonly store: AsyncStateStore<ProgramManagementState>;
   private state: ProgramManagementState;
   private revision: number;
-  private applyProgram?: (program: ProgramDefinition) => void | Promise<void>;
+  private applyProgram?: ApplyProgram;
+  private hasHistory: () => boolean = () => true;
 
   private constructor(
     options: ProgramManagementServiceOptions,
@@ -314,13 +322,15 @@ export class ProgramManagementService {
     return this.snapshot();
   }
 
-  public bindPublisher(apply: (program: ProgramDefinition) => void | Promise<void>): void {
+  public bindPublisher(apply: ApplyProgram, hasHistory?: () => boolean): void {
     this.applyProgram = apply;
+    if (hasHistory) this.hasHistory = hasHistory;
   }
 
   public async publish(
     expectedDraftVersion: number,
-    actor: string
+    actor: string,
+    options: PublishOptions = {}
   ): Promise<ProgramManagementSnapshot> {
     const draft = this.state.draft;
     if (!draft) throw new EngineError("not_found", "No program draft exists", 404);
@@ -341,8 +351,10 @@ export class ProgramManagementService {
       );
     }
     const nextProgram = clone(draft.program as ProgramDefinition);
-    assertCompatibleProgramUpdate(this.state.active_program, nextProgram);
-    return this.applyPublishedProgram(nextProgram, actor, "program.published");
+    assertCompatibleProgramUpdate(this.state.active_program, nextProgram, {
+      hasHistory: !options.replaceSampleData && this.hasHistory()
+    });
+    return this.applyPublishedProgram(nextProgram, actor, "program.published", options);
   }
 
   public async rollback(
@@ -351,7 +363,9 @@ export class ProgramManagementService {
   ): Promise<ProgramManagementSnapshot> {
     const target = this.state.history.find((candidate) => candidate.revision === revision);
     if (!target) throw new EngineError("not_found", `Program revision ${revision} was not found`, 404);
-    assertCompatibleProgramUpdate(this.state.active_program, target.program);
+    assertCompatibleProgramUpdate(this.state.active_program, target.program, {
+      hasHistory: this.hasHistory()
+    });
     return this.applyPublishedProgram(target.program, actor, "program.rolled_back");
   }
 
@@ -362,7 +376,8 @@ export class ProgramManagementService {
   private async applyPublishedProgram(
     program: ProgramDefinition,
     actor: string,
-    action: "program.published" | "program.rolled_back"
+    action: "program.published" | "program.rolled_back",
+    options: PublishOptions = {}
   ): Promise<ProgramManagementSnapshot> {
     const apply = this.applyProgram;
     if (!apply) throw new Error("Program publisher is not bound");
@@ -402,7 +417,7 @@ export class ProgramManagementService {
     // snapshot to this compatible published definition after an interrupted write.
     await this.save();
     try {
-      await apply(clone(publishedProgram));
+      await apply(clone(publishedProgram), options);
     } catch (error) {
       this.state = previous;
       await this.save();

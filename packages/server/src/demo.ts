@@ -1,6 +1,81 @@
 import type { FoodserviceOrder, RequestContext } from "@loyalty-interchange/protocol";
-import { LoyaltyEngine, type ProgramDefinition } from "@loyalty-interchange/reference";
+import {
+  EngineError,
+  LoyaltyEngine,
+  programDefinitionFingerprint,
+  type LoyaltyEngineState,
+  type ProgramDefinition
+} from "@loyalty-interchange/reference";
 import type { LocationDirectoryService } from "./locations.js";
+
+const DEMO_IDENTITY_ISSUER = "demo-crm";
+const DEMO_LOCATION_ID = "location-014";
+
+export type WorkspaceState = "empty" | "sample" | "in_use";
+
+/** Distinguishes the built-in sample guests from anything a person added. */
+export function workspaceState(engine: LoyaltyEngine): WorkspaceState {
+  const state = engine.exportState();
+  if (state.members.length === 0) return "empty";
+  return isSampleState(state) ? "sample" : "in_use";
+}
+
+export function isSampleState({ members }: LoyaltyEngineState): boolean {
+  const sampleIds = sampleMemberIds();
+  return members.length > 0 && members.every(([memberId, member]) =>
+    sampleIds.has(memberId) &&
+    member.identities.some(({ issuer }) => issuer === DEMO_IDENTITY_ISSUER)
+  );
+}
+
+export function sampleMemberIds(): ReadonlySet<string> {
+  return new Set(demoMembers.map(({ memberId }) => memberId));
+}
+
+/** True while the workspace still runs the untouched built-in program. */
+export function isDemoProgram(program: ProgramDefinition): boolean {
+  return programDefinitionFingerprint(program) === programDefinitionFingerprint(createDemoProgram());
+}
+
+export function withoutLoyaltyHistory(state: LoyaltyEngineState): LoyaltyEngineState {
+  return {
+    ...state,
+    members: [],
+    identity_index: [],
+    points: [],
+    reservations: [],
+    ledger: [],
+    point_lots: [],
+    point_lot_consumptions: [],
+    idempotency: [],
+    accruals_by_order: [],
+    adjustments: [],
+    reservations_by_redemption: [],
+    issued_rewards: []
+  };
+}
+
+/** Clears the engine, refusing if any guest is not built-in sample data. */
+export function clearSampleData(engine: LoyaltyEngine): void {
+  if (workspaceState(engine) === "in_use") {
+    throw new EngineError(
+      "conflict",
+      "This workspace has guests that are not sample data, so they were not removed. Start a separate workspace with --database, or publish without replacing sample data",
+      409
+    );
+  }
+  engine.replaceState(withoutLoyaltyHistory(engine.exportState()));
+}
+
+export async function removeSampleLocation(
+  locations: LocationDirectoryService,
+  actor: string
+): Promise<void> {
+  const [only, ...others] = locations.listLocations();
+  if (only?.location_id === DEMO_LOCATION_ID && others.length === 0) {
+    await locations.removeLocation(DEMO_LOCATION_ID, actor);
+  }
+}
 
 export function createDemoProgram(): ProgramDefinition {
   return {
@@ -196,7 +271,7 @@ function demoOrder(
 export async function seedDemoLocations(locations: LocationDirectoryService): Promise<void> {
   if (locations.listLocations().length > 0) return;
   await locations.upsertLocation({
-    location_id: "location-014",
+    location_id: DEMO_LOCATION_ID,
     name: "West Market",
     franchisee_id: "franchisee-west"
   }, "lip-demo-seed");
@@ -212,7 +287,7 @@ export function seedDemoData(engine: LoyaltyEngine): void {
       context: demoContext(`enroll-${index + 1}`),
       program_id: "demo-foodservice",
       member_id: profile.memberId,
-      identity: { type: "external", value: `demo-guest-${index + 1}`, issuer: "demo-crm" },
+      identity: { type: "external", value: `demo-guest-${index + 1}`, issuer: DEMO_IDENTITY_ISSUER },
       attributes: {
         name: profile.name,
         email: profile.email,

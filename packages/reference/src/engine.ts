@@ -270,13 +270,20 @@ export function programDefinitionFingerprint(program: ProgramDefinition): string
   return fingerprint(program);
 }
 
+/**
+ * Currency and primary unit are fixed once a guest holds a balance, because a
+ * change would reinterpret it. A workspace without history has nothing to
+ * reinterpret, so it may still switch, for example from points to stamps.
+ */
 export function assertCompatibleProgramUpdate(
   current: ProgramDefinition,
-  next: ProgramDefinition
+  next: ProgramDefinition,
+  options: { hasHistory?: boolean } = {}
 ): void {
   if (next.program_id !== current.program_id) {
     throw new EngineError("invalid_program", "A published program id cannot be changed", 409);
   }
+  if (options.hasHistory === false) return;
   if (next.currency !== current.currency) {
     throw new EngineError("invalid_program", "A published program currency cannot be changed", 409);
   }
@@ -296,7 +303,9 @@ export function retargetProgramState(
   current: ProgramDefinition,
   next: ProgramDefinition
 ): LoyaltyEngineState {
-  assertCompatibleProgramUpdate(current, next);
+  assertCompatibleProgramUpdate(current, next, {
+    hasHistory: state.members.length > 0 || state.ledger.length > 0
+  });
   if (
     state.program_id !== current.program_id ||
     state.program_fingerprint !== programDefinitionFingerprint(current)
@@ -353,10 +362,15 @@ export class LoyaltyEngine {
     return clone(this.program);
   }
 
+  /** True once any member or ledger entry exists. */
+  public hasHistory(): boolean {
+    return this.members.size > 0 || this.ledger.size > 0;
+  }
+
   public reconfigureProgram(program: ProgramDefinition): void {
     // Constructing a temporary engine runs the complete program validator.
     new LoyaltyEngine(program, { clock: this.clock, ids: this.ids });
-    assertCompatibleProgramUpdate(this.program, program);
+    assertCompatibleProgramUpdate(this.program, program, { hasHistory: this.hasHistory() });
     const nextRewardIds = new Set(program.rewards.map((reward) => reward.reward_id));
     const removedActiveReward = [...this.issuedRewards.values()].find((issuedReward) =>
       issuedReward.status === "issued" && !nextRewardIds.has(issuedReward.reward_id)

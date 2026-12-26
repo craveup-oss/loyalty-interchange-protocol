@@ -14,8 +14,33 @@ const postgresDescribe = postgresUrl ? describe : describe.skip;
 // 0.1.2 databases carry migration 1 only, often under a role that cannot create roles.
 postgresDescribe("Postgres upgrade from 0.1.2", () => {
   const suffix = randomUUID().slice(0, 8);
-  const owners = { blocked: `lip_blocked_${suffix}`, prepared: `lip_prepared_${suffix}` };
+  const owners = {
+    blocked: `lip_blocked_${suffix}`,
+    prepared: `lip_prepared_${suffix}`,
+    guest: `lip_guest_${suffix}`
+  };
   let admin: pg.Pool;
+
+  async function inDatabase(database: string, sql: string): Promise<void> {
+    const url = new URL(postgresUrl!);
+    url.pathname = `/${database}`;
+    const client = new pg.Client({ connectionString: url.toString() });
+    await client.connect();
+    try {
+      await client.query(sql);
+    } finally {
+      await client.end();
+    }
+  }
+
+  async function expectMigrationOneOnly(pool: pg.Pool): Promise<void> {
+    const applied = await pool.query("SELECT version FROM lip_schema_migrations");
+    expect(applied.rows).toEqual([{ version: 1 }]);
+    const secured = await pool.query(
+      "SELECT 1 FROM pg_class WHERE relname LIKE 'lip_%' AND relkind = 'r' AND relrowsecurity"
+    );
+    expect(secured.rowCount).toBe(0);
+  }
 
   async function openAs(owner: string): Promise<pg.Pool> {
     const url = new URL(postgresUrl!);
@@ -45,7 +70,12 @@ postgresDescribe("Postgres upgrade from 0.1.2", () => {
       await admin.query(`CREATE ROLE ${owner} LOGIN PASSWORD 'test'`);
       await admin.query(`CREATE DATABASE ${owner} OWNER ${owner}`);
     }
-    await admin.query(`GRANT ${TENANT_RUNTIME_ROLE} TO ${owners.prepared}`);
+    await admin.query(`GRANT ${TENANT_RUNTIME_ROLE} TO ${owners.prepared}, ${owners.guest}`);
+    await inDatabase(owners.guest, `
+      ALTER SCHEMA public OWNER TO CURRENT_USER;
+      REVOKE ALL ON SCHEMA public FROM PUBLIC;
+      GRANT USAGE, CREATE ON SCHEMA public TO ${owners.guest};
+    `);
   });
 
   afterAll(async () => {
@@ -60,14 +90,26 @@ postgresDescribe("Postgres upgrade from 0.1.2", () => {
     const pool = await openAs(owners.blocked);
     try {
       await expect(new PostgresMigrator(pool).migrate()).rejects.toThrow(
-        /database administrator.*CREATE ROLE lip_tenant_runtime.*GRANT lip_tenant_runtime TO/su
+        `GRANT ${TENANT_RUNTIME_ROLE} TO ${owners.blocked}; ` +
+        `GRANT USAGE ON SCHEMA public TO ${TENANT_RUNTIME_ROLE};`
       );
-      const applied = await pool.query("SELECT version FROM lip_schema_migrations");
-      expect(applied.rows).toEqual([{ version: 1 }]);
-      const secured = await pool.query(
-        "SELECT 1 FROM pg_class WHERE relname LIKE 'lip_%' AND relkind = 'r' AND relrowsecurity"
+      await expectMigrationOneOnly(pool);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("stops before securing tables in a schema the runtime role cannot use", async () => {
+    const pool = await openAs(owners.guest);
+    try {
+      await expect(new PostgresMigrator(pool).migrate()).rejects.toThrow(
+        `GRANT USAGE ON SCHEMA public TO ${TENANT_RUNTIME_ROLE};`
       );
-      expect(secured.rowCount).toBe(0);
+      await expectMigrationOneOnly(pool);
+
+      await inDatabase(owners.guest, `GRANT USAGE ON SCHEMA public TO ${TENANT_RUNTIME_ROLE}`);
+      await new PostgresMigrator(pool).migrate();
+      expect(await assertTenantIsolationEnforced(pool)).toMatchObject({ enforced: true });
     } finally {
       await pool.end();
     }

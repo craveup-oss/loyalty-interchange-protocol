@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
@@ -26,15 +26,25 @@ describe("quickstart launch", () => {
     const directory = mkdtempSync(join(tmpdir(), "lip-launch-"));
     try {
       const mine = join(directory, "mine.db");
-      const url = `http://127.0.0.1:${await listen({ protocol: "LIP" })}`;
-      const forget = recordServer(mine, url);
-      expect(await serverForDatabase(mine)).toBe(url);
-      expect(await serverForDatabase(join(directory, "another-clone.db"))).toBeUndefined();
+      const port = await listen({ protocol: "LIP" });
+      const find = (path: string) => serverForDatabase(path, "127.0.0.1");
+      const forget = recordServer(mine, port);
+      expect(await find(mine)).toBe(`http://127.0.0.1:${port}`);
+      expect(await find(join(directory, "another-clone.db"))).toBeUndefined();
       forget();
-      expect(await serverForDatabase(mine)).toBeUndefined();
+      expect(await find(mine)).toBeUndefined();
 
-      recordServer(mine, `http://127.0.0.1:${await listen({ hello: "world" })}`);
-      expect(await serverForDatabase(mine)).toBeUndefined();
+      recordServer(mine, await listen({ hello: "world" }));
+      expect(await find(mine)).toBeUndefined();
+
+      for (const marker of [
+        { url: "http://attacker.example", pid: process.pid },
+        { port: `${port}@attacker.example`, pid: process.pid },
+        { port, pid: 0 }
+      ]) {
+        writeFileSync(`${mine}.server.json`, JSON.stringify(marker));
+        expect(await find(mine)).toBeUndefined();
+      }
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

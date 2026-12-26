@@ -125,7 +125,7 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
       const open = Boolean(options.open) && !process.env.CI;
       let port = options.port;
       if (isQuickstart) {
-        const running = await serverForDatabase(resolve(options.database));
+        const running = await serverForDatabase(resolve(options.database), options.host === "0.0.0.0" ? "127.0.0.1" : options.host);
         if (running && options.reset) {
           throw new Error(`Stop the Loyalty Interchange server at ${running} before resetting its data`);
         }

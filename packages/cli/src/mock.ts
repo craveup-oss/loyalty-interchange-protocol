@@ -106,7 +106,7 @@ export async function runMockServer(
     testCommand: `${commandPrefix} test ${connectionArgs}`
   }));
 
-  const forgetServer = options.databasePath ? recordServer(options.databasePath, apiBaseUrl) : undefined;
+  const forgetServer = options.databasePath ? recordServer(options.databasePath, Number(port)) : undefined;
   if (options.open) openBrowser(`${apiBaseUrl}/admin/`);
 
   await new Promise<void>((resolve) => {

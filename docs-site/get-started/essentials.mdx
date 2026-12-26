@@ -1,6 +1,6 @@
 ---
 title: "Essentials"
-description: "The six things every new Loyalty Interchange integrator needs to know"
+description: "The six things every new OpenRegulars integrator needs to know"
 icon: "list-check"
 ---
 
@@ -8,7 +8,7 @@ You have the sandbox running. Before writing integration code, understand these 
 
 ## 1. The order lifecycle
 
-Loyalty in Loyalty Interchange follows the payment lifecycle, not the other way around:
+Loyalty in OpenRegulars follows the payment lifecycle, not the other way around:
 
 1. **Evaluate** (`orders/evaluate`) — before checkout, estimate accrual and list available rewards for an order. Read-only, safe to retry.
 2. **Accrue** (`accruals`) — after payment, post the earn. This writes an immutable ledger entry.

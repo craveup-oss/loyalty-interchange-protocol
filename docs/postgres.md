@@ -1,6 +1,6 @@
 # PostgreSQL production storage
 
-The Loyalty Interchange reference server supports a normalized PostgreSQL engine store in addition
+The OpenRegulars reference server supports a normalized PostgreSQL engine store in addition
 to the default SQLite sandbox.
 
 ## Start the Postgres profile

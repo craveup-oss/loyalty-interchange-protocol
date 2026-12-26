@@ -7,10 +7,10 @@ import {
   validateJsonPayload
 } from "../../packages/mcp/src/lib.js";
 
-describe("Loyalty Interchange MCP helpers", () => {
+describe("OpenRegulars MCP helpers", () => {
   it("reads llms.txt from the repo root", async () => {
     const text = await readRepoFile("llms.txt");
-    expect(text).toContain("Loyalty Interchange Protocol");
+    expect(text).toContain("OpenRegulars");
     expect(text).toContain("npx skills add");
   });
 
@@ -32,7 +32,7 @@ describe("Loyalty Interchange MCP helpers", () => {
   });
 });
 
-describe("Loyalty Interchange MCP server factory", () => {
+describe("OpenRegulars MCP server factory", () => {
   it("creates a server without throwing", async () => {
     const { createLipMcpServer } = await import("../../packages/mcp/src/server.js");
     expect(createLipMcpServer()).toBeDefined();

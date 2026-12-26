@@ -1,6 +1,6 @@
-# Loyalty Interchange Cloud control plane
+# OpenRegulars Cloud control plane
 
-Loyalty Interchange Cloud is the managed-service layer around the open protocol
+OpenRegulars Cloud is the managed-service layer around the open protocol
 and engine. It is intentionally separate from `/lip/v1`: the protocol remains
 portable and self-hostable, while the control plane manages organizations,
 projects, environments, plans, subscriptions, provisioning, and usage limits.
@@ -16,7 +16,7 @@ The durable business model is managed operations, not protocol lock-in:
 - **Enterprise:** SSO/SCIM, dedicated infrastructure, private networking,
   contractual SLAs, data residency, and migration assistance.
 
-Customers can leave Cloud and run the same Loyalty Interchange data plane themselves. Cloud
+Customers can leave Cloud and run the same OpenRegulars data plane themselves. Cloud
 revenue comes from removing operational work and risk.
 
 ## Current vertical slice
@@ -51,7 +51,7 @@ listener, path-scoped tenant runtimes, and every durable byte in Postgres (see
 [the diskless managed runtime runbook](https://github.com/craveup-oss/loyalty-interchange-protocol/blob/main/docs/runbooks/diskless-managed-runtime.md).
 Setting `LIP_CLOUD_PROGRAM_DIR`
 instead starts the standalone file-backed provisioner with
-`LocalDataPlaneProvisioner`, which runs one Loyalty Interchange data-plane runtime per
+`LocalDataPlaneProvisioner`, which runs one OpenRegulars data-plane runtime per
 environment inside the control-plane process. Each `create` job:
 
 1. loads `<program_id>.json` from the program directory;
@@ -129,7 +129,7 @@ the shared cluster are documented in
 ## Attaching a data-plane host
 
 `POST /cloud/v1/environments/{environment_id}/attach` binds an environment to
-a Loyalty Interchange data-plane host you run yourself — anywhere, on any infrastructure —
+an OpenRegulars data-plane host you run yourself — anywhere, on any infrastructure —
 without any cloud-provider API. This is the remote counterpart to the
 in-process `LocalDataPlaneProvisioner` above: instead of provisioning a
 runtime, the control plane validates and records a host you already run.

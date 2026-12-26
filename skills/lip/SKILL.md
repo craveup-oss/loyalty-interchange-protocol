@@ -1,16 +1,16 @@
 ---
 name: lip
 description: >-
-  Loyalty Interchange Protocol router. Use when integrating restaurant
+  OpenRegulars router. Use when integrating restaurant
   loyalty, earning or redeeming points, checkout lifecycle, webhook receivers,
   the lip CLI, TypeScript SDK, BFF patterns, refunds, program definitions,
-  or conformance testing. Routes to the right Loyalty Interchange skill for the task.
+  or conformance testing. Routes to the right OpenRegulars skill for the task.
 ---
 
-# Loyalty Interchange Skills Router
+# OpenRegulars Skills Router
 
-Loyalty Interchange is a **transaction protocol**, not a customer auth platform. Apps use a
-backend-for-frontend (BFF) that holds the merchant API key; Loyalty Interchange holds the ledger.
+OpenRegulars is a **transaction protocol**, not a customer auth platform. Apps use a
+backend-for-frontend (BFF) that holds the merchant API key; OpenRegulars holds the ledger.
 
 Read [`llms.txt`](../../llms.txt) first. When docs and `spec/` disagree, `spec/` wins.
 
@@ -18,8 +18,8 @@ Read [`llms.txt`](../../llms.txt) first. When docs and `spec/` disagree, `spec/`
 
 | Task | Skill |
 | --- | --- |
-| Install and open Loyalty Interchange, or set up a program | [`AGENTS.md`](../../AGENTS.md) |
-| Compare Loyalty Interchange with a current loyalty setup | [`docs/evaluate-with-ai.md`](../../docs/evaluate-with-ai.md) |
+| Install and open OpenRegulars, or set up a program | [`AGENTS.md`](../../AGENTS.md) |
+| Compare OpenRegulars with a current loyalty setup | [`docs/evaluate-with-ai.md`](../../docs/evaluate-with-ai.md) |
 | CLI: serve, doctor, test, validate | `lip-cli` |
 | TypeScript SDK, LipClient, idempotency | `lip-sdk` |
 | Checkout: evaluate, reserve, accrue, capture, refund | `lip-checkout` |
@@ -36,7 +36,7 @@ Read [`llms.txt`](../../llms.txt) first. When docs and `spec/` disagree, `spec/`
 - `/lip-bff` — customer app pattern (BFF reference)
 - `/lip-conformance` — doctor, test, validate
 
-## Pitfalls (do not implement against Loyalty Interchange directly)
+## Pitfalls (do not implement against OpenRegulars directly)
 
 - Customer OTP, social login, or sessions
 - Campaigns, segments, and member imports. They exist in the reference platform

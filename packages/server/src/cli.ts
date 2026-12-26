@@ -89,7 +89,7 @@ function formatRuntimeReady(details: {
   return [
     "",
     divider,
-    `${paint("Loyalty Interchange", "bold", color)} ${paint("local runtime", "dim", color)}`,
+    `${paint("OpenRegulars", "bold", color)} ${paint("local runtime", "dim", color)}`,
     `${paint("[ready]", "green", color)} Reference API and Admin dashboard are running.`,
     "",
     row("Admin", details.adminUrl, color),

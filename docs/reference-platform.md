@@ -1,6 +1,6 @@
 # Reference platform
 
-The Loyalty Interchange reference platform is a runnable implementation for development,
+The OpenRegulars reference platform is a runnable implementation for development,
 evaluation, and conformance work. It combines the protocol engine, durable local
 storage, an HTTP server, seeded foodservice data, and a browser Admin.
 
@@ -40,7 +40,7 @@ packages/storage-sqlite  packages/storage-postgres
   SQLite directly.
 
 This separation lets another implementation replace SQLite, the Admin, or the
-entire reference engine while continuing to expose the same Loyalty Interchange contract.
+entire reference engine while continuing to expose the same OpenRegulars contract.
 
 ## Start and persistence
 
@@ -203,7 +203,7 @@ Membership plans are program configuration. The non-normative Admin API grants
 or ends a member entitlement after an external billing system reports payment
 state. Active plans can multiply earning and gate rewards through
 `reward.metadata.membership_plan_ids`; expired memberships are lapsed by the
-embedded scheduler. Billing and customer authentication remain outside Loyalty Interchange.
+embedded scheduler. Billing and customer authentication remain outside OpenRegulars.
 
 ## Engagement integrations
 

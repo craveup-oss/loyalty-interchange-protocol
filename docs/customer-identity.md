@@ -1,6 +1,6 @@
 # Customer identity integration
 
-Loyalty Interchange does not authenticate customers. Clerk, Auth0, or another
+OpenRegulars does not authenticate customers. Clerk, Auth0, or another
 OIDC provider owns sign-up, sign-in, credentials, verification, recovery,
 sessions, MFA, passkeys, social login, and account-security controls.
 
@@ -9,14 +9,14 @@ between an already-authenticated customer and loyalty:
 
 1. validate the provider access token;
 2. resolve `{tenant_id, issuer, subject}` to one stable customer id;
-3. resolve that customer id to one program-scoped Loyalty Interchange `member_id`.
+3. resolve that customer id to one program-scoped OpenRegulars `member_id`.
 
 It does not expose `signUp`, `signIn`, `refresh`, or password APIs.
 
 ## BFF flow
 
 Customer tokens terminate at the application BFF. They must never be sent to
-`/lip/v1`, and the Loyalty Interchange merchant API key must never be sent to a browser or
+`/lip/v1`, and the OpenRegulars merchant API key must never be sent to a browser or
 mobile application.
 
 ```text
@@ -26,7 +26,7 @@ Expo or web app
   -> application BFF
        -> OidcTokenVerifier
        -> CustomerLoyaltyResolver
-       -> Loyalty Interchange with server-side merchant key
+       -> OpenRegulars with server-side merchant key
 ```
 
 The BFF chooses `tenantId` from trusted deployment or routing configuration.
@@ -88,7 +88,7 @@ const { customer, memberLink } = await resolver.resolve({
 tests. Production applications implement `CustomerDirectoryRepository` in
 their own transaction-safe database.
 
-The Loyalty Interchange member identity contains only the stable internal customer id:
+The OpenRegulars member identity contains only the stable internal customer id:
 
 ```json
 {
@@ -99,7 +99,7 @@ The Loyalty Interchange member identity contains only the stable internal custom
 ```
 
 Provider subjects, raw JWTs, email addresses, and phone numbers do not cross the
-Loyalty Interchange transaction boundary. Linking a new Clerk/Auth0 identity therefore does not
+OpenRegulars transaction boundary. Linking a new Clerk/Auth0 identity therefore does not
 change the customer id, member id, balances, or ledger history.
 
 ## Deletion
@@ -107,7 +107,7 @@ change the customer id, member id, balances, or ledger history.
 `deleteCustomer` / `markCustomerDeleted` creates a tombstone and prevents the
 external identity from silently creating a new loyalty account. When the
 resolver is constructed with `cancelMember` (or `cancelLipMember` against the
-reference Admin API), each linked Loyalty Interchange member is closed so accruals and
+reference Admin API), each linked OpenRegulars member is closed so accruals and
 redemptions fail while the immutable ledger remains.
 
 Application privacy workflows should use the authenticated

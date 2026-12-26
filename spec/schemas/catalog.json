@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://loyalty-interchange.org/schema/v1/catalog.json",
-  "title": "Loyalty Interchange v1 schema catalog",
+  "title": "OpenRegulars v1 schema catalog",
   "$defs": {
     "AccountMetric": {
       "$ref": "./AccountMetric.json"

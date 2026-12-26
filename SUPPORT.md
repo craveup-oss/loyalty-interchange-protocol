@@ -1,6 +1,6 @@
 # Support
 
-Loyalty Interchange has three support lanes:
+OpenRegulars has three support lanes:
 
 - Use [GitHub Discussions](https://github.com/craveup-oss/loyalty-interchange-protocol/discussions)
   for setup questions, design feedback, integration patterns, and ideas.
@@ -14,5 +14,5 @@ production recovery, or compatibility with an untested vendor. Crave Loyalty
 Cloud and design-partner support are separate commercial services described in
 [docs/packaging.md](docs/packaging.md).
 
-Include the Loyalty Interchange package version, Node version, storage adapter, minimal request
+Include the OpenRegulars package version, Node version, storage adapter, minimal request
 and response with secrets removed, and a runnable reproduction where possible.

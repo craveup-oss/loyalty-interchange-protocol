@@ -1,6 +1,6 @@
-# Migrating a self-hosted Loyalty Interchange program
+# Migrating a self-hosted OpenRegulars program
 
-This runbook moves one Loyalty Interchange program from SQLite or Postgres to another Loyalty Interchange host
+This runbook moves one OpenRegulars program from SQLite or Postgres to another OpenRegulars host
 without losing member or financial state. It applies to self-hosted-to-managed,
 self-hosted-to-self-hosted, and managed-to-managed moves.
 
@@ -113,7 +113,7 @@ reservation TTL or reverse those reservations before the freeze.
 
 ## Why retries do not double-accrue
 
-Loyalty Interchange requires a stable idempotency key per source system and operation. It also
+OpenRegulars requires a stable idempotency key per source system and operation. It also
 protects business identifiers such as `order_id`, `adjustment_id`,
 `redemption_id`, and `reservation_id`.
 
@@ -143,13 +143,13 @@ rehearsal (seeded members, an open reservation surviving export/import, and
 byte-identical idempotency-key replay returning the original entry with no
 balance change), a read-only rehearsal against the live pilot database via a
 `VACUUM INTO` snapshot, and then a real zero-loss cutover from a self-hosted
-Loyalty Interchange to a public host using the exact sequence above:
+OpenRegulars to a public host using the exact sequence above:
 
 1. Freeze BFF mutations (`503` + a machine-readable freeze code on health)
 2. Export from a consistent snapshot of the source database
 3. Import into an **empty** target tenant (no `--force`); verify counts and a
    known member's balance and ledger
-4. Swap the BFF's Loyalty Interchange base URL **and** API key together; restart
+4. Swap the BFF's OpenRegulars base URL **and** API key together; restart
 5. Canary read, then one controlled write with a new, unused order key
 6. Unfreeze
 

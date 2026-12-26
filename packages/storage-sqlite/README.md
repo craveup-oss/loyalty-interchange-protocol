@@ -1,8 +1,8 @@
 # @loyalty-interchange/storage-sqlite
 
-SQLite state store for the Loyalty Interchange reference platform.
+SQLite state store for the OpenRegulars reference platform.
 
-Part of the [Loyalty Interchange Protocol](https://github.com/craveup-oss/loyalty-interchange-protocol)
+Part of [OpenRegulars](https://github.com/craveup-oss/loyalty-interchange-protocol)
 — an open, vendor-neutral loyalty protocol and reference platform for
 restaurant, QSR, coffee, and franchise ordering systems.
 

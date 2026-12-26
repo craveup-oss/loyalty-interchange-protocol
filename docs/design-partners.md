@@ -1,6 +1,6 @@
 # Design partner program
 
-Loyalty Interchange is looking for ordering platforms, restaurant technology teams, and
+OpenRegulars is looking for ordering platforms, restaurant technology teams, and
 multi-location operators that need a portable loyalty transaction layer.
 
 ## Good fit
@@ -21,7 +21,7 @@ multi-location operators that need a portable loyalty transaction layer.
 
 ## Evidence and privacy
 
-Success means a reproducible lifecycle report, not a logo or testimonial. Loyalty Interchange
+Success means a reproducible lifecycle report, not a logo or testimonial. OpenRegulars
 will not publish a partner name, metric, screenshot, or quote without written
 approval. Sanitized examples must exclude customer PII and credentials.
 

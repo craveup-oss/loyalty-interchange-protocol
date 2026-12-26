@@ -179,7 +179,7 @@ export class MemoryCustomerRepository implements CustomerRepository {
     if (owner && owner !== membership.customer_id) {
       throw new CustomerRepositoryConflictError(
         "member_conflict",
-        "Loyalty Interchange member id is already mapped to another customer"
+        "OpenRegulars member id is already mapped to another customer"
       );
     }
     this.memberships.set(membershipKey, clone(membership));

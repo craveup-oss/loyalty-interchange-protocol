@@ -20,12 +20,12 @@ const server = spawn(process.execPath, [
 
 async function ready() {
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (server.exitCode !== null) throw new Error(`Loyalty Interchange exited with code ${server.exitCode}`);
+    if (server.exitCode !== null) throw new Error(`OpenRegulars exited with code ${server.exitCode}`);
     const response = await fetch(`${base}/admin/`).catch(() => undefined);
     if (response?.ok) return;
     await new Promise((done) => setTimeout(done, 100));
   }
-  throw new Error("Loyalty Interchange did not start");
+  throw new Error("OpenRegulars did not start");
 }
 
 let browser;

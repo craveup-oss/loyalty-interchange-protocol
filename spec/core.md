@@ -1,10 +1,10 @@
-# Loyalty Interchange Core 1.0
+# OpenRegulars Core 1.0
 
 Status: working draft `0.1.0`.
 
 ## Scope
 
-Loyalty Interchange standardizes the loyalty transaction boundary. An order-owning system sends
+OpenRegulars standardizes the loyalty transaction boundary. An order-owning system sends
 portable facts; a loyalty-owning system returns decisions and records changes.
 The protocol does not standardize campaign authoring, customer segmentation,
 message delivery, or the internal representation of loyalty rules.

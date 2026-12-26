@@ -1,8 +1,8 @@
 # @loyalty-interchange/storage
 
-Persistence contracts for Loyalty Interchange reference platforms.
+Persistence contracts for OpenRegulars reference platforms.
 
-Part of the [Loyalty Interchange Protocol](https://github.com/craveup-oss/loyalty-interchange-protocol)
+Part of [OpenRegulars](https://github.com/craveup-oss/loyalty-interchange-protocol)
 — an open, vendor-neutral loyalty protocol and reference platform for
 restaurant, QSR, coffee, and franchise ordering systems.
 

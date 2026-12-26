@@ -1,6 +1,6 @@
-<svg width="212" height="32" viewBox="0 0 212 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg width="156" height="32" viewBox="0 0 156 32" fill="none" xmlns="http://www.w3.org/2000/svg">
   <rect x="0" y="4" width="24" height="24" rx="6" fill="#22C55E"/>
   <path d="M7 12h7a3.5 3.5 0 0 1 0 7h-2" stroke="#0B1220" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M11 16l-3 3 3 3" stroke="#0B1220" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="34" y="22" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="17" font-weight="700" fill="#F8FAFC">Loyalty Interchange</text>
+  <text x="34" y="22" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="17" font-weight="700" fill="#F8FAFC">OpenRegulars</text>
 </svg>

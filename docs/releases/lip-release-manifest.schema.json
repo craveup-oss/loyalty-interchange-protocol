@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://loyalty-interchange.org/schema/releases/lip-release-manifest-v1.json",
-  "title": "LIP release manifest v1",
-  "description": "Structural JSON Schema for LIP release manifests. Consumers MUST also run the LIP release manifest semantic validator so cross-field evidence bindings, including image.reference ending with image.digest, are enforced.",
+  "title": "OpenRegulars release manifest v1",
+  "description": "Structural JSON Schema for OpenRegulars release manifests. Consumers MUST also run the OpenRegulars release manifest semantic validator so cross-field evidence bindings, including image.reference ending with image.digest, are enforced.",
   "$comment": "Schema validation alone is not sufficient for the complete release manifest contract; run the semantic validator in scripts/check-release-manifest.ts after JSON Schema validation.",
   "type": "object",
   "additionalProperties": false,

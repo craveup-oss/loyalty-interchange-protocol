@@ -316,7 +316,7 @@ function preferredPort(environmentId: string, basePort: number, portRange: numbe
 }
 
 /**
- * Runs Loyalty Interchange data-plane runtimes inside the control-plane process: one HTTP
+ * Runs OpenRegulars data-plane runtimes inside the control-plane process: one HTTP
  * server and one isolated store per environment. Ports and API keys are
  * persisted under the data directory so `restore()` can bring environments
  * back on the same URLs after a control-plane restart.

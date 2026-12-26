@@ -1,12 +1,12 @@
 # Punchh compatibility notes
 
 This document tracks capabilities observed in a restaurant ordering integration
-and maps them to vendor-neutral Loyalty Interchange contracts. It is an implementation guide,
-not a claim that Punchh implements or endorses Loyalty Interchange.
+and maps them to vendor-neutral OpenRegulars contracts. It is an implementation guide,
+not a claim that Punchh implements or endorses OpenRegulars.
 
 ## Covered by the current protocol
 
-| Restaurant loyalty need | Loyalty Interchange operation |
+| Restaurant loyalty need | OpenRegulars operation |
 | --- | --- |
 | Program name, currency, tiers, benefits, and reward catalog | `program.get` |
 | Base rate, minimum check, eligible channels, exclusions, and after-check rounding | `program.get` earning policy |

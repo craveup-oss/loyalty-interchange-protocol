@@ -1,7 +1,7 @@
 {
   "name": "@loyalty-interchange/sdk",
   "version": "0.2.0",
-  "description": "Idiomatic TypeScript SDK for Loyalty Interchange Protocol.",
+  "description": "Idiomatic TypeScript SDK for OpenRegulars.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

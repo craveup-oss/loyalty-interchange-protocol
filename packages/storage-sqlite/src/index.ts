@@ -36,7 +36,7 @@ export function lockSqliteDatabase(path: string): () => void {
     lock.close();
     if ((error as { code?: unknown }).code !== "SQLITE_BUSY") throw error;
     throw new Error(
-      `${location} is already in use by another Loyalty Interchange server. Stop that server first, or choose another database`
+      `${location} is already in use by another OpenRegulars server. Stop that server first, or choose another database`
     );
   }
   return () => { lock.close(); };

@@ -1,6 +1,6 @@
-# Loyalty Interchange Agent Skills
+# OpenRegulars Agent Skills
 
-Installable [Agent Skills](https://agentskills.io/) for Loyalty Interchange
+Installable [Agent Skills](https://agentskills.io/) for OpenRegulars
 Protocol. Gives coding agents specialized knowledge for restaurant loyalty
 integrations.
 
@@ -29,7 +29,7 @@ agents that support the skills format.
 
 ## Connect the MCP server
 
-The repo includes an official Loyalty Interchange MCP server to preview and draft programs,
+The repo includes an official OpenRegulars MCP server to preview and draft programs,
 look up the spec, and validate payloads. Claude Code reads `.mcp.json`. In Cursor, enable the root [`mcp.json`](../mcp.json) or add:
 
 ```json
@@ -58,6 +58,6 @@ look up the spec, and validate payloads. Claude Code reads `.mcp.json`. In Curso
 
 ## Docs
 
-- [Using Loyalty Interchange with AI](../docs/using-lip-with-ai.md)
+- [Using OpenRegulars with AI](../docs/using-lip-with-ai.md)
 - [AI prompts](../docs/ai-prompts.md)
 - [`llms.txt`](../llms.txt)

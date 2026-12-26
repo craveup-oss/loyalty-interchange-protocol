@@ -1,6 +1,6 @@
 # TypeScript SDK
 
-`@loyalty-interchange/sdk` is the idiomatic application interface for Loyalty Interchange. It
+`@loyalty-interchange/sdk` is the idiomatic application interface for OpenRegulars. It
 validates requests before network I/O, validates successful responses, creates
 protocol context automatically, and exposes stable typed errors.
 

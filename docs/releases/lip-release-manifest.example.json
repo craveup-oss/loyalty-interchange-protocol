@@ -8,7 +8,7 @@
   "protocol": {
     "version": "1.0",
     "profile": "foodservice/1.0",
-    "openapiSha256": "b83523047f10a936d95b7a851b03352a4806d6cbd79ff9f7f5a504c84fdbffc4"
+    "openapiSha256": "4820b689a4172448cf4a092dfb2b8ff453ed7d7d00739d6a6134cd8e9ff31780"
   },
   "packages": [
     {

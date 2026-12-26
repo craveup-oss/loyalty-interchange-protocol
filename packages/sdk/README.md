@@ -1,8 +1,8 @@
 # @loyalty-interchange/sdk
 
-Idiomatic TypeScript SDK for Loyalty Interchange Protocol.
+Idiomatic TypeScript SDK for OpenRegulars.
 
-Part of the [Loyalty Interchange Protocol](https://github.com/craveup-oss/loyalty-interchange-protocol)
+Part of [OpenRegulars](https://github.com/craveup-oss/loyalty-interchange-protocol)
 — an open, vendor-neutral loyalty protocol and reference platform for
 restaurant, QSR, coffee, and franchise ordering systems.
 

@@ -1,7 +1,7 @@
 {
   "name": "@loyalty-interchange/cli",
   "version": "0.2.0",
-  "description": "Developer CLI for Loyalty Interchange Protocol.",
+  "description": "Developer CLI for OpenRegulars.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

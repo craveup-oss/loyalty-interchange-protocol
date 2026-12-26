@@ -1,7 +1,7 @@
-# Run and configure Loyalty Interchange
+# Run and configure OpenRegulars
 
 Addresses, server options, Docker settings, and the repository layout. To install
-Loyalty Interchange for the first time, start with [Getting started](getting-started.md).
+OpenRegulars for the first time, start with [Getting started](getting-started.md).
 
 ## Local addresses
 
@@ -67,7 +67,7 @@ To run the managed-service control-plane foundation on port `3220`, set a
 `LIP_CLOUD_API_KEY` of at least 16 characters and run `docker compose --profile
 cloud up --build`. See [Cloud control plane](cloud.md).
 
-Moving a self-hosted program to another Loyalty Interchange host? Follow
+Moving a self-hosted program to another OpenRegulars host? Follow
 [MIGRATION.md](../MIGRATION.md). The migration archive preserves members,
 balances, immutable ledger history, open reservations, and idempotency records.
 

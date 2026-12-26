@@ -45,7 +45,7 @@ function positiveCount(value: string): number {
 
 const program = new Command()
   .name("lip")
-  .description("Build, validate, and test Loyalty Interchange Protocol integrations")
+  .description("Build, validate, and test OpenRegulars integrations")
   .version("0.2.0")
   .showSuggestionAfterError();
 
@@ -75,7 +75,7 @@ program
 
 program
   .command("validate <file>")
-  .description("Validate a JSON payload against a Loyalty Interchange schema")
+  .description("Validate a JSON payload against an OpenRegulars schema")
   .requiredOption("-s, --schema <name>", "schema name, for example FoodserviceOrder")
   .action(async (file: string, options: { schema: string }) => {
     const result = await validateFile(file, options.schema);
@@ -127,10 +127,10 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
       if (isQuickstart) {
         const running = await serverForDatabase(resolve(options.database), options.host === "0.0.0.0" ? "127.0.0.1" : options.host);
         if (running && options.reset) {
-          throw new Error(`Stop the Loyalty Interchange server at ${running} before resetting its data`);
+          throw new Error(`Stop the OpenRegulars server at ${running} before resetting its data`);
         }
         if (running) {
-          console.log(`Loyalty Interchange is already running: ${running}/admin/`);
+          console.log(`OpenRegulars is already running: ${running}/admin/`);
           if (open) openBrowser(`${running}/admin/`);
           return;
         }
@@ -158,7 +158,7 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
     });
 }
 
-addMockCommand("mock", "Start the stateful Loyalty Interchange reference server");
+addMockCommand("mock", "Start the stateful OpenRegulars reference server");
 addMockCommand("quickstart", "Start the local environment and open Admin in the browser");
 addMockCommand("serve", "Start the local reference API and Admin dashboard");
 
@@ -185,8 +185,8 @@ const migration = program
 
 migration
   .command("plan")
-  .description("Create a checksummed Loyalty Interchange enrollment and opening-balance plan from JSON or CSV")
-  .requiredOption("--program-id <id>", "target Loyalty Interchange program id")
+  .description("Create a checksummed OpenRegulars enrollment and opening-balance plan from JSON or CSV")
+  .requiredOption("--program-id <id>", "target OpenRegulars program id")
   .requiredOption("-i, --input <path>", "JSON array or CSV source")
   .requiredOption("-o, --output <path>", "private plan output path")
   .option("--force", "replace an existing plan")
@@ -200,9 +200,9 @@ migration
 
 migration
   .command("reconcile")
-  .description("Compare a member import plan with a checksummed Loyalty Interchange state archive")
+  .description("Compare a member import plan with a checksummed OpenRegulars state archive")
   .requiredOption("--plan <path>", "member import plan")
-  .requiredOption("--archive <path>", "Loyalty Interchange state archive exported after migration")
+  .requiredOption("--archive <path>", "OpenRegulars state archive exported after migration")
   .option("-o, --output <path>", "optional private reconciliation report")
   .option("--force", "replace an existing report")
   .action(async (options: { plan: string; archive: string; output?: string; force?: boolean }) => {

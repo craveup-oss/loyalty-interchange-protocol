@@ -1,7 +1,7 @@
 {
   "name": "@loyalty-interchange/mcp",
   "version": "0.2.0",
-  "description": "Model Context Protocol server for Loyalty Interchange Protocol docs and validation.",
+  "description": "Model Context Protocol server for OpenRegulars docs and validation.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

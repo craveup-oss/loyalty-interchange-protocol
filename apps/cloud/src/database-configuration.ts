@@ -55,6 +55,6 @@ export function assertIndependentDeploymentDatabases(input: {
     databaseIdentity(input.production.dataPlaneUrl)
   ];
   if (production.some((identity) => sandbox.has(identity))) {
-    throw new Error("Loyalty Interchange sandbox and production must use independent databases and roles");
+    throw new Error("OpenRegulars sandbox and production must use independent databases and roles");
   }
 }

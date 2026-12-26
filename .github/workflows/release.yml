@@ -195,7 +195,7 @@ jobs:
             --clobber
       - name: Inspect package contents
         run: npm run test:packages
-      - name: Publish packages in dependency order
+      - name: Publish packages
         if: github.event_name == 'release' || inputs.dry_run == false
         env:
           # First publish of these packages authenticates with a granular npm
@@ -204,14 +204,15 @@ jobs:
           # Provenance still attaches (id-token: write above + public repo).
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          npm publish --workspace @loyalty-interchange/protocol
-          npm publish --workspace @loyalty-interchange/adapter-kit
-          npm publish --workspace @loyalty-interchange/storage
-          npm publish --workspace @loyalty-interchange/reference
-          npm publish --workspace @loyalty-interchange/storage-sqlite
-          npm publish --workspace @loyalty-interchange/storage-postgres
-          npm publish --workspace @loyalty-interchange/server
-          npm publish --workspace @loyalty-interchange/sdk
-          npm publish --workspace @loyalty-interchange/identity
-          npm publish --workspace @loyalty-interchange/cli
-          npm publish --workspace @loyalty-interchange/mcp
+          # adapter-kit is new to npm. It goes first so a token that cannot
+          # create packages fails before anything is published.
+          for name in adapter-kit protocol storage reference storage-sqlite \
+            storage-postgres server sdk identity cli mcp; do
+            package="@loyalty-interchange/${name}"
+            version="$(node -p "require('./packages/${name}/package.json').version")"
+            if npm view "${package}@${version}" version >/dev/null 2>&1; then
+              echo "${package}@${version} is already published"
+              continue
+            fi
+            npm publish --workspace "$package"
+          done

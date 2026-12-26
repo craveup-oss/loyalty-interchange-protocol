@@ -22,16 +22,13 @@
 DO $$
 DECLARE
   scoped_table TEXT;
+  previous_role TEXT := current_setting('role');
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lip_tenant_runtime') THEN
     BEGIN
       CREATE ROLE lip_tenant_runtime NOLOGIN NOBYPASSRLS;
     EXCEPTION WHEN insufficient_privilege THEN
-      -- A deployment whose role cannot create roles must supply an equivalent
-      -- one out of band. Startup refuses to serve if the result is a role that
-      -- bypasses RLS, so this cannot fail open -- see assertTenantIsolationEnforced.
-      RAISE NOTICE 'lip_tenant_runtime could not be created; tenant isolation must be provisioned out of band';
-      RETURN;
+      NULL; -- The check below stops the upgrade with instructions.
     END;
   END IF;
 
@@ -40,16 +37,37 @@ BEGIN
   -- role receives over a role it creates carries SET FALSE, so `pg_has_role(...,
   -- 'MEMBER')` is already true while `SET ROLE` still fails with "permission
   -- denied to set role" -- observed exactly that way on Neon Postgres 18. The
-  -- grant is therefore issued unconditionally and asks for SET explicitly;
-  -- re-granting an existing membership just updates its options.
+  -- grant therefore asks for SET explicitly; re-granting an existing membership
+  -- just updates its options.
   IF current_user <> 'lip_tenant_runtime' THEN
     BEGIN
-      EXECUTE format('GRANT lip_tenant_runtime TO %I WITH SET TRUE', current_user);
-    EXCEPTION WHEN syntax_error OR feature_not_supported THEN
-      -- Before 16 there is no SET option and membership implies it.
-      EXECUTE format('GRANT lip_tenant_runtime TO %I', current_user);
+      BEGIN
+        EXECUTE format('GRANT lip_tenant_runtime TO %I WITH SET TRUE', current_user);
+      EXCEPTION WHEN syntax_error OR feature_not_supported THEN
+        -- Before 16 there is no SET option and membership implies it.
+        EXECUTE format('GRANT lip_tenant_runtime TO %I', current_user);
+      END;
+    EXCEPTION WHEN insufficient_privilege OR undefined_object THEN
+      NULL; -- An administrator may already have granted it; checked below.
     END;
   END IF;
+
+  -- Every migration shares one transaction, so failing here also undoes 002 and
+  -- leaves the previous release able to run.
+  BEGIN
+    SET LOCAL ROLE lip_tenant_runtime;
+    PERFORM set_config('role', previous_role, true);
+  EXCEPTION WHEN insufficient_privilege OR undefined_object OR invalid_parameter_value THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'insufficient_privilege',
+      MESSAGE = format(
+        'The database was not upgraded: %I cannot use the lip_tenant_runtime role. '
+        'Ask a database administrator to run: '
+        'CREATE ROLE lip_tenant_runtime NOLOGIN NOBYPASSRLS; '
+        'GRANT lip_tenant_runtime TO %I; then start again.',
+        current_user, current_user
+      );
+  END;
 
   EXECUTE format('GRANT USAGE ON SCHEMA %I TO lip_tenant_runtime', current_schema());
 

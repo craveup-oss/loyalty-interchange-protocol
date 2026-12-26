@@ -24,7 +24,7 @@ function exampleManifest(): LipReleaseManifestV1 {
   return validateLipReleaseManifest(JSON.parse(readFileSync(examplePath, "utf8")) as unknown);
 }
 
-describe("LIP release manifest", () => {
+describe("Loyalty Interchange release manifest", () => {
   it("validates the checked-in example and produces a deterministic digest", () => {
     const manifest = exampleManifest();
     const reversed = Object.fromEntries(Object.entries(manifest).reverse()) as unknown;

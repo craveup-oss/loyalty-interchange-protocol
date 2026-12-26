@@ -179,7 +179,7 @@ export class MemoryCustomerRepository implements CustomerRepository {
     if (owner && owner !== membership.customer_id) {
       throw new CustomerRepositoryConflictError(
         "member_conflict",
-        "LIP member id is already mapped to another customer"
+        "Loyalty Interchange member id is already mapped to another customer"
       );
     }
     this.memberships.set(membershipKey, clone(membership));

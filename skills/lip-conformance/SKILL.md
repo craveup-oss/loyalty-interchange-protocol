@@ -1,12 +1,12 @@
 ---
 name: lip-conformance
 description: >-
-  Validate LIP implementations with doctor, test, lip validate, and unit tests.
+  Validate Loyalty Interchange implementations with doctor, test, lip validate, and unit tests.
   Use when checking a deployment, fixing conformance failures, or adding e2e
   tests that boot the real reference server.
 ---
 
-# LIP conformance
+# Loyalty Interchange conformance
 
 ## HTTP checks
 
@@ -31,7 +31,7 @@ npm run verify
 
 ## End-to-end pattern
 
-Boot LIP + your BFF as child processes, drive HTTP lifecycle, use temp databases.
+Boot Loyalty Interchange + your BFF as child processes, drive HTTP lifecycle, use temp databases.
 A companion BFF's end-to-end test suite is a good reference pattern.
 
 ## When tests fail

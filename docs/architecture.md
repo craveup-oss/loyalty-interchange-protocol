@@ -1,16 +1,16 @@
 # Architecture and product boundaries
 
-LIP separates portable loyalty behavior from managed operations.
+Loyalty Interchange separates portable loyalty behavior from managed operations.
 
 ```text
-ordering app -> merchant BFF -> LIP /lip/v1 -> engine -> SQLite or Postgres
+ordering app -> merchant BFF -> Loyalty Interchange /lip/v1 -> engine -> SQLite or Postgres
                     |              |
                CIAM token      signed webhooks
 
 operator -> Admin API/UI                  operator -> Cloud /cloud/v1
 ```
 
-## LIP Protocol
+## Loyalty Interchange Protocol
 
 The normative layer defines request context, exact integer money, foodservice
 orders, member/account reads, evaluate/accrue/reserve/capture/reverse/adjust,
@@ -31,12 +31,12 @@ The Cloud control plane owns organizations, projects, environments, usage,
 billing adapters, encrypted local provisioning credentials, managed customer
 records, backup/recovery operations, and support. `/cloud/v1` is deliberately
 non-normative. A Cloud customer can export the same program and data-plane state
-to a self-hosted LIP runtime.
+to a self-hosted Loyalty Interchange runtime.
 
 ## Trust boundaries
 
-- The BFF verifies the customer session and retains the merchant LIP key.
-- LIP sees an opaque `member_id`, not a password, refresh token, or payment card.
+- The BFF verifies the customer session and retains the merchant Loyalty Interchange key.
+- Loyalty Interchange sees an opaque `member_id`, not a password, refresh token, or payment card.
 - The payment provider settles money; the BFF posts the resulting loyalty
   lifecycle transition.
 - Storage adapters isolate tenant state. Admin and Cloud identities are separate

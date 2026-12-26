@@ -130,7 +130,7 @@ describe("LocalDataPlaneProvisioner", () => {
     close = undefined;
   });
 
-  it("provisions a reachable, authenticated LIP runtime for a pending environment", async () => {
+  it("provisions a reachable, authenticated Loyalty Interchange runtime for a pending environment", async () => {
     const { provisioner, provisioned, repository, environment, worker } = await fixture();
     close = () => provisioner.close();
 

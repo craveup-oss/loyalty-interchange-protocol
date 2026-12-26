@@ -305,7 +305,7 @@ describe("customer-to-member resolution", () => {
     ).rejects.toMatchObject({ code: "customer_deleted" });
   });
 
-  it("cancels LIP members through the admin API helper", async () => {
+  it("cancels Loyalty Interchange members through the admin API helper", async () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ member: { member_id: "member-001", status: "closed" } }), {
         status: 200,

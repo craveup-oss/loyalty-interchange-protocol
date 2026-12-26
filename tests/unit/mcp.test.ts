@@ -7,7 +7,7 @@ import {
   validateJsonPayload
 } from "../../packages/mcp/src/lib.js";
 
-describe("LIP MCP helpers", () => {
+describe("Loyalty Interchange MCP helpers", () => {
   it("reads llms.txt from the repo root", async () => {
     const text = await readRepoFile("llms.txt");
     expect(text).toContain("Loyalty Interchange Protocol");
@@ -32,7 +32,7 @@ describe("LIP MCP helpers", () => {
   });
 });
 
-describe("LIP MCP server factory", () => {
+describe("Loyalty Interchange MCP server factory", () => {
   it("creates a server without throwing", async () => {
     const { createLipMcpServer } = await import("../../packages/mcp/src/server.js");
     expect(createLipMcpServer()).toBeDefined();

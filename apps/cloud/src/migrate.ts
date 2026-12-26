@@ -27,7 +27,7 @@ export interface SharedClusterMigrationResult {
 }
 
 /**
- * Applies every schema the shared LIP cluster needs, in dependency order:
+ * Applies every schema the shared Loyalty Interchange cluster needs, in dependency order:
  *
  * 1. the engine schema from `@loyalty-interchange/storage-postgres`
  *    (tenant-scoped normalized tables shared by all brands); then

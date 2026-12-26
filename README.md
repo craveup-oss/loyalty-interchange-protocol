@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://loyalty-interchange.mintlify.app"><img src="docs/images/logo.svg" alt="LIP" width="64" valign="middle" /></a> LIP
+  <a href="https://loyalty-interchange.mintlify.app"><img src="docs/images/logo.svg" alt="Loyalty Interchange" width="64" valign="middle" /></a> Loyalty Interchange
 </h1>
 
 <p align="center">
@@ -16,10 +16,10 @@
   Open source. Run points, stamps, and rewards on your own server, with your own guest data. Set it up in a few questions, change it by asking your AI assistant, and keep balances right when orders are retried or refunded.
 </p>
 
-<h3 align="center"><a href="#install"><ins>Install LIP</ins></a> &nbsp;·&nbsp; <a href="https://opensource-loyalty.vercel.app/#walkthrough"><ins>Run checkout through refund in your browser →</ins></a></h3>
+<h3 align="center"><a href="#install"><ins>Install Loyalty Interchange</ins></a> &nbsp;·&nbsp; <a href="https://opensource-loyalty.vercel.app/#walkthrough"><ins>Run checkout through refund in your browser →</ins></a></h3>
 
 <p align="center">
-  <img src="docs/images/readme/hero.png" alt="LIP Admin showing members, points, tiers, and recent activity, with the guest wallet on a phone in front" width="960" />
+  <img src="docs/images/readme/hero.png" alt="Loyalty Interchange Admin showing members, points, tiers, and recent activity, with the guest wallet on a phone in front" width="960" />
 </p>
 
 <p align="center"><sub>Every image here is the real product with made-up guests.</sub></p>
@@ -32,7 +32,7 @@
 
 ### Guided Setup
 
-Enter your restaurant name, pick stamps or points, and choose the first reward. LIP runs a test order through the real engine before anything goes live.
+Enter your restaurant name, pick stamps or points, and choose the first reward. Loyalty Interchange runs a test order through the real engine before anything goes live.
 
 [Quickstart →](https://loyalty-interchange.mintlify.app/get-started/quickstart)
 
@@ -139,14 +139,14 @@ Start your guest experience from a working web wallet with balance, tier, and re
 - **[CLI](docs/running-lip.md)**: start, diagnose, and test a server from the terminal.
 - **[Open protocol](spec/README.md)**: a documented checkout contract with tests that any provider can adopt.
 
-## Is LIP right for you?
+## Is Loyalty Interchange right for you?
 
-LIP fits restaurants and ordering platforms that have a developer or
+Loyalty Interchange fits restaurants and ordering platforms that have a developer or
 integration partner. A developer connects it to your ordering system or POS.
 It does not send email or SMS by itself, and it comes with community support,
 not an uptime guarantee.
 
-[Compare LIP with your current loyalty setup →](docs/evaluate-with-ai.md)
+[Compare Loyalty Interchange with your current loyalty setup →](docs/evaluate-with-ai.md)
 
 ---
 
@@ -161,7 +161,7 @@ Then ask about our current loyalty setup and compare the two in a table.
 
 | You ask for | It uses |
 | --- | --- |
-| Install, open, or set up LIP | [`AGENTS.md`](AGENTS.md) |
+| Install, open, or set up Loyalty Interchange | [`AGENTS.md`](AGENTS.md) |
 | A comparison with your current setup | [Comparison guide](docs/evaluate-with-ai.md) |
 | A program change | MCP server: [`.mcp.json`](.mcp.json) for Claude Code, [`mcp.json`](mcp.json) for Cursor |
 | Integration code | [Skills](skills/README.md), [`llms.txt`](llms.txt), and [prompts](docs/ai-prompts.md) |
@@ -206,7 +206,7 @@ npm install @loyalty-interchange/sdk
 npm packages can be older than this repository. Check the version before you
 rely on a new feature.
 
-Next: [run and configure LIP](docs/running-lip.md) ·
+Next: [run and configure Loyalty Interchange](docs/running-lip.md) ·
 [deploy it](docs/deployment.md) · [API endpoints](docs/api-endpoints.md) ·
 [all docs](docs/README.md)
 
@@ -231,4 +231,4 @@ is still unproven. The [release guide](docs/releasing.md) covers releases.
 
 ## License
 
-LIP is free and open source under the [Apache-2.0 License](LICENSE).
+Loyalty Interchange is free and open source under the [Apache-2.0 License](LICENSE).

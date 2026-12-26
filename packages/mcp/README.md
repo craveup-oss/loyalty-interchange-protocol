@@ -2,7 +2,7 @@
 
 Model Context Protocol server for Loyalty Interchange Protocol docs and validation.
 
-Part of the [Loyalty Interchange Protocol (LIP)](https://github.com/craveup-oss/loyalty-interchange-protocol)
+Part of the [Loyalty Interchange Protocol](https://github.com/craveup-oss/loyalty-interchange-protocol)
 — an open, vendor-neutral loyalty protocol and reference platform for
 restaurant, QSR, coffee, and franchise ordering systems.
 
@@ -14,7 +14,7 @@ npm install @loyalty-interchange/mcp
 
 ## Program tools
 
-With LIP running, an assistant can check the live program
+With Loyalty Interchange running, an assistant can check the live program
 (`lip_workspace_status`), simulate a new one (`lip_preview_program`), and save a
 draft (`lip_draft_program`). A person publishes the draft in Admin.
 

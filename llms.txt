@@ -1,7 +1,7 @@
-# Loyalty Interchange Protocol (LIP)
+# Loyalty Interchange Protocol
 # Compact index for AI coding agents. When docs and spec disagree, spec/ wins.
 
-> LIP is an open-source restaurant loyalty platform with a separate,
+> Loyalty Interchange is an open-source restaurant loyalty platform with a separate,
 > vendor-neutral transaction protocol. `/platform/v1` handles customer data,
 > segments, campaigns, and analytics; `/lip/v1` stays portable. It is NOT a
 > customer auth provider — apps use a BFF that holds merchant credentials and
@@ -24,7 +24,7 @@ npm run mcp          # official MCP server (stdio)
 
 Agent docs:
 - AGENTS.md — "install and open it", "compare it", "set up my program"
-- docs/evaluate-with-ai.md — compare the current loyalty setup with LIP
+- docs/evaluate-with-ai.md — compare the current loyalty setup with Loyalty Interchange
 - docs/using-lip-with-ai.md
 - docs/ai-prompts.md
 - skills/README.md
@@ -105,7 +105,7 @@ member CSV imports, dynamic/static segments, segment preview, reward campaigns,
 deterministic holdouts, attribution, redacted connectors, and analytics.
 Reference: docs/platform-api.md and spec/platform-openapi.yaml.
 
-This product API is not covered by LIP protocol conformance and must never be
+This product API is not covered by Loyalty Interchange Protocol conformance and must never be
 added to spec/openapi.yaml. Location-scoped credentials fail closed because
 the current platform API reads tenant-wide customer data.
 
@@ -160,7 +160,7 @@ reserve→pay→accrue→capture. `@loyalty-interchange/identity` supplies the t
 server-side verifier and mapping contract; it does not own sign-in or sessions.
 Reference: docs/customer-identity.md (BFF integration pattern and mapping contract).
 
-## Not in the normative LIP protocol
+## Not in the normative Loyalty Interchange Protocol
 
 - Customer auth (OTP, social, sessions)
 - Hosted sign-up/sign-in UI and customer session issuance

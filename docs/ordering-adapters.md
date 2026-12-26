@@ -1,6 +1,6 @@
 # Foodservice ordering adapters
 
-`@loyalty-interchange/adapter-kit` defines a source-to-LIP mapping contract and
+`@loyalty-interchange/adapter-kit` defines a source-to-Loyalty-Interchange mapping contract and
 produces a versioned certification report. Certification checks structural and
 reconciliation validity, deterministic replay, operation-scoped idempotency,
 declared capabilities, adjustments, line kinds, and tender types.
@@ -15,7 +15,7 @@ these checks; it is not vendor endorsement or partner certification.
 For Square, Toast, Olo, PAR Brink, NCR Aloha, or Oracle Simphony, map the same
 concepts before writing code:
 
-| Source concept | LIP target | Decision required |
+| Source concept | Loyalty Interchange target | Decision required |
 | --- | --- | --- |
 | Check/order id | `order_id` | Stable across retries, payment, and refunds |
 | Store/brand/franchise | `scope` | Canonical ids and funding ownership |

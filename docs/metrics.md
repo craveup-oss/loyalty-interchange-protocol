@@ -1,6 +1,6 @@
 # Adoption and reliability metrics
 
-LIP distinguishes attention from successful integration.
+Loyalty Interchange distinguishes attention from successful integration.
 
 | Stage | Metric | Qualified definition |
 | --- | --- | --- |

@@ -8,6 +8,8 @@
 - Add a first-run setup guide with a simulated test order and guest CSV import.
 - Add forms for program rules and rewards, and a plain-language draft review.
 - Add MCP tools to preview and draft programs. Publishing stays with a person.
+- Call the project Loyalty Interchange instead of LIP. Commands, `/lip/v1`,
+  `LIP_*` settings, and package names stay the same.
 - Rewrite the README around screenshots of the real product, and move server
   options to `docs/running-lip.md`.
 - Add `AGENTS.md` and a guide for comparing LIP with a current loyalty setup.

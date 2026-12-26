@@ -1,13 +1,13 @@
 ---
 name: lip-checkout
 description: >-
-  Implement LIP foodservice checkout lifecycle: orders/evaluate preview,
+  Implement Loyalty Interchange foodservice checkout lifecycle: orders/evaluate preview,
   redemptions/reserve, accruals, redemptions/capture, reverse on failure,
   orders/adjust on refund. Use when building cart preview, checkout, or refund
   flows for restaurant loyalty.
 ---
 
-# LIP checkout lifecycle
+# Loyalty Interchange checkout lifecycle
 
 Read [`spec/lifecycle.md`](../../spec/lifecycle.md) before implementing.
 
@@ -15,7 +15,7 @@ Read [`spec/lifecycle.md`](../../spec/lifecycle.md) before implementing.
 
 1. **`orders/evaluate`** — preview earn estimate and reward eligibility (before payment)
 2. **`redemptions/reserve`** — optional; hold points for a reward
-3. **Payment** — your provider (not LIP)
+3. **Payment** — your provider (not Loyalty Interchange)
 4. **`accruals`** — post earned points
 5. **`redemptions/capture`** — finalize redemption if reserved
 

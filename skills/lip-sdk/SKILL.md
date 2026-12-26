@@ -1,12 +1,12 @@
 ---
 name: lip-sdk
 description: >-
-  Use @loyalty-interchange/sdk LipClient for LIP integrations. Use when writing
+  Use @loyalty-interchange/sdk LipClient for Loyalty Interchange integrations. Use when writing
   enroll, evaluate, accrue, reserve, capture, reverse, or adjust calls, handling
   LipApiError, building FoodserviceOrder payloads, or verifying webhooks.
 ---
 
-# LIP TypeScript SDK
+# Loyalty Interchange TypeScript SDK
 
 Prefer `LipClient` over raw `fetch`. It supplies protocol context, validates
 requests and responses, and exposes typed errors.

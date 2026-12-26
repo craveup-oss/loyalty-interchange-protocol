@@ -1,5 +1,5 @@
 name: Protocol proposal
-description: Propose a normative LIP behavior or schema change
+description: Propose a normative Loyalty Interchange behavior or schema change
 labels: ["protocol-proposal"]
 body:
   - type: textarea

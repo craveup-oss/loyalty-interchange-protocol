@@ -1,6 +1,6 @@
 ---
 title: "Customer Identity"
-description: "Connect an already-authenticated customer from Clerk, Auth0, or any OIDC provider to a program-scoped LIP member."
+description: "Connect an already-authenticated customer from Clerk, Auth0, or any OIDC provider to a program-scoped Loyalty Interchange member."
 icon: "fingerprint"
 ---
 
@@ -10,7 +10,7 @@ The optional `@loyalty-interchange/identity` package handles only the boundary b
 
 1. validate the provider access token;
 2. resolve `{tenant_id, issuer, subject}` to one stable customer id;
-3. resolve that customer id to one program-scoped LIP `member_id`.
+3. resolve that customer id to one program-scoped Loyalty Interchange `member_id`.
 
 <Note>
 The package does not expose `signUp`, `signIn`, `refresh`, or password APIs. Provider SDKs remain the preferred integration inside each application's UI.
@@ -37,7 +37,7 @@ yarn add @loyalty-interchange/identity
 Customer tokens terminate at the application BFF.
 
 <Warning>
-Customer tokens must never be sent to `/lip/v1`, and the LIP merchant API key must never be sent to a browser or mobile application.
+Customer tokens must never be sent to `/lip/v1`, and the Loyalty Interchange merchant API key must never be sent to a browser or mobile application.
 </Warning>
 
 ```text
@@ -47,7 +47,7 @@ Expo or web app
   -> application BFF
        -> OidcTokenVerifier
        -> CustomerLoyaltyResolver
-       -> LIP with server-side merchant key
+       -> Loyalty Interchange with server-side merchant key
 ```
 
 The BFF chooses `tenantId` from trusted deployment or routing configuration. It must not accept tenant scope from an untrusted JWT claim without separately authorizing that claim.
@@ -104,7 +104,7 @@ const { customer, memberLink } = await resolver.resolve({
 `MemoryCustomerDirectoryRepository` is for local development and contract tests. Production applications implement `CustomerDirectoryRepository` in their own transaction-safe database.
 </Warning>
 
-The LIP member identity contains only the stable internal customer id:
+The Loyalty Interchange member identity contains only the stable internal customer id:
 
 ```json
 {
@@ -115,12 +115,12 @@ The LIP member identity contains only the stable internal customer id:
 ```
 
 <Info>
-Provider subjects, raw JWTs, email addresses, and phone numbers do not cross the LIP transaction boundary. Linking a new Clerk/Auth0 identity therefore does not change the customer id, member id, balances, or ledger history.
+Provider subjects, raw JWTs, email addresses, and phone numbers do not cross the Loyalty Interchange transaction boundary. Linking a new Clerk/Auth0 identity therefore does not change the customer id, member id, balances, or ledger history.
 </Info>
 
 ## Deletion
 
-`deleteCustomer` / `markCustomerDeleted` creates a tombstone and prevents the external identity from silently creating a new loyalty account. When the resolver is constructed with `cancelMember` (or `cancelLipMember` against the reference Admin API), each linked LIP member is closed so accruals and redemptions fail while the immutable ledger remains.
+`deleteCustomer` / `markCustomerDeleted` creates a tombstone and prevents the external identity from silently creating a new loyalty account. When the resolver is constructed with `cancelMember` (or `cancelLipMember` against the reference Admin API), each linked Loyalty Interchange member is closed so accruals and redemptions fail while the immutable ledger remains.
 
 Application privacy workflows should use authenticated
 `POST /admin/api/v1/members/erase` and reconcile through
@@ -145,7 +145,7 @@ The identity package never calls provider account-management APIs.
 
 <CardGroup cols={2}>
   <Card title="TypeScript SDK" icon="code" href="/guides/typescript-sdk">
-    The idiomatic application interface for LIP, including the `LipClient` used by the resolver.
+    The idiomatic application interface for Loyalty Interchange, including the `LipClient` used by the resolver.
   </Card>
   <Card title="API Reference" icon="book-open" href="/api-reference/overview">
     The full `/lip/v1` protocol surface that the BFF calls with its server-side merchant key.

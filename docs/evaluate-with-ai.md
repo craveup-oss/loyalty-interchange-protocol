@@ -1,11 +1,11 @@
-# Compare LIP with your current loyalty setup
+# Compare Loyalty Interchange with your current loyalty setup
 
-Use this page to decide whether LIP fits your restaurant. You can fill in the
+Use this page to decide whether Loyalty Interchange fits your restaurant. You can fill in the
 table yourself or ask an AI assistant to do it:
 
 ```text
 Read docs/evaluate-with-ai.md. Interview me about our current loyalty setup,
-then compare it with LIP in one table and give me a recommendation.
+then compare it with Loyalty Interchange in one table and give me a recommendation.
 ```
 
 ## Questions to answer first
@@ -23,9 +23,9 @@ then compare it with LIP in one table and give me a recommendation.
 ## Comparison table
 
 Fill in the second column from the answers. Write "Unknown" where nobody has
-checked. The LIP column describes this repository.
+checked. The Loyalty Interchange column describes this repository.
 
-| | Current setup | LIP |
+| | Current setup | Loyalty Interchange |
 | --- | --- | --- |
 | Where data lives | | Your own SQLite file or Postgres database |
 | License | | Apache-2.0, no license fee. You pay for hosting and integration work |
@@ -43,7 +43,7 @@ checked. The LIP column describes this repository.
 
 ## How to read the result
 
-LIP is a good fit when most of these are true:
+Loyalty Interchange is a good fit when most of these are true:
 
 - You have a developer or integration partner.
 - You want to own the loyalty data and rules.
@@ -59,10 +59,10 @@ Stay with your current setup, or choose a managed product, when any of these is 
 
 1. Ask the questions above first. Look up the current vendor's own
    documentation and link to it.
-2. Show one table titled "Our current setup vs LIP", limited to rows that
+2. Show one table titled "Our current setup vs Loyalty Interchange", limited to rows that
    matter to this restaurant.
 3. Mark every current-setup cell as told by the user, linked to a source, or unknown.
-4. Recommend one option: switch, try LIP next to the current setup, or stay.
+4. Recommend one option: switch, try Loyalty Interchange next to the current setup, or stay.
    Give the main reason and the biggest risk.
 5. Offer one next step, such as running the setup guide with their real rules.
 

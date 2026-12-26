@@ -75,7 +75,7 @@ program
 
 program
   .command("validate <file>")
-  .description("Validate a JSON payload against a LIP schema")
+  .description("Validate a JSON payload against a Loyalty Interchange schema")
   .requiredOption("-s, --schema <name>", "schema name, for example FoodserviceOrder")
   .action(async (file: string, options: { schema: string }) => {
     const result = await validateFile(file, options.schema);
@@ -127,10 +127,10 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
       if (isQuickstart) {
         const running = await serverForDatabase(resolve(options.database));
         if (running && options.reset) {
-          throw new Error(`Stop the LIP server at ${running} before resetting its data`);
+          throw new Error(`Stop the Loyalty Interchange server at ${running} before resetting its data`);
         }
         if (running) {
-          console.log(`LIP is already running: ${running}/admin/`);
+          console.log(`Loyalty Interchange is already running: ${running}/admin/`);
           if (open) openBrowser(`${running}/admin/`);
           return;
         }
@@ -158,7 +158,7 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
     });
 }
 
-addMockCommand("mock", "Start the stateful LIP reference server");
+addMockCommand("mock", "Start the stateful Loyalty Interchange reference server");
 addMockCommand("quickstart", "Start the local environment and open Admin in the browser");
 addMockCommand("serve", "Start the local reference API and Admin dashboard");
 
@@ -185,8 +185,8 @@ const migration = program
 
 migration
   .command("plan")
-  .description("Create a checksummed LIP enrollment and opening-balance plan from JSON or CSV")
-  .requiredOption("--program-id <id>", "target LIP program id")
+  .description("Create a checksummed Loyalty Interchange enrollment and opening-balance plan from JSON or CSV")
+  .requiredOption("--program-id <id>", "target Loyalty Interchange program id")
   .requiredOption("-i, --input <path>", "JSON array or CSV source")
   .requiredOption("-o, --output <path>", "private plan output path")
   .option("--force", "replace an existing plan")
@@ -200,9 +200,9 @@ migration
 
 migration
   .command("reconcile")
-  .description("Compare a member import plan with a checksummed LIP state archive")
+  .description("Compare a member import plan with a checksummed Loyalty Interchange state archive")
   .requiredOption("--plan <path>", "member import plan")
-  .requiredOption("--archive <path>", "LIP state archive exported after migration")
+  .requiredOption("--archive <path>", "Loyalty Interchange state archive exported after migration")
   .option("-o, --output <path>", "optional private reconciliation report")
   .option("--force", "replace an existing report")
   .action(async (options: { plan: string; archive: string; output?: string; force?: boolean }) => {

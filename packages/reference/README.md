@@ -2,7 +2,7 @@
 
 Deterministic reference engine for Loyalty Interchange Protocol.
 
-Part of the [Loyalty Interchange Protocol (LIP)](https://github.com/craveup-oss/loyalty-interchange-protocol)
+Part of the [Loyalty Interchange Protocol](https://github.com/craveup-oss/loyalty-interchange-protocol)
 — an open, vendor-neutral loyalty protocol and reference platform for
 restaurant, QSR, coffee, and franchise ordering systems.
 

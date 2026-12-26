@@ -28,7 +28,7 @@ export interface AdapterIdempotencyKeys {
 
 /**
  * Vendor-specific ordering adapters stop at the protocol boundary. They map a
- * source order and its adjustments into LIP values; payment execution,
+ * source order and its adjustments into Loyalty Interchange values; payment execution,
  * customer authentication, and network retries remain in the caller's BFF.
  */
 export interface FoodserviceOrderingAdapter<TOrder, TAdjustment = never> {

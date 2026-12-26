@@ -1,10 +1,10 @@
-# Shared LIP cluster: tenant provisioning runbook
+# Shared Loyalty Interchange cluster: tenant provisioning runbook
 
 > Managed development/sandbox/production release, restore rehearsal, and rollback authority lives in
 > [`managed-environment-release.md`](managed-environment-release.md). This runbook describes tenant
 > provisioning inside any independently deployed cluster.
 
-This runbook stands up ONE regional Postgres-backed LIP cluster that serves
+This runbook stands up ONE regional Postgres-backed Loyalty Interchange cluster that serves
 every brand, and onboards brands onto it. A brand is a `tenant_id` — a row
 scope inside the shared database — never a per-brand deployment.
 
@@ -14,7 +14,7 @@ scope inside the shared database — never a per-brand deployment.
   It is the only multi-tenant runner in the repo: the control plane owns
   organizations → projects → environments (each environment gets a generated
   `tenant_id` and a `program_id`), a claim-safe worker processes provisioning
-  jobs, and `LocalDataPlaneProvisioner` boots one row-scoped LIP runtime per
+  jobs, and `LocalDataPlaneProvisioner` boots one row-scoped Loyalty Interchange runtime per
   tenant inside the same process. The single-tenant reference server
   (`packages/server/src/cli.ts`) cannot serve multiple brands from one
   process, so it is not the unit here.
@@ -55,7 +55,7 @@ scope inside the shared database — never a per-brand deployment.
 
 1. Create the matching PostgreSQL 18 Neon project in AWS US West 2 (Oregon):
    `crave-loyalty-development`, `crave-loyalty-sandbox`, or `crave-loyalty-production`. Create
-   database `loyalty` and an environment-specific role. Never reuse another LIP environment or any
+   database `loyalty` and an environment-specific role. Never reuse another Loyalty Interchange environment or any
    Crave platform project/database/role.
 2. Copy the **direct (unpooled)** connection string. Do not use the
    `-pooler` endpoint: the engine manages its own `pg` pool and uses

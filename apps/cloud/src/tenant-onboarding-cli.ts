@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * Operator CLI for onboarding one brand (= one tenant) onto the shared LIP
+ * Operator CLI for onboarding one brand (= one tenant) onto the shared Loyalty Interchange
  * cluster via the control-plane API:
  *
  *   LIP_CLOUD_OPERATOR_KEY=lip_ok_... npm run cloud:provision -- \

@@ -82,7 +82,7 @@ export class ManifestValidationError extends Error {
   readonly errors: string[];
 
   constructor(errors: string[]) {
-    super(`Invalid LIP release manifest:\n${errors.map((error) => `- ${error}`).join("\n")}`);
+    super(`Invalid Loyalty Interchange release manifest:\n${errors.map((error) => `- ${error}`).join("\n")}`);
     this.name = "ManifestValidationError";
     this.errors = errors;
   }

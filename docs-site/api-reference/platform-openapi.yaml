@@ -1,7 +1,7 @@
 openapi: 3.1.2
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
-  title: LIP Reference Platform API
+  title: Loyalty Interchange Reference Platform API
   version: 0.3.0-beta
   description: Non-normative customer engagement product API. The portable loyalty transaction
     contract remains at /lip/v1.

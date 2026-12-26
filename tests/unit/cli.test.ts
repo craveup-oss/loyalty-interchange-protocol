@@ -184,7 +184,7 @@ describe("lip cloud-verify command", () => {
         "--expect-member", "known-guest",
         "--expect-available", "0"
       ]);
-      expect(stdout).toContain("LIP diagnostics");
+      expect(stdout).toContain("Loyalty Interchange diagnostics");
       expect(stdout).toContain("known member available: expected 0, got 0");
     } finally {
       await server.close();

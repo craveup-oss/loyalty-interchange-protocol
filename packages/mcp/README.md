@@ -12,6 +12,15 @@ restaurant, QSR, coffee, and franchise ordering systems.
 npm install @loyalty-interchange/mcp
 ```
 
+## Program tools
+
+With LIP running, an assistant can check the live program
+(`lip_workspace_status`), simulate a new one (`lip_preview_program`), and save a
+draft (`lip_draft_program`). A person publishes the draft in Admin.
+
+It connects to `http://127.0.0.1:3210` by default. Set `LIP_BASE_URL` and
+`LIP_API_KEY` for another server.
+
 ## Documentation
 
 - Docs site: https://loyalty-interchange.mintlify.app

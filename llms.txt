@@ -9,7 +9,7 @@
 
 ## Quick commands
 
-npm install && npm start
+npm install && npm start   # builds, opens Admin, starts the setup guide
 npm run lip -- doctor http://127.0.0.1:3210 --api-key lip-dev-key
 npm run lip -- test http://127.0.0.1:3210 --api-key lip-dev-key
 npm run example:sdk
@@ -20,9 +20,11 @@ npm run test
 
 npx skills add .
 npm run mcp          # official MCP server (stdio)
-mcp.json             # Cursor MCP config
+.mcp.json            # Claude Code MCP config (mcp.json for Cursor)
 
 Agent docs:
+- AGENTS.md — "install and open it", "compare it", "set up my program"
+- docs/evaluate-with-ai.md — compare the current loyalty setup with LIP
 - docs/using-lip-with-ai.md
 - docs/ai-prompts.md
 - skills/README.md
@@ -166,7 +168,7 @@ Reference: docs/customer-identity.md (BFF integration pattern and mapping contra
 - Customer profiles, imports, segments, campaigns, connectors, and attribution
   (the reference product exposes these at non-normative `/platform/v1`)
 - Portable program-authoring APIs (the Admin has non-normative draft/publish)
-- Live loyalty operations over MCP (official MCP supplies docs, schemas, and validation only)
+- Live member or order operations over MCP (official MCP can preview and draft programs; a person publishes in Admin)
 
 ## Maintainer
 

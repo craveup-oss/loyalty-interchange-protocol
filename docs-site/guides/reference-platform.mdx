@@ -58,7 +58,7 @@ npm run lip -- quickstart --reset --no-seed
 
 Open `http://127.0.0.1:3210/admin/` and sign in with the configured Admin/API key. The server exchanges it for an eight-hour, HttpOnly, `SameSite=Strict` session cookie. Admin data is served from `/admin/api/v1/snapshot`; protocol clients do not need or use this route.
 
-The Configure view supports versioned points-program drafts, validation, optimistic publish, retained revision history, and rollback. Compatible changes to earn rates, tiers, expiration, eligibility, and rewards take effect live without replacing member balances or immutable ledger history. Program ids and currencies cannot change after publication. Writes use a double-submit CSRF token tied to the local Admin session; Bearer-authenticated automation is also supported.
+The Configure view supports versioned points-program drafts, validation, optimistic publish, retained revision history, and rollback. Compatible changes to earn rates, tiers, expiration, eligibility, and rewards take effect live without replacing member balances or immutable ledger history. Program ids cannot change. The currency and the points or stamps unit can change only before any guest has activity, or when publishing also removes the untouched sample guests. Writes use a double-submit CSRF token tied to the local Admin session; Bearer-authenticated automation is also supported.
 
 The same view reads program-model capability metadata from the Admin snapshot, so operators can compare points, visits, wallet credit, paid membership, and hybrid structures. All five models are runnable in the reference engine. Hybrid programs accrue each configured unit independently, expose every member balance, and reserve rewards against the reward's configured cost unit.
 

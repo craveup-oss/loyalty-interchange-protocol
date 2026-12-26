@@ -13,6 +13,14 @@ LIP is not an identity provider. Your app or backend-for-frontend (BFF) owns
 customer sign-in; LIP owns the loyalty ledger. Agents should follow that split
 unless you are building a provider adapter.
 
+## Install, compare, and set up by asking
+
+Ask your assistant to do any of these:
+
+- "Install LIP and open it." It follows [`AGENTS.md`](../AGENTS.md).
+- "Compare LIP with our current loyalty setup." It follows [Compare LIP with your current loyalty setup](evaluate-with-ai.md).
+- "Make it buy 10 coffees, get one free." It previews the rule and saves a draft. You publish it in Admin.
+
 ## Start here: `llms.txt`
 
 The repo root includes [`llms.txt`](../llms.txt), a compact index of the
@@ -216,9 +224,11 @@ server and drive the lifecycle end to end.
 
 ## Use LIP's MCP server
 
-LIP includes an official MCP server that exposes spec lookups, the `llms.txt`
+LIP includes an official MCP server that can preview and draft your loyalty program. It also exposes spec lookups, the `llms.txt`
 index, OpenAPI operation lists, schema validation, checkout lifecycle checklists,
 and SDK snippets — so agents do not guess loyalty semantics from training data.
+
+**Claude Code:** open the clone and approve the `lip` server from `.mcp.json`.
 
 **Cursor:** enable the repo root [`mcp.json`](../mcp.json) (Settings → MCP).
 
@@ -252,12 +262,14 @@ npm run mcp
 | `lip_validate_json`       | Validate JSON against a schema        |
 | `lip_checkout_flow`       | Checkout + refund lifecycle checklist |
 | `lip_sdk_snippet`         | TypeScript snippet for an operation   |
+| `lip_workspace_status` | Live program, guest count, and any draft |
+| `lip_preview_program` | Simulate a points or stamps program; saves nothing |
+| `lip_draft_program` | Save a draft for a person to publish in Admin |
 
 ## MCP terminology
 
 In MCP, the **client** is the LLM application (Cursor, Claude) and the **server**
-is the tool provider. LIP's MCP server supplies docs and validation — it does
-not hold member data or merchant keys. Runtime loyalty calls still go through
+is the tool provider. The program tools talk to your local LIP server, return no guest details, and cannot publish. For another server, set `LIP_BASE_URL` and `LIP_API_KEY`. Runtime loyalty calls still go through
 your BFF and the HTTP API.
 
 To expose live loyalty operations as MCP tools in your product, wrap

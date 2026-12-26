@@ -18,6 +18,8 @@ Read [`llms.txt`](../../llms.txt) first. When docs and `spec/` disagree, `spec/`
 
 | Task | Skill |
 | --- | --- |
+| Install and open LIP, or set up a program | [`AGENTS.md`](../../AGENTS.md) |
+| Compare LIP with a current loyalty setup | [`docs/evaluate-with-ai.md`](../../docs/evaluate-with-ai.md) |
 | CLI: serve, doctor, test, validate | `lip-cli` |
 | TypeScript SDK, LipClient, idempotency | `lip-sdk` |
 | Checkout: evaluate, reserve, accrue, capture, refund | `lip-checkout` |
@@ -37,6 +39,9 @@ Read [`llms.txt`](../../llms.txt) first. When docs and `spec/` disagree, `spec/`
 ## Pitfalls (do not implement against LIP directly)
 
 - Customer OTP, social login, or sessions
-- Campaigns, segments, push, CRM
-- Runtime program editing (boot-time `--program` only today)
+- Campaigns, segments, and member imports. They exist in the reference platform
+  (`/platform/v1` and Admin), not in the portable `/lip/v1` protocol
+- Email, SMS, or push delivery. Connect your own provider
+- Publishing a program for the user. Save a draft with `lip_draft_program`; a
+  person publishes it in Admin
 - Client-side points math when `orders/evaluate` is available

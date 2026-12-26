@@ -6,7 +6,7 @@ Install LIP agent skills first:
 npx skills add .
 ```
 
-Enable the MCP server via [`mcp.json`](../mcp.json). Then use these prompts with
+Claude Code finds the MCP server in `.mcp.json`. In Cursor, enable it via [`mcp.json`](../mcp.json). Then use these prompts with
 your agent (Cursor, Claude Code, Codex, etc.). Attach [`llms.txt`](../llms.txt)
 or enable the `lip` MCP server for accurate spec context.
 

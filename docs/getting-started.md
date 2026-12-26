@@ -26,7 +26,8 @@ npm start
 Use `npm ci` instead of `npm install` when you want a clean install that follows
 the lockfile exactly.
 
-Keep that terminal open. It prints the Admin URL and Admin/API key:
+Keep that terminal open. With the source install, Admin opens in your browser and
+starts a setup guide. The terminal also prints the Admin URL and Admin/API key:
 
 ```text
 Admin: http://127.0.0.1:3210/admin/

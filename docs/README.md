@@ -36,7 +36,8 @@ Admin: http://127.0.0.1:3210/admin/
 Admin/API key: lip-dev-key
 ```
 
-Open the Admin URL and sign in with that key.
+`npm start` opens Admin, signs in, and starts the setup guide. With Docker, open
+the Admin URL and sign in with the printed key.
 
 The local server exposes:
 

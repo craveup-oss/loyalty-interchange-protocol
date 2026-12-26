@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Fix `npm install && npm start` failing on a fresh clone.
+- Open Admin in the browser on `npm start`, sign in to local workspaces
+  automatically, and use the next free port when 3210 is taken.
+- Add a first-run setup guide with a simulated test order and guest CSV import.
+- Add forms for program rules and rewards, and a plain-language draft review.
+- Add MCP tools to preview and draft programs. Publishing stays with a person.
+- Add `AGENTS.md` and a guide for comparing LIP with a current loyalty setup.
+- Allow a program to change currency or unit while no guest has activity.
+
 ## 0.2.0 - 2026-08-15
 
 - Add executable points, visit/stamp, wallet-credit, paid-membership, and hybrid

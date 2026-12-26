@@ -6,7 +6,7 @@
 ![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?logo=openapiinitiative&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![Status](https://img.shields.io/badge/Status-Working_Draft_0.1-orange)
+![Protocol status](https://img.shields.io/badge/Protocol-Working_Draft_0.1-orange)
 
 **LIP is an open-source loyalty platform and vendor-neutral transaction protocol for restaurant technology teams.** It combines a marketer workspace, customer profiles and events, campaigns and attribution, a reference guest wallet, restaurant adapters, and a deterministic checkout engine. POS and ordering platforms, multi-unit technical teams, and restaurant integrators can self-host the Apache-2.0 stack or adopt only the portable `/lip/v1` contract.
 
@@ -42,7 +42,7 @@ repository fixture is presented as independent production adoption.
 
 ## Key Features of LIP ⭐
 
-- 🚀 **Effortless Setup**: One command to a seeded local sandbox (`npm start`), or self-host with Docker Compose. The startup screen prints your Admin URL and API key.
+- 🚀 **Effortless Setup**: `npm start` builds LIP, opens Admin in your browser, and walks you from restaurant name to a tested loyalty program. Or self-host with Docker Compose.
 
 - 🔁 **Complete Loyalty Lifecycle**: Member lookup, enrollment, balances, and ledger history. Evaluate orders before checkout, post accrual after payment, and run redemption reserve, capture, reverse, and refund-safe adjustment flows.
 
@@ -75,7 +75,7 @@ repository fixture is presented as independent production adoption.
 
 - 🧰 **TypeScript SDK**: Idiomatic domain client with request ids, timestamps, idempotency keys, exact-money helpers, a foodservice order builder, and a generated low-level OpenAPI client.
 
-- 🖥️ **Local Admin Dashboard**: Authenticated dashboard at `http://127.0.0.1:3210/admin/` for inspecting members and ledger activity, plus versioned program drafts, validation, live publish, and rollback.
+- 🖥️ **Local Admin Dashboard**: Authenticated dashboard at `http://127.0.0.1:3210/admin/` with a first-run setup guide, forms for rules and rewards, member and ledger views, and drafts you review before publishing.
 
 - 🗄️ **Durable Storage**: SQLite-backed local state by default plus normalized,
   tenant-scoped Postgres tables, migrations, optimistic revisions, advisory
@@ -100,6 +100,24 @@ Want the full picture? Check out the [developer docs](docs/README.md) for a comp
 
 ## How to Install 🚀
 
+<p align="center">
+  <img src="docs/images/setup-guide.png" width="720" alt="Setup guide showing a test order: 10 orders earn a free coffee, the guest uses it, and a refund takes a stamp back" />
+</p>
+
+### Ask your AI assistant 🤖
+
+Paste this into Claude Code, Codex, or Cursor:
+
+```text
+Install https://github.com/craveup-oss/loyalty-interchange-protocol and open it.
+Then ask about our current loyalty setup and compare the two in a table.
+```
+
+The assistant follows [`AGENTS.md`](AGENTS.md) to install LIP and the
+[comparison guide](docs/evaluate-with-ai.md) to write the table. Once LIP is
+running, you can ask for changes such as "buy 10 coffees, get one free". The
+assistant saves a draft, and you publish it in Admin.
+
 ### Getting started with AI 🤖
 
 LIP is set up for AI coding agents the same way platforms like Clerk are: Skills for specialized knowledge, an MCP server for accurate lookups, and a compact index for agent context.
@@ -111,7 +129,7 @@ npx skills add .
 
 That installs seven Skills (`lip`, `lip-cli`, `lip-sdk`, `lip-checkout`, `lip-webhooks`, `lip-bff`, `lip-conformance`) into your agent environment.
 
-Then enable the MCP server. Cursor can use the repo root [`mcp.json`](mcp.json) (Settings → MCP), or run it directly:
+Then enable the MCP server. Claude Code reads [`.mcp.json`](.mcp.json) and asks for approval. Cursor can use [`mcp.json`](mcp.json) (Settings → MCP). Or run it directly:
 
 ```bash
 npm run mcp
@@ -123,7 +141,7 @@ npm run mcp
 | [AI prompts](docs/ai-prompts.md) | Copy/paste prompts for checkout, webhooks, refunds, and more |
 | [`llms.txt`](llms.txt) | Compact repo index — point your agent here first |
 | [`skills/`](skills/README.md) | Installable agent Skills |
-| [`packages/mcp/`](packages/mcp/) | Official MCP server (spec lookups, validation, SDK snippets) |
+| [`packages/mcp/`](packages/mcp/) | Official MCP server (program previews and drafts, spec lookups, validation, SDK snippets) |
 
 ### Quick Start with Docker 🐳
 
@@ -170,12 +188,10 @@ npm install
 npm start
 ```
 
-The CLI prints:
-
-```text
-Admin: http://127.0.0.1:3210/admin/
-Admin/API key: lip-dev-key
-```
+Admin opens in your browser at `http://127.0.0.1:3210/admin/`, signs in with the
+local development key (`lip-dev-key`), and starts the setup guide. If the port is
+taken, LIP uses the next free one and prints the URL. Use `npm start -- --no-open`
+to skip the browser.
 
 In a second terminal, check the server and run the baseline conformance suite:
 

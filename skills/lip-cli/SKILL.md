@@ -11,6 +11,7 @@ description: >-
 From the repo root (or any project with `lip.config.json`):
 
 ```bash
+npm start                 # build, start, open Admin and the setup guide
 npm run lip -- init
 npm run lip -- serve --api-key lip-dev-key
 npm run lip -- doctor http://127.0.0.1:3210 --api-key lip-dev-key

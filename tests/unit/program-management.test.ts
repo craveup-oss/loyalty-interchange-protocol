@@ -46,6 +46,47 @@ describe("program management", () => {
     }
   });
 
+  it("never publishes a draft other than the one reviewed", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "lip-program-draft-"));
+    const initial = makeProgram();
+    const service = await ProgramManagementService.create({
+      store: makeStore(join(directory, "reference.db")), initialProgram: initial, reset: true
+    });
+    let duringCheck = async (): Promise<unknown> => undefined;
+    const applied: string[] = [];
+    service.bindPublisher({
+      apply: (program) => { applied.push(program.name ?? ""); },
+      assertOnlySampleData: async () => { await duringCheck(); }
+    });
+    const save = async (name: string) =>
+      (await service.saveDraft({ ...initial, name }, "test-admin")).draft!.version;
+    const replace = { replaceSampleData: true };
+    try {
+      const reviewed = await save("Reviewed");
+      await service.discardDraft("test-admin");
+      const other = await save("Other");
+      expect(other).toBeGreaterThan(reviewed);
+      await expect(service.publish(reviewed, "test-admin", replace)).rejects.toThrow(/changed/);
+
+      duringCheck = () => save("Saved during publish");
+      await expect(service.publish(other, "test-admin", replace)).rejects.toThrow(/changed/);
+      expect(service.snapshot().draft?.program).toMatchObject({ name: "Saved during publish" });
+
+      duringCheck = async () => undefined;
+      const version = service.snapshot().draft!.version;
+      const results = await Promise.allSettled([
+        service.publish(version, "test-admin", replace),
+        service.publish(version, "test-admin", replace)
+      ]);
+      expect(results.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect(applied).toEqual(["Saved during publish"]);
+      expect(JSON.stringify(service.snapshot())).not.toContain("last_draft_version");
+    } finally {
+      await service.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("validates drafts, publishes with optimistic concurrency, and rolls back", async () => {
     const directory = mkdtempSync(join(tmpdir(), "lip-program-manager-"));
     const databasePath = join(directory, "reference.db");

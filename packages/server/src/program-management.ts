@@ -55,6 +55,8 @@ export interface ProgramManagementState extends ProgramManagementSnapshot {
   version: 1;
   /** Set from the moment a sample-replacing publish is saved until cleanup ends. */
   sample_removal_pending?: true;
+  /** Highest draft version ever used, so a discarded number never returns. */
+  last_draft_version?: number;
 }
 
 export interface ProgramManagementServiceOptions {
@@ -221,7 +223,7 @@ export class ProgramManagementService {
   }
 
   public snapshot(): ProgramManagementSnapshot {
-    const { version: _version, sample_removal_pending: _pending, ...snapshot } = this.state;
+    const { version: _version, sample_removal_pending: _pending, last_draft_version: _last, ...snapshot } = this.state;
     return clone(snapshot);
   }
 
@@ -248,9 +250,14 @@ export class ProgramManagementService {
       throw new EngineError("conflict", "Program draft changed; refresh before replacing it", 409);
     }
     const timestamp = now();
-    const draftVersion = (this.state.draft?.version ?? this.state.active_revision) + 1;
+    const draftVersion = Math.max(
+      this.state.last_draft_version ?? 0,
+      this.state.draft?.version ?? 0,
+      this.state.active_revision
+    ) + 1;
     this.state = {
       ...this.state,
+      last_draft_version: draftVersion,
       draft: {
         version: draftVersion,
         updated_at: timestamp,
@@ -387,9 +394,7 @@ export class ProgramManagementService {
   ): Promise<ProgramManagementSnapshot> {
     const draft = this.state.draft;
     if (!draft) throw new EngineError("not_found", "No program draft exists", 404);
-    if (draft.version !== expectedDraftVersion) {
-      throw new EngineError("conflict", "Program draft changed; refresh before publishing", 409);
-    }
+    this.assertDraftVersion(expectedDraftVersion);
     const validation = validateProgramDefinition(draft.program);
     if (!validation.ok) {
       this.state = {
@@ -407,7 +412,11 @@ export class ProgramManagementService {
     assertCompatibleProgramUpdate(this.state.active_program, nextProgram, {
       hasHistory: !options.replaceSampleData && this.hasHistory()
     });
-    if (options.replaceSampleData) await this.publisher?.assertOnlySampleData?.();
+    if (options.replaceSampleData) {
+      await this.publisher?.assertOnlySampleData?.();
+      // Someone may have saved or published a draft while that check ran.
+      this.assertDraftVersion(expectedDraftVersion);
+    }
     return this.applyPublishedProgram(nextProgram, actor, "program.published", options);
   }
 
@@ -487,6 +496,12 @@ export class ProgramManagementService {
       }`);
     }
     return this.snapshot();
+  }
+
+  private assertDraftVersion(expected: number): void {
+    if (this.state.draft?.version !== expected) {
+      throw new EngineError("conflict", "Program draft changed; refresh before publishing", 409);
+    }
   }
 
   private recordAudit(entry: ProgramAuditEntry): void {

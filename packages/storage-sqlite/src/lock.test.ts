@@ -33,6 +33,16 @@ describe("lockSqliteDatabase", () => {
     release();
   });
 
+  it("recognizes a symbolic link made before the database exists", () => {
+    const target = join(directory, "later.db");
+    const alias = join(directory, "early-alias.db");
+    symlinkSync(target, alias);
+    const release = lockSqliteDatabase(alias);
+    expect(() => lockSqliteDatabase(target)).toThrow(/already in use/);
+    expect(() => lockSqliteDatabase(alias)).toThrow(/already in use/);
+    release();
+  });
+
   it("never locks in-memory databases", () => {
     const releases = [lockSqliteDatabase(":memory:"), lockSqliteDatabase(":memory:")];
     for (const release of releases) release();

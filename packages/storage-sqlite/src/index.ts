@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import Database from "better-sqlite3";
 import {
@@ -28,8 +28,9 @@ export function lockSqliteDatabase(path: string): () => void {
   if (path === ":memory:") return () => undefined;
   const location = resolve(path);
   mkdirSync(dirname(location), { recursive: true });
-  const target = existsSync(location) ? realpathSync(location) : location;
-  const lock = new Database(`${target}.lock`, { timeout: 0 });
+  // The file must exist for links to it to resolve to one path.
+  closeSync(openSync(location, "a"));
+  const lock = new Database(`${realpathSync(location)}.lock`, { timeout: 0 });
   try {
     lock.exec("BEGIN EXCLUSIVE");
   } catch (error) {

@@ -1,0 +1,136 @@
+import { z } from "zod";
+
+const LOCAL_DEVELOPMENT_KEY = "lip-dev-key";
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+export const setupAnswersShape = {
+  restaurant_name: z.string().describe("Restaurant name guests will recognize"),
+  currency: z.string().describe("Three-letter currency code, for example USD"),
+  model: z.enum(["points", "stamps"]).describe("stamps = one per order; points = based on spend"),
+  points_per_currency_unit: z.number().int().optional()
+    .describe("Points per whole currency unit. Required for points"),
+  reward_threshold: z.number().int().describe("Stamps or points needed for the first reward"),
+  reward: z.object({
+    name: z.string().describe("For example: Free coffee"),
+    type: z.enum(["amount_off", "free_item"]),
+    value_minor_units: z.number().int()
+      .describe("Discount, or maximum free item value, in the smallest unit (600 = $6.00)")
+  }),
+  typical_order_minor_units: z.number().int()
+    .describe("Typical order total in the smallest unit, used only to simulate the program")
+};
+export type SetupAnswers = z.infer<z.ZodObject<typeof setupAnswersShape>>;
+
+export interface WorkspaceConnection {
+  baseUrl: string;
+  apiKey: string;
+}
+
+export function workspaceConnection(
+  environment: Record<string, string | undefined> = process.env
+): WorkspaceConnection {
+  const url = new URL(environment["LIP_BASE_URL"] ?? "http://127.0.0.1:3210");
+  const loopback = LOOPBACK_HOSTS.has(url.hostname);
+  if (!loopback && url.protocol !== "https:") {
+    throw new Error("LIP_BASE_URL must use https unless it points to this computer");
+  }
+  const apiKey = environment["LIP_API_KEY"] ?? (loopback ? LOCAL_DEVELOPMENT_KEY : undefined);
+  if (!apiKey) throw new Error("Set LIP_API_KEY to connect to a remote LIP workspace");
+  return { baseUrl: url.href.replace(/\/$/, ""), apiKey };
+}
+
+interface Snapshot {
+  program: { name: string };
+  summary: { active_members: number };
+  workspace?: { state: string; needs_setup: boolean };
+  program_management?: { draft?: { version: number; updated_at: string } };
+}
+interface Preview {
+  program: unknown;
+  simulation: {
+    orders_to_reward: number;
+    steps: Array<{ title: string; detail: string }>;
+  };
+}
+
+export class WorkspaceClient {
+  public constructor(
+    private readonly connection: WorkspaceConnection,
+    private readonly fetchImpl: typeof fetch = fetch
+  ) {}
+
+  public async status(): Promise<string> {
+    const snapshot = await this.snapshot();
+    return [
+      `Workspace: ${this.adminUrl()}`,
+      `Live program: ${snapshot.program.name}`,
+      `Guests: ${snapshot.summary.active_members}${snapshot.workspace?.state === "sample" ? " (built-in samples)" : ""}`,
+      snapshot.program_management?.draft
+        ? `Unpublished draft: version ${snapshot.program_management.draft.version}. A person can review it in Admin.`
+        : "Unpublished draft: none",
+      ...(snapshot.workspace?.needs_setup
+        ? ["Setup is not finished. Ask for the restaurant's answers, then use lip_preview_program."]
+        : [])
+    ].join("\n");
+  }
+
+  public async preview(answers: SetupAnswers): Promise<string> {
+    return this.describe(await this.requestPreview(answers));
+  }
+
+  public async draft(answers: SetupAnswers, replaceDraft: boolean): Promise<string> {
+    const existing = (await this.snapshot()).program_management?.draft;
+    if (existing && !replaceDraft) {
+      return `Not saved. Draft version ${existing.version} already exists. Ask the user before replacing it, then retry with replace_draft: true.`;
+    }
+    const preview = await this.requestPreview(answers);
+    await this.request("PUT", "program/draft", { program: preview.program });
+    return [
+      "Draft saved. It is NOT live, and this tool cannot publish it.",
+      this.describe(preview),
+      `Ask the user to review and publish it in Admin: ${this.adminUrl()}`
+    ].join("\n\n");
+  }
+
+  private describe({ simulation }: Preview): string {
+    return [
+      `Simulated with the real engine; nothing was stored. Orders to first reward: ${simulation.orders_to_reward}`,
+      ...simulation.steps.map((step) => `- ${step.title}: ${step.detail}`)
+    ].join("\n");
+  }
+
+  private adminUrl(): string {
+    return `${this.connection.baseUrl}/admin/`;
+  }
+
+  private snapshot(): Promise<Snapshot> {
+    return this.request("GET", "snapshot");
+  }
+
+  private requestPreview(answers: SetupAnswers): Promise<Preview> {
+    return this.request("POST", "setup/preview", { answers });
+  }
+
+  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.connection.baseUrl}/admin/api/v1/${path}`, {
+        method,
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+        headers: {
+          authorization: `Bearer ${this.connection.apiKey}`,
+          ...(body ? { "content-type": "application/json" } : {})
+        },
+        ...(body ? { body: JSON.stringify(body) } : {})
+      });
+    } catch {
+      throw new Error(`No LIP workspace answered at ${this.connection.baseUrl}. Start one with npm start`);
+    }
+    if (!response.ok) {
+      const problem = await response.json().catch(() => undefined) as { detail?: string; title?: string } | undefined;
+      throw new Error(problem?.detail ?? problem?.title ?? `LIP returned HTTP ${response.status}`);
+    }
+    return await response.json() as T;
+  }
+}

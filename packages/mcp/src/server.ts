@@ -5,6 +5,7 @@ import { schemaRegistry } from "@loyalty-interchange/protocol";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { WorkspaceClient, setupAnswersShape, workspaceConnection } from "./workspace.js";
 import {
   CHECKOUT_FLOW,
   SDK_SNIPPETS,
@@ -17,12 +18,17 @@ function textResult(body: string) {
   return { content: [{ type: "text" as const, text: body }] };
 }
 
+function workspace(): WorkspaceClient {
+  return new WorkspaceClient(workspaceConnection());
+}
+
 export function createLipMcpServer(): McpServer {
   const server = new McpServer(
     { name: "lip", version: "0.2.0" },
     {
       instructions: [
         "Loyalty Interchange Protocol (LIP) MCP server.",
+        "To set up or change a restaurant's program, call lip_workspace_status, then lip_preview_program, then lip_draft_program. Publishing is always done by a person in Admin.",
         "Use lip_index and lip_read_doc before implementing loyalty features.",
         "LIP is a transaction protocol — customer auth lives in the app BFF, not LIP.",
         "When docs and spec/ disagree, spec/ is canonical."
@@ -113,6 +119,40 @@ export function createLipMcpServer(): McpServer {
       })
     },
     async ({ operation }) => textResult(SDK_SNIPPETS[operation] ?? "Unknown operation")
+  );
+
+  server.registerTool(
+    "lip_workspace_status",
+    {
+      description: "Show the running workspace: live program, guest count, and any unpublished draft. Returns no guest details.",
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true }
+    },
+    async () => textResult(await workspace().status())
+  );
+
+  server.registerTool(
+    "lip_preview_program",
+    {
+      description: "Simulate a loyalty program from plain answers, for example 'buy 10 coffees, get one free'. Saves nothing.",
+      inputSchema: z.object(setupAnswersShape),
+      annotations: { readOnlyHint: true }
+    },
+    async (answers) => textResult(await workspace().preview(answers))
+  );
+
+  server.registerTool(
+    "lip_draft_program",
+    {
+      description: "Save a loyalty program as an unpublished draft. A person reviews and publishes it in Admin; no tool can publish.",
+      inputSchema: z.object({
+        ...setupAnswersShape,
+        replace_draft: z.boolean().optional()
+          .describe("Set only after the user agrees to replace an existing draft")
+      })
+    },
+    async ({ replace_draft: replaceDraft, ...answers }) =>
+      textResult(await workspace().draft(answers, replaceDraft ?? false))
   );
 
   return server;

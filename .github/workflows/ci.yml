@@ -73,3 +73,27 @@ jobs:
             echo "::error::$skipped test(s) skipped — LIP_TEST_POSTGRES_URL is not reaching the suite"
             exit 1
           fi
+
+  # The verify job builds before it runs anything, so it cannot notice a
+  # first-run crash. This job follows the README from a clean clone.
+  first-run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm run test:fresh-clone
+
+  setup-guide:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:admin
+      - run: npm run test:setup-guide

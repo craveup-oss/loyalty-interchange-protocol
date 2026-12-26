@@ -234,16 +234,18 @@ try {
   await viewport(admin, 1_440, 900);
   await navigate(admin, adminUrl);
   await wait(250);
-  const expectsLocalKeyPrefill = adminApiKey === "lip-dev-key";
-  report.admin_login_desktop = await evaluate(admin, `({
-    clientWidth: document.documentElement.clientWidth,
-    scrollWidth: document.documentElement.scrollWidth,
-    title: document.querySelector('h1')?.textContent?.trim(),
-    keyPrefilled: document.querySelector('#api-key')?.value === 'lip-dev-key'
-  })`);
-  assertNoOverflow("Admin desktop login", report.admin_login_desktop);
-  assertEqual("Admin local key prefill", report.admin_login_desktop.keyPrefilled, expectsLocalKeyPrefill);
-  if (!expectsLocalKeyPrefill) {
+  // The setup guide has its own check; skip it so this one reaches the dashboard.
+  await evaluate(admin, "localStorage.setItem('lip-setup-guide-dismissed', 'true'); true");
+  await navigate(admin, adminUrl);
+  await wait(250);
+  // The local development key signs in by itself, so only other keys see a login.
+  if (adminApiKey !== "lip-dev-key") {
+    report.admin_login_desktop = await evaluate(admin, `({
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      title: document.querySelector('h1')?.textContent?.trim()
+    })`);
+    assertNoOverflow("Admin desktop login", report.admin_login_desktop);
     await evaluate(admin, `(() => {
       const input = document.querySelector('#api-key');
       const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -251,10 +253,9 @@ try {
       input.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     })()`);
+    await screenshot(admin, "admin-login-desktop.png");
+    await evaluate(admin, "document.querySelector('form').requestSubmit(); true");
   }
-  await screenshot(admin, "admin-login-desktop.png");
-
-  await evaluate(admin, "document.querySelector('form').requestSubmit(); true");
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const signedIn = await evaluate(admin, "Boolean(document.querySelector('.app-shell'))");
     if (signedIn) break;
@@ -284,5 +285,5 @@ try {
   console.log(JSON.stringify({ ok: true, outputDirectory, report }, null, 2));
 } finally {
   processHandle.kill("SIGTERM");
-  rmSync(profile, { recursive: true, force: true });
+  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

@@ -62,6 +62,15 @@ try {
   await press("Run a test order");
   await heading("Guests get a reward after 10 orders");
   await shot("5-test");
+  const assistantDraft = await fetch(`${base}/admin/api/v1/program/draft`, {
+    method: "PUT",
+    headers: { authorization: "Bearer lip-dev-key", "content-type": "application/json" },
+    body: JSON.stringify({ program: {} })
+  });
+  assert.equal(assistantDraft.status, 200);
+  await press("Go live");
+  await page.getByText(/Program draft changed/).waitFor();
+  await page.getByText(/Going live replaces the unpublished draft/).waitFor();
   await press("Go live");
   await heading("Bring your existing guests");
   await shot("6-guests");

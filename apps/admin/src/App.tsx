@@ -438,7 +438,8 @@ function Program({ snapshot, onChanged }: {
   const [dirty, setDirty] = useState(false);
   const [editingReward, setEditingReward] = useState<{ reward?: ProgramReward }>();
   const editable = asEditableProgram(management?.draft?.program ?? management?.active_program);
-  const hasDraft = Boolean(management?.draft);
+  const draftVersion = management?.draft?.version ?? 0;
+  const hasDraft = draftVersion > 0;
   useEffect(() => { if (!hasDraft) setWriteNotice(""); }, [hasDraft]);
   const [busy, setBusy] = useState(false);
   const [writeError, setWriteError] = useState("");
@@ -488,7 +489,7 @@ function Program({ snapshot, onChanged }: {
       return;
     }
     await runWrite(async () => {
-      await adminWrite("/admin/api/v1/program/draft", "PUT", { program: parsed });
+      await adminWrite("/admin/api/v1/program/draft", "PUT", { program: parsed, expected_draft_version: draftVersion });
     }, "Draft saved and validated.");
   }
 
@@ -582,7 +583,7 @@ function Program({ snapshot, onChanged }: {
               busy={busy}
               key={`${management.active_revision}-${management.draft?.version ?? 0}`}
               onSave={(next) => void runWrite(async () => {
-                await adminWrite("/admin/api/v1/program/draft", "PUT", { program: next });
+                await adminWrite("/admin/api/v1/program/draft", "PUT", { program: next, expected_draft_version: draftVersion });
               }, "Draft saved. Review and publish it above.")}
               program={editable}
             />

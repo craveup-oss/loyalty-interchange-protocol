@@ -91,6 +91,8 @@ export function SetupGuide({ snapshot, onChanged, onClose }: {
       await action();
     } catch (cause) {
       setError(messageOf(cause, "Something went wrong. Try again."));
+      // Show a draft that someone else saved, so trying again is an informed choice.
+      await onChanged();
     } finally {
       setBusy(false);
     }
@@ -104,7 +106,10 @@ export function SetupGuide({ snapshot, onChanged, onClose }: {
   });
 
   const publish = () => attempt(async () => {
-    const saved = await adminWrite<ProgramManagement>("/admin/api/v1/program/draft", "PUT", { program: preview?.program });
+    const saved = await adminWrite<ProgramManagement>("/admin/api/v1/program/draft", "PUT", {
+      program: preview?.program,
+      expected_draft_version: snapshot.program_management?.draft?.version ?? 0
+    });
     await adminWrite("/admin/api/v1/program/publish", "POST", {
       expected_draft_version: saved.draft?.version,
       replace_sample_data: snapshot.workspace?.state === "sample"

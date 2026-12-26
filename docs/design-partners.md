@@ -25,6 +25,6 @@ Success means a reproducible lifecycle report, not a logo or testimonial. Loyalt
 will not publish a partner name, metric, screenshot, or quote without written
 approval. Sanitized examples must exclude customer PII and credentials.
 
-[Start a private design-partner conversation](mailto:opensource@craveup.com?subject=Loyalty Interchange%20design%20partner)
+[Start a private design-partner conversation](mailto:opensource@craveup.com?subject=Loyalty%20Interchange%20design%20partner)
 or post a non-confidential integration question in
 [Discussions](https://github.com/craveup-oss/loyalty-interchange-protocol/discussions).

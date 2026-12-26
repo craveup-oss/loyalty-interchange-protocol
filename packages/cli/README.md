@@ -1,8 +1,8 @@
 # @loyalty-interchange/cli
 
-Developer CLI for Loyalty Interchange Protocol.
+Developer CLI for OpenRegulars.
 
-Part of the [Loyalty Interchange Protocol](https://github.com/craveup-oss/loyalty-interchange-protocol)
+Part of the [OpenRegulars](https://github.com/craveup-oss/loyalty-interchange-protocol)
 — an open, vendor-neutral loyalty protocol and reference platform for
 restaurant, QSR, coffee, and franchise ordering systems.
 

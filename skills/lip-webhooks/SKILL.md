@@ -1,12 +1,12 @@
 ---
 name: lip-webhooks
 description: >-
-  Configure and verify Loyalty Interchange webhook delivery. Use when enabling CloudEvents from
+  Configure and verify OpenRegulars webhook delivery. Use when enabling CloudEvents from
   the reference server, implementing POST /loyalty/webhook receivers, verifying
   LIP-Webhook-Signature headers, or deduplicating events.
 ---
 
-# Loyalty Interchange webhooks
+# OpenRegulars webhooks
 
 The reference platform emits signed CloudEvents after mutations. Profile:
 [`spec/webhooks.md`](../../spec/webhooks.md).

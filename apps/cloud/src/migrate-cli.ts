@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * Release-phase migration runner for the shared Loyalty Interchange cluster.
+ * Release-phase migration runner for the shared OpenRegulars cluster.
  *
  * Intended to run as the Render `preDeployCommand` (or any release step)
  * before the control-plane process boots:

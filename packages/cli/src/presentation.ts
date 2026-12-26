@@ -41,7 +41,7 @@ function row(label: string, value: string, color: boolean): string {
 export function formatServerReady(details: ServerReadyDetails, options: FormatOptions = {}): string {
   const color = options.color ?? shouldUseColor();
   const divider = paint("=".repeat(62), "cyan", color);
-  const title = `${paint("Loyalty Interchange", "bold", color)} ${paint("local sandbox", "dim", color)}`;
+  const title = `${paint("OpenRegulars", "bold", color)} ${paint("local sandbox", "dim", color)}`;
   const ready = paint("[ready]", "green", color);
   const next = paint("Next steps", "bold", color);
   const key = paint(details.apiKey, "yellow", color);

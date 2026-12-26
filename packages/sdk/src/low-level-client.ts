@@ -18,7 +18,7 @@ export class LipOpenApiHttpError extends Error {
     public readonly status: number,
     public readonly body: unknown
   ) {
-    super(`Loyalty Interchange OpenAPI request failed with HTTP ${status}`);
+    super(`OpenRegulars OpenAPI request failed with HTTP ${status}`);
     this.name = "LipOpenApiHttpError";
   }
 }
@@ -28,7 +28,7 @@ export class LipOpenApiResponseError extends Error {
     public readonly status: number,
     public readonly responseText: string
   ) {
-    super(`Loyalty Interchange OpenAPI response for HTTP ${status} is not valid JSON`);
+    super(`OpenRegulars OpenAPI response for HTTP ${status} is not valid JSON`);
     this.name = "LipOpenApiResponseError";
   }
 }

@@ -1,6 +1,6 @@
 # AI prompts
 
-Install Loyalty Interchange agent skills first:
+Install OpenRegulars agent skills first:
 
 ```bash
 npx skills add .
@@ -19,12 +19,12 @@ The prompts reference `@loyalty-interchange/sdk`, published on npm under the
 ## Bootstrap a new integration
 
 ```text
-I am integrating Loyalty Interchange Protocol into a restaurant ordering
+I am integrating OpenRegulars into a restaurant ordering
 app. Read llms.txt, spec/lifecycle.md, and examples/typescript/full-lifecycle.ts
 first.
 
 Requirements:
-- The mobile/web app must NOT hold the Loyalty Interchange merchant API key.
+- The mobile/web app must NOT hold the OpenRegulars merchant API key.
 - Add a backend-for-frontend that enrolls members, previews checkout with
   orders/evaluate, and runs reserve → pay → accrue → capture with reverse on
   failure.
@@ -57,7 +57,7 @@ points thresholds.
 ## Implement webhook delivery receiver
 
 ```text
-The Loyalty Interchange reference server can push signed CloudEvents. Implement a webhook
+The OpenRegulars reference server can push signed CloudEvents. Implement a webhook
 receiver in my backend.
 
 Read spec/webhooks.md, docs/webhook-delivery.md, and the SDK verifyWebhook
@@ -95,7 +95,7 @@ Add tests that assert the member balance after refund matches expectations.
 ## Validate a FoodserviceOrder payload
 
 ```text
-I have a JSON order export from our POS. Validate it against Loyalty Interchange before we
+I have a JSON order export from our POS. Validate it against OpenRegulars before we
 send it to orders/evaluate.
 
 Read spec/profiles/foodservice.md and spec/schemas/FoodserviceOrder.json.
@@ -113,7 +113,7 @@ Fix any validation errors and explain each fix.
 ## Run conformance and fix failures
 
 ```text
-My Loyalty Interchange deployment is failing conformance checks.
+My OpenRegulars deployment is failing conformance checks.
 
 Run:
   npm run lip -- doctor <url> --api-key <key>
@@ -141,7 +141,7 @@ sample order.
 ## End-to-end test suite
 
 ```text
-Add an end-to-end test suite that boots the real Loyalty Interchange server and my BFF as child
+Add an end-to-end test suite that boots the real OpenRegulars server and my BFF as child
 processes, then drives the full customer lifecycle over HTTP.
 
 Cover: signup/enroll, guest order (no accrual), member order (earn math),

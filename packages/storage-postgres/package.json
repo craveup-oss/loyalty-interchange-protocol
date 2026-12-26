@@ -1,7 +1,7 @@
 {
   "name": "@loyalty-interchange/storage-postgres",
   "version": "0.2.0",
-  "description": "Normalized PostgreSQL engine storage and coordination for Loyalty Interchange.",
+  "description": "Normalized PostgreSQL engine storage and coordination for OpenRegulars.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

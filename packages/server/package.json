@@ -1,7 +1,7 @@
 {
   "name": "@loyalty-interchange/server",
   "version": "0.2.0",
-  "description": "HTTP reference binding for Loyalty Interchange Protocol.",
+  "description": "HTTP reference binding for OpenRegulars.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

@@ -35,7 +35,7 @@ export function workspaceConnection(
     throw new Error("LIP_BASE_URL must use https unless it points to this computer");
   }
   const apiKey = environment["LIP_API_KEY"] ?? (loopback ? LOCAL_DEVELOPMENT_KEY : undefined);
-  if (!apiKey) throw new Error("Set LIP_API_KEY to connect to a remote Loyalty Interchange workspace");
+  if (!apiKey) throw new Error("Set LIP_API_KEY to connect to a remote OpenRegulars workspace");
   return { baseUrl: url.href.replace(/\/$/, ""), apiKey };
 }
 
@@ -140,12 +140,12 @@ export class WorkspaceClient {
         ...(body ? { body: JSON.stringify(body) } : {})
       });
     } catch {
-      throw new Error(`No Loyalty Interchange workspace answered at ${this.connection.baseUrl}. Start one with npm start`);
+      throw new Error(`No OpenRegulars workspace answered at ${this.connection.baseUrl}. Start one with npm start`);
     }
     if (!response.ok) {
       const problem = await response.json().catch(() => undefined) as { detail?: string; title?: string } | undefined;
       throw new WorkspaceRequestError(
-        problem?.detail ?? problem?.title ?? `Loyalty Interchange returned HTTP ${response.status}`,
+        problem?.detail ?? problem?.title ?? `OpenRegulars returned HTTP ${response.status}`,
         response.status
       );
     }

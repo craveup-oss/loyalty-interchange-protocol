@@ -20,7 +20,7 @@ transaction core—not by claiming that open source alone creates adoption.
 
 ## Architecture that must remain explicit
 
-1. **Loyalty Interchange Protocol (`/lip/v1`)** — vendor-neutral transaction contracts,
+1. **OpenRegulars Protocol (`/lip/v1`)** — vendor-neutral transaction contracts,
    generated schemas/OpenAPI, SDK, and conformance.
 2. **Reference Product (`/platform/v1`)** — customer profiles and consent,
    behavioral events, imports, segments, campaigns, attribution, connectors,

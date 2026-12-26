@@ -1,8 +1,8 @@
 # @loyalty-interchange/server
 
-HTTP reference binding for Loyalty Interchange Protocol.
+HTTP reference binding for OpenRegulars.
 
-Part of the [Loyalty Interchange Protocol](https://github.com/craveup-oss/loyalty-interchange-protocol)
+Part of the [OpenRegulars](https://github.com/craveup-oss/loyalty-interchange-protocol)
 — an open, vendor-neutral loyalty protocol and reference platform for
 restaurant, QSR, coffee, and franchise ordering systems.
 

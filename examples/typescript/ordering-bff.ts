@@ -57,7 +57,7 @@ export class OrderingLoyaltyBff<TOrder, TAdjustment = never> {
   }) {
     const order = this.adapter.mapOrder(input.source);
     if (order.status !== "paid") {
-      throw new Error("A successful payment must map to a paid Loyalty Interchange order");
+      throw new Error("A successful payment must map to a paid OpenRegulars order");
     }
     const keys = this.adapter.idempotencyKeys(input.source);
     const accrual = await this.loyalty.accruals.post(

@@ -70,7 +70,7 @@ function loadState(path: string, programId: string): LoyaltyEngineState | null {
   return state;
 }
 
-describe("Loyalty Interchange migration archive", () => {
+describe("OpenRegulars migration archive", () => {
   it("exports and imports the complete engine state without losing idempotency", async () => {
     const directory = await temporaryDirectory();
     const source = resolve(directory, "source.db");

@@ -184,7 +184,7 @@ describe("lip cloud-verify command", () => {
         "--expect-member", "known-guest",
         "--expect-available", "0"
       ]);
-      expect(stdout).toContain("Loyalty Interchange diagnostics");
+      expect(stdout).toContain("OpenRegulars diagnostics");
       expect(stdout).toContain("known member available: expected 0, got 0");
     } finally {
       await server.close();
@@ -308,7 +308,7 @@ describe("lip terminal presentation", () => {
       testCommand: "lip test"
     }, { color: false });
 
-    expect(output).toContain("Loyalty Interchange local sandbox");
+    expect(output).toContain("OpenRegulars local sandbox");
     expect(output).toContain("[ready] Reference API and Admin dashboard are running.");
     expect(output).toContain("Admin      http://127.0.0.1:3210/admin/");
     expect(output).toContain("Key        cli-test-key");

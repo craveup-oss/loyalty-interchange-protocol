@@ -401,7 +401,7 @@ describe("reference HTTP server", () => {
 
   it("serves an authenticated, non-normative Admin snapshot and persists operations", async () => {
     const directory = mkdtempSync(join(tmpdir(), "lip-admin-assets-"));
-    writeFileSync(join(directory, "index.html"), "<!doctype html><title>Loyalty Interchange Admin</title>");
+    writeFileSync(join(directory, "index.html"), "<!doctype html><title>OpenRegulars Admin</title>");
     const persisted: unknown[] = [];
     const running = await startReferenceServer(new LoyaltyEngine(makeProgram()), {
       apiKey: "admin-test-key",
@@ -432,7 +432,7 @@ describe("reference HTTP server", () => {
 
       const admin = await fetch(`${running.url}/admin/`);
       expect(admin.status).toBe(200);
-      expect(await admin.text()).toContain("Loyalty Interchange Admin");
+      expect(await admin.text()).toContain("OpenRegulars Admin");
 
       const bootstrap = await fetch(`${running.url}/admin/api/v1/bootstrap`);
       expect(bootstrap.status).toBe(200);

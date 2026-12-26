@@ -4,10 +4,10 @@ description: "The managed-service layer around the open protocol: organizations,
 icon: "cloud"
 ---
 
-Loyalty Interchange Cloud is the managed-service layer around the open protocol and engine. It is intentionally separate from `/lip/v1`: the protocol stays portable and self-hostable, while the control plane manages organizations, projects, environments, plans, subscriptions, provisioning, and usage limits.
+OpenRegulars Cloud is the managed-service layer around the open protocol and engine. It is intentionally separate from `/lip/v1`: the protocol stays portable and self-hostable, while the control plane manages organizations, projects, environments, plans, subscriptions, provisioning, and usage limits.
 
 <Note>
-  You can leave Cloud and run the same Loyalty Interchange data plane yourself. Cloud earns its keep by removing operational work and risk, not by protocol lock-in.
+  You can leave Cloud and run the same OpenRegulars data plane yourself. Cloud earns its keep by removing operational work and risk, not by protocol lock-in.
 </Note>
 
 ## Product boundary
@@ -113,7 +113,7 @@ boundary.
 
 ## Attaching a data-plane host
 
-`POST /cloud/v1/environments/{environment_id}/attach` binds an environment to a Loyalty Interchange data-plane host you run yourself — anywhere, on any infrastructure — with no cloud-provider API involved. It is the remote counterpart to the in-process provisioner: instead of provisioning a runtime, the control plane validates and records a host you already run.
+`POST /cloud/v1/environments/{environment_id}/attach` binds an environment to an OpenRegulars data-plane host you run yourself — anywhere, on any infrastructure — with no cloud-provider API involved. It is the remote counterpart to the in-process provisioner: instead of provisioning a runtime, the control plane validates and records a host you already run.
 
 ```json
 { "endpoint_url": "https://lip.example.com", "api_key": "lip_sk_..." }

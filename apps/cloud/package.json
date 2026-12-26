@@ -2,7 +2,7 @@
   "name": "@loyalty-interchange/cloud",
   "version": "0.2.0",
   "private": true,
-  "description": "Managed Cloud control plane for Loyalty Interchange.",
+  "description": "Managed Cloud control plane for OpenRegulars.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

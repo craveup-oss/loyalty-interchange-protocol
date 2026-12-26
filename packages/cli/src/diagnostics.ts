@@ -56,7 +56,7 @@ export async function runDoctor(options: ConnectionOptions): Promise<DiagnosticR
       name: "discovery",
       ok: discovery.response.status === 200 && valid.ok,
       detail: discovery.response.status === 200 && valid.ok
-        ? "Loyalty Interchange 1.0 foodservice discovery is valid"
+        ? "OpenRegulars 1.0 foodservice discovery is valid"
         : `expected valid discovery, received HTTP ${discovery.response.status}`
     });
   } catch (error: unknown) {
@@ -167,7 +167,7 @@ export async function runBaselineConformance(options: ConnectionOptions): Promis
 
 export function formatReport(report: DiagnosticReport): string {
   const lines = [
-    report.ok ? "Loyalty Interchange diagnostics [pass]" : "Loyalty Interchange diagnostics [fail]",
+    report.ok ? "OpenRegulars diagnostics [pass]" : "OpenRegulars diagnostics [fail]",
     `Target: ${report.baseUrl}`,
     ""
   ];

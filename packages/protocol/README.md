@@ -1,8 +1,8 @@
 # @loyalty-interchange/protocol
 
-Normative schemas and validation for Loyalty Interchange Protocol.
+Normative schemas and validation for OpenRegulars.
 
-Part of the [Loyalty Interchange Protocol](https://github.com/craveup-oss/loyalty-interchange-protocol)
+Part of the [OpenRegulars](https://github.com/craveup-oss/loyalty-interchange-protocol)
 — an open, vendor-neutral loyalty protocol and reference platform for
 restaurant, QSR, coffee, and franchise ordering systems.
 

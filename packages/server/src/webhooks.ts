@@ -160,7 +160,7 @@ class MemoryWebhookOutbox implements WebhookOutboxStore {
 }
 
 /**
- * Delivers CloudEvents to webhook subscribers with the normative Loyalty Interchange signature
+ * Delivers CloudEvents to webhook subscribers with the normative OpenRegulars signature
  * headers, bounded retry cycles, a durable outbox, and an inspectable delivery
  * history. Deliveries are fire-and-forget from the caller's perspective; use
  * `flush()` to await the current retry cycle (for tests and graceful shutdown).

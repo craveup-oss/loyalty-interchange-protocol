@@ -1,7 +1,7 @@
 {
   "name": "@loyalty-interchange/storage-sqlite",
   "version": "0.2.0",
-  "description": "SQLite state store for the Loyalty Interchange reference platform.",
+  "description": "SQLite state store for the OpenRegulars reference platform.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

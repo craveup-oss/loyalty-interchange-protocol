@@ -1,6 +1,6 @@
 # Governance
 
-Loyalty Interchange uses maintainer review with an open proposal process.
+OpenRegulars uses maintainer review with an open proposal process.
 
 - Anyone may report bugs, improve docs, build adapters, or propose protocol
   changes.

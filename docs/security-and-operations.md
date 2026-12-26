@@ -61,6 +61,6 @@ queue lag, and reconciliation discrepancies per tenant.
   and shared bootstrap key disabled.
 - TLS, network boundary, rate limits, audit export, alerts, on-call ownership,
   runbooks, data retention/deletion policy, DPA, and incident contacts.
-- Signed Stripe and Loyalty Interchange webhooks tested with replay/duplicate delivery.
+- Signed Stripe and OpenRegulars webhooks tested with replay/duplicate delivery.
 - Release manifest, SBOM, dependency-risk review, image provenance, conformance,
   and rollback artifact recorded for the deployed commit.

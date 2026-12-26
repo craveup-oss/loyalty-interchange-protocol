@@ -4,7 +4,7 @@ description: "Server, Admin dashboard, storage, and implementation boundaries"
 icon: "server"
 ---
 
-The Loyalty Interchange reference platform is a runnable implementation for development, evaluation, and conformance work. It combines the protocol engine, durable local storage, an HTTP server, seeded foodservice data, and a browser Admin.
+The OpenRegulars reference platform is a runnable implementation for development, evaluation, and conformance work. It combines the protocol engine, durable local storage, an HTTP server, seeded foodservice data, and a browser Admin.
 
 It is deliberately **not the protocol itself**. Portable provider behavior remains defined by the schemas, OpenAPI document, foodservice profile, and routes under `/lip/v1`. The Admin API, SQLite layout, snapshots, and user interface are non-normative implementation choices.
 
@@ -31,7 +31,7 @@ apps/admin                         POS, kiosk, ordering, SDK
 - `packages/server` exposes the normative HTTP binding and a separate, authenticated Admin API.
 - `apps/admin` renders operational state without importing the engine or reading SQLite directly.
 
-This separation lets another implementation replace SQLite, the Admin, or the entire reference engine while continuing to expose the same Loyalty Interchange contract.
+This separation lets another implementation replace SQLite, the Admin, or the entire reference engine while continuing to expose the same OpenRegulars contract.
 
 ## Start and persistence
 
@@ -136,7 +136,7 @@ The runner creates deterministic `campaign_id:member_id` issued reward ids, so r
 
 ## Paid membership
 
-Membership plans are program configuration. The non-normative Admin API grants or ends a member entitlement after an external billing system reports payment state. Active plans can multiply earning and gate rewards through `reward.metadata.membership_plan_ids`; expired memberships are lapsed by the embedded scheduler. Billing and customer authentication remain outside Loyalty Interchange.
+Membership plans are program configuration. The non-normative Admin API grants or ends a member entitlement after an external billing system reports payment state. Active plans can multiply earning and gate rewards through `reward.metadata.membership_plan_ids`; expired memberships are lapsed by the embedded scheduler. Billing and customer authentication remain outside OpenRegulars.
 
 ## Engagement integrations
 

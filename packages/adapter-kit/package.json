@@ -1,7 +1,7 @@
 {
   "name": "@loyalty-interchange/adapter-kit",
   "version": "0.2.0",
-  "description": "Foodservice ordering adapter contract, fixtures, and certification runner for Loyalty Interchange.",
+  "description": "Foodservice ordering adapter contract, fixtures, and certification runner for OpenRegulars.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

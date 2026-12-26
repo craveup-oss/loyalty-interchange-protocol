@@ -1,8 +1,8 @@
 # @loyalty-interchange/identity
 
-OIDC token verification and stable customer-to-loyalty-member mapping for Loyalty Interchange.
+OIDC token verification and stable customer-to-loyalty-member mapping for OpenRegulars.
 
-Part of the [Loyalty Interchange Protocol](https://github.com/craveup-oss/loyalty-interchange-protocol)
+Part of the [OpenRegulars](https://github.com/craveup-oss/loyalty-interchange-protocol)
 — an open, vendor-neutral loyalty protocol and reference platform for
 restaurant, QSR, coffee, and franchise ordering systems.
 

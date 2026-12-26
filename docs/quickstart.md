@@ -119,5 +119,5 @@ Use `--database <path>` to select another SQLite file. `LIP_DATABASE_PATH`
 provides the default path for CLI and container starts.
 
 The Admin API and application are reference-platform conveniences, not part of
-the normative Loyalty Interchange HTTP contract. See [Reference platform](reference-platform.md)
+the normative OpenRegulars HTTP contract. See [Reference platform](reference-platform.md)
 for the package and security boundaries.

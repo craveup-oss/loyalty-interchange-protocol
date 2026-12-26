@@ -1,7 +1,7 @@
 openapi: 3.1.2
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
-  title: Loyalty Interchange Protocol
+  title: OpenRegulars Protocol
   version: 0.1.0
   description: Vendor-neutral loyalty transaction API with the foodservice/1.0 profile.
   license:
@@ -25,7 +25,7 @@ paths:
   /.well-known/lip:
     get:
       operationId: discoverLoyaltyProtocol
-      summary: Discover Loyalty Interchange endpoints and authentication
+      summary: Discover OpenRegulars endpoints and authentication
       tags:
         - Discovery
       servers:
@@ -34,7 +34,7 @@ paths:
       x-lip-safe-to-retry: true
       responses:
         "200":
-          description: Loyalty Interchange discovery document
+          description: OpenRegulars discovery document
           content:
             application/json:
               schema:
@@ -65,7 +65,7 @@ paths:
       x-lip-safe-to-retry: true
       responses:
         "200":
-          description: Supported Loyalty Interchange capabilities
+          description: Supported OpenRegulars capabilities
           content:
             application/json:
               schema:
@@ -405,7 +405,7 @@ paths:
 webhooks:
   loyaltyEvent:
     post:
-      summary: Loyalty Interchange lifecycle event encoded as CloudEvents 1.0 structured JSON
+      summary: OpenRegulars lifecycle event encoded as CloudEvents 1.0 structured JSON
       requestBody:
         required: true
         content:

@@ -2,7 +2,7 @@
   "name": "@loyalty-interchange/wallet",
   "version": "0.3.0-beta.1",
   "private": true,
-  "description": "Reference branded web wallet and OIDC backend-for-frontend for Loyalty Interchange.",
+  "description": "Reference branded web wallet and OIDC backend-for-frontend for OpenRegulars.",
   "type": "module",
   "main": "./dist/server.js",
   "scripts": {

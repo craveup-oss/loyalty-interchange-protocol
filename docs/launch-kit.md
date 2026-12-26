@@ -6,7 +6,7 @@ independent adoption, or benchmark results until first-party evidence exists.
 
 ## GitHub release body
 
-> Loyalty Interchange 0.2 makes the open foodservice loyalty stack usable as an integration
+> OpenRegulars 0.2 makes the open foodservice loyalty stack usable as an integration
 > product: a deterministic ordering adapter contract and edge-case fixture
 > corpus, server-side ordering BFF, member/balance migration planner,
 > authenticated customer gateway, encrypted local Cloud credentials and
@@ -21,7 +21,7 @@ CTA: `https://opensource-loyalty.vercel.app/#walkthrough`
 
 > Loyalty APIs look simple until restaurant checkout fails between reward
 > reservation, payment, and accrual—or an offline refund arrives twice. We
-> built Loyalty Interchange as an open transaction protocol and reference platform for those
+> built OpenRegulars as an open transaction protocol and reference platform for those
 > edges. The 0.2 release adds a foodservice adapter certification corpus,
 > migration reconciliation, a runnable ordering BFF, and a browser-only
 > lifecycle walkthrough. No customer or performance claims: the code and tests

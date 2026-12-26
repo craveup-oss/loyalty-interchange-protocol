@@ -13,21 +13,21 @@ Compared on July 15, 2026 against:
 ## Short answer
 
 We are missing a full product-platform API surface and a real developer portal.
-The current Loyalty Interchange repo has a strong transaction protocol, reference server,
+The current OpenRegulars repo has a strong transaction protocol, reference server,
 conformance path, SDK, foodservice order model, and local dashboard. It does
 not yet expose the broad admin, campaign, segmentation, analytics, import,
 export, audit, ACL, webhook-subscription, gamification, or program-management
 surface that OpenLoyalty documents.
 
 That is not automatically a flaw. OpenLoyalty is a loyalty platform product.
-Loyalty Interchange is an interoperability protocol plus a reference platform. We should not
+OpenRegulars is an interoperability protocol plus a reference platform. We should not
 copy every OpenLoyalty category into protocol core. We should add the product
 APIs that make the reference dashboard credible, and keep optional loyalty
 mechanics in explicit modules or profiles.
 
 ## Current API surface
 
-The checked-in Loyalty Interchange OpenAPI document currently exposes 18 operations across 9
+The checked-in OpenRegulars OpenAPI document currently exposes 18 operations across 9
 tags:
 
 | Tag | Operations |
@@ -79,11 +79,11 @@ OpenLoyalty's public OpenAPI document exposes a much broader platform surface:
 
 ## What OpenLoyalty has that we do not
 
-| Area | Missing in Loyalty Interchange today | Where it should live |
+| Area | Missing in OpenRegulars today | Where it should live |
 | --- | --- | --- |
 | Program configuration | Create/update programs, earning rules, tier rules, point expiration, reward catalogs, settings, draft/publish workflow. | Reference platform Admin API first; normative protocol only after interoperability requirements are proven. |
 | Program types | Points and tiers, visit or stamp cards, wallet credit, paid membership, hybrid programs as first-class configuration templates. | Admin product module plus typed config schemas. |
-| Campaigns | Campaign CRUD, eligibility windows, targeting, stacking, caps, triggers, and marketer-controlled rules. | Optional platform module, not Loyalty Interchange core. |
+| Campaigns | Campaign CRUD, eligibility windows, targeting, stacking, caps, triggers, and marketer-controlled rules. | Optional platform module, not OpenRegulars core. |
 | Segments | Segment CRUD, dynamic audiences, import-backed lists, member targeting. | Optional platform module; protocol may reference segment ids only when needed. |
 | Member CRM | Profile updates, deletion, preferences, consents, identifiers, merge/split, status, custom fields. | Platform member API; protocol should keep portable identity resolution narrow. |
 | Points operations | Manual adjustments, transfers, expiration jobs, classifications, bonus/gift/migration entries. | Account and ledger module; manual adjustments now ship as `POST /lip/v1/ledger/manual-adjustments`. |
@@ -101,7 +101,7 @@ OpenLoyalty's public OpenAPI document exposes a much broader platform surface:
 | Stores/channels | Store/location/channel management APIs independent of order payloads. | Platform configuration module. |
 | Enterprise operations | Compliance docs, rate limits, retention, monitoring, uptime posture, security certifications. | Docs and production operations; do not claim certifications we do not have. |
 
-## What Loyalty Interchange already does well
+## What OpenRegulars already does well
 
 - Foodservice-specific order semantics: modifiers, channels, tenders, totals,
   franchise scope, business date, paid/open/refund states.
@@ -147,7 +147,7 @@ an API reference. The patterns worth copying are:
 | P1 | Webhook operations | Subscription management, retries, delivery logs, secret rotation, and dead-letter handling. |
 | P1 | Security and production | Auth profile, scopes, rate limits, retention, audit, tenant isolation, and deployment model. |
 | P1 | Troubleshooting | Common setup, auth, validation, SQLite, port, and browser issues. |
-| P1 | Roadmap | Publicly explain what belongs in Loyalty Interchange core vs optional modules. |
+| P1 | Roadmap | Publicly explain what belongs in OpenRegulars core vs optional modules. |
 | P2 | Import/export | Batch member and transaction movement. |
 | P2 | Analytics | Liability, activity, cohort, campaign, and program-health reports. |
 | P2 | Adapter guides | Toast, Square, Olo, PAR Brink, NCR Aloha, Oracle Simphony, Punchh, Paytronix. |
@@ -186,7 +186,7 @@ support that directly:
 
 ## Decision guardrails
 
-- Do not make Loyalty Interchange an OpenLoyalty clone. Keep the protocol boundary focused on
+- Do not make OpenRegulars an OpenLoyalty clone. Keep the protocol boundary focused on
   portable loyalty interoperability.
 - Do not document program writes as available until the server has real
   validation and persistence for them.

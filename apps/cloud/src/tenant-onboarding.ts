@@ -12,7 +12,7 @@ import type {
 export type RotatedTenantCredentials = RotatedEnvironmentCredentials;
 
 /**
- * HTTP client for onboarding one brand (= one tenant) onto the shared Loyalty Interchange
+ * HTTP client for onboarding one brand (= one tenant) onto the shared OpenRegulars
  * cluster through the existing control-plane API. It is a thin wrapper over
  * `POST /cloud/v1/organizations`, `POST .../projects`,
  * `POST .../environments`, and the environment list endpoint used to poll

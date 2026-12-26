@@ -1,7 +1,7 @@
 {
   "name": "@loyalty-interchange/storage",
   "version": "0.2.0",
-  "description": "Persistence contracts for Loyalty Interchange reference platforms.",
+  "description": "Persistence contracts for OpenRegulars reference platforms.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

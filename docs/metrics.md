@@ -1,6 +1,6 @@
 # Adoption and reliability metrics
 
-Loyalty Interchange distinguishes attention from successful integration.
+OpenRegulars distinguishes attention from successful integration.
 
 | Stage | Metric | Qualified definition |
 | --- | --- | --- |

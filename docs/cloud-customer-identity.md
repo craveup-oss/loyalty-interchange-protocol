@@ -4,7 +4,7 @@ The managed customer identity layer is a non-normative Cloud service. It is
 separate from `/lip/v1`, the reference engine, and merchant/admin identity.
 Identity providers keep responsibility for credentials, authentication,
 recovery, token issuance, session revocation, and bot protection. CraveUp keeps
-the stable customer record and its program-scoped Loyalty Interchange member mappings.
+the stable customer record and its program-scoped OpenRegulars member mappings.
 
 The `@loyalty-interchange/cloud` implementation includes in-memory and Postgres
 repositories, OIDC/Clerk/Auth0 verification adapters, customer/profile/consent
@@ -34,7 +34,7 @@ Loyalty enrollment maps:
 
 The reverse `{ tenant_id, program_id, member_id }` is also unique. Enrollment
 uses `customer:{customer_id}:program:{program_id}` as its stable idempotency key.
-The injected loyalty adapter owns the merchant credential and calls Loyalty Interchange; a
+The injected loyalty adapter owns the merchant credential and calls OpenRegulars; a
 mobile or browser client must never receive that credential.
 
 ## Provider contract
@@ -82,7 +82,7 @@ Verified email or phone is returned only when both the value and its
 - `getProfile` and `updateProfile` read/update customer-owned profile fields;
 - `setConsent` stores purpose, decision, policy version, source, and timestamp;
 - `linkIdentity` proves the second identity with its own token before linking;
-- `enrollLoyalty` idempotently binds a program-scoped Loyalty Interchange member id;
+- `enrollLoyalty` idempotently binds a program-scoped OpenRegulars member id;
 - `exportAccount` returns profile, consent, and loyalty data without provider
   subjects;
 - `deleteAccount` performs local privacy deletion and provider cleanup; and
@@ -108,8 +108,8 @@ Deletion first makes the CraveUp account inaccessible, clears profile PII,
 withdraws consent, and disables external identities. It deliberately retains:
 
 - a non-reassignable external-identity tombstone;
-- stable CraveUp customer and Loyalty Interchange member ids; and
-- the loyalty ledger and financially required transaction history held by Loyalty Interchange.
+- stable CraveUp customer and OpenRegulars member ids; and
+- the loyalty ledger and financially required transaction history held by OpenRegulars.
 
 The service then attempts deletion at each CIAM provider. An unavailable
 provider is reported as `pending`; local deletion is not rolled back. Production
@@ -125,10 +125,10 @@ the access token only to its BFF/customer gateway. The BFF should:
 
 1. call `introspectSession` with its fixed tenant and provider id;
 2. retain `customer_id` as the app-facing identity and never expose the
-   provider `subject` to Loyalty Interchange;
+   provider `subject` to OpenRegulars;
 3. call `enrollLoyalty` once for its program (for example `demo-rewards`);
 4. use the returned `member_id` for wallet, rewards, activity, preview, and
-   checkout Loyalty Interchange operations; and
+   checkout OpenRegulars operations; and
 5. call `deleteAccount` before clearing the native token.
 
 An app must retain its existing authentication implementation. The hosted

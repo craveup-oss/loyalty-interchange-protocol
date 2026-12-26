@@ -1,7 +1,7 @@
 {
   "name": "@loyalty-interchange/identity",
   "version": "0.2.0",
-  "description": "OIDC token verification and stable customer-to-loyalty-member mapping for Loyalty Interchange.",
+  "description": "OIDC token verification and stable customer-to-loyalty-member mapping for OpenRegulars.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

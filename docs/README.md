@@ -1,6 +1,6 @@
-# Loyalty Interchange Protocol docs
+# OpenRegulars docs
 
-Loyalty Interchange is an open-source restaurant loyalty platform with a separate,
+OpenRegulars is an open-source restaurant loyalty platform with a separate,
 vendor-neutral transaction protocol. The product layer adds customer profiles,
 consent, events, segments, campaigns, attribution, a marketer workspace, a
 reference guest wallet, and restaurant adapters. The foodservice-first protocol
@@ -36,7 +36,7 @@ Admin: http://127.0.0.1:3210/admin/
 Admin/API key: lip-dev-key
 ```
 
-See [Run and configure Loyalty Interchange](running-lip.md) for ports, options, and Docker settings.
+See [Run and configure OpenRegulars](running-lip.md) for ports, options, and Docker settings.
 
 `npm start` opens Admin, signs in, and starts the setup guide. With Docker, open
 the Admin URL and sign in with the printed key.
@@ -65,11 +65,11 @@ curl http://127.0.0.1:3210/lip/v1/capabilities \
   -H 'Authorization: Bearer lip-local-compose-key-change-me'
 ```
 
-## Using Loyalty Interchange with AI
+## Using OpenRegulars with AI
 
 Guides for building with Cursor, Claude Code, Codex, and other coding agents:
 
-- [Using Loyalty Interchange with AI](using-lip-with-ai.md): CLI, spec/OpenAPI context, SDK,
+- [Using OpenRegulars with AI](using-lip-with-ai.md): CLI, spec/OpenAPI context, SDK,
   webhooks, BFF integration pattern, MCP notes, and agent pitfalls.
 - [AI prompts](ai-prompts.md): copy/paste prompts for enroll, checkout preview,
   webhooks, refunds, validation, and e2e tests.
@@ -114,14 +114,14 @@ Enable MCP: [`mcp.json`](../mcp.json) · Skills: [`skills/README.md`](../skills/
   production hardening checklist.
 - [Privacy and optional telemetry](telemetry.md): exact disabled-by-default
   heartbeat contract and cookieless landing analytics.
-- [Cloud customer identity contract](cloud-customer-identity.md): managed Cloud CIAM boundary, consent, and Loyalty Interchange member linking: use Clerk, Auth0, or
-  another OIDC provider while mapping stable customers to Loyalty Interchange members.
+- [Cloud customer identity contract](cloud-customer-identity.md): managed Cloud CIAM boundary, consent, and OpenRegulars member linking: use Clerk, Auth0, or
+  another OIDC provider while mapping stable customers to OpenRegulars members.
 - [Self-hosted migration](../MIGRATION.md): freeze, checksummed full-state
   export/import, BFF cutover, idempotency, verification, and rollback.
 - [Engagement integrations](engagement.md): analytics, consent-safe CRM
   exports, signed messaging connectors, jobs, retry, and adapter contracts.
 - [Punchh compatibility](punchh-compatibility.md): map a restaurant loyalty
-  migration against current Loyalty Interchange coverage and adapter gaps.
+  migration against current OpenRegulars coverage and adapter gaps.
 - [Ordering adapters](ordering-adapters.md): certify modifiers, tenders,
   offline replay, void, and refund mappings without unverified vendor claims.
 - [Member migration](member-migration.md): create and reconcile checksummed

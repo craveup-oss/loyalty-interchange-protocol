@@ -1,10 +1,10 @@
-# Loyalty Interchange Protocol: full agent context
+# OpenRegulars: full agent context
 
-Loyalty Interchange is an open-source restaurant loyalty platform with a vendor-neutral
+OpenRegulars is an open-source restaurant loyalty platform with a vendor-neutral
 transaction protocol. The protocol is not customer authentication, payment
 processing, campaigns, or Cloud billing. A server-side BFF
 verifies customer identity, retains the merchant key, and maps payment outcomes
-to Loyalty Interchange operations.
+to OpenRegulars operations.
 
 ## Product layers
 
@@ -27,7 +27,7 @@ draft `0.1.0`; these versions are intentionally independent.
 
 1. BFF maps open order and calls evaluate.
 2. BFF optionally reserves a reward.
-3. Payment provider authorizes/settles outside Loyalty Interchange.
+3. Payment provider authorizes/settles outside OpenRegulars.
 4. On failure, reverse the reservation.
 5. On success, post the paid-order accrual and capture the reservation.
 6. On void/refund, post a source-linked adjustment with exact signed deltas.

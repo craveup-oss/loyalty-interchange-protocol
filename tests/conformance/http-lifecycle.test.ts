@@ -24,7 +24,7 @@ import {
 
 const API_KEY = "conformance-test-key";
 
-describe("Loyalty Interchange foodservice HTTP conformance", () => {
+describe("OpenRegulars foodservice HTTP conformance", () => {
   let running: RunningServer;
 
   beforeEach(async () => {

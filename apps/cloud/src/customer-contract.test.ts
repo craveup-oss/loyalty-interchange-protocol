@@ -374,7 +374,7 @@ describe("managed customer identity contract", () => {
     }));
   });
 
-  it("prevents a Loyalty Interchange member id from being assigned to two customers", async () => {
+  it("prevents an OpenRegulars member id from being assigned to two customers", async () => {
     const { repository, clerk } = platformFixture();
     const platform = new CustomerPlatform({
       repository,

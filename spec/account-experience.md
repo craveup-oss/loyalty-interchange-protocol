@@ -2,7 +2,7 @@
 
 Status: working draft `0.1.0`.
 
-Loyalty Interchange separates program configuration, current member state, and immutable ledger
+OpenRegulars separates program configuration, current member state, and immutable ledger
 history so clients do not have to reconstruct a loyalty experience from
 transaction responses.
 
@@ -75,7 +75,7 @@ expiration use the same operations as points while retaining `unit: "credits"`.
 
 Providers MUST state whether credit is promotional or stored value in program
 metadata or an implementation profile. Regulatory treatment and payment-tender
-interaction are outside Loyalty Interchange core. Credit expiration and redemption MUST retain
+interaction are outside OpenRegulars core. Credit expiration and redemption MUST retain
 lot-level auditability so a reversal restores the originally consumed value.
 
 ## Member account

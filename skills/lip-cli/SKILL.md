@@ -1,12 +1,12 @@
 ---
 name: lip-cli
 description: >-
-  Operate the Loyalty Interchange CLI (lip binary) for local sandbox, diagnostics, conformance,
+  Operate the OpenRegulars CLI (lip binary) for local sandbox, diagnostics, conformance,
   and schema validation. Use when starting the reference server, running doctor
   or test checks, validating FoodserviceOrder JSON, or loading a custom program.
 ---
 
-# Loyalty Interchange CLI
+# OpenRegulars CLI
 
 From the repo root (or any project with `lip.config.json`):
 

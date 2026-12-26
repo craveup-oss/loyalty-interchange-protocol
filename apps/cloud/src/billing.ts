@@ -114,7 +114,7 @@ function normalizeStripeSubscription(value: StripeSubscription): BillingSubscrip
   const planId = value.metadata["lip_plan_id"];
   const period = value.items.data[0];
   if (!organizationId || !planId || !period) {
-    throw new Error("Stripe subscription is missing Loyalty Interchange metadata or its billing period");
+    throw new Error("Stripe subscription is missing OpenRegulars metadata or its billing period");
   }
   return {
     organization_id: organizationId,

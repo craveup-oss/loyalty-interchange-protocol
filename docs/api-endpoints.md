@@ -1,6 +1,6 @@
 # API endpoints
 
-This guide describes the current Loyalty Interchange HTTP API. It covers the reference server
+This guide describes the current OpenRegulars HTTP API. It covers the reference server
 started by `npm run quickstart`, but the operation contract comes from the
 generated OpenAPI document at `spec/openapi.yaml`.
 
@@ -172,7 +172,7 @@ Validation errors include JSON paths:
 ## Admin API boundary
 
 The dashboard uses `/admin/api/v1/*`. Those routes are reference-platform
-conveniences and are not part of the Loyalty Interchange Protocol contract. POS, ordering,
+conveniences and are not part of the OpenRegulars contract. POS, ordering,
 wallet, and loyalty-provider integrations should target `/lip/v1`.
 
 ## Webhooks

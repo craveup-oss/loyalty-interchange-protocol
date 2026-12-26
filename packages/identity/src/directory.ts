@@ -238,7 +238,7 @@ export interface CustomerLoyaltyResolverOptions {
   repository: CustomerDirectoryRepository;
   lip: Pick<LipClient, "members">;
   /**
-   * Optional Loyalty Interchange wallet deactivation. When set, deleteCustomer cancels each
+   * Optional OpenRegulars wallet deactivation. When set, deleteCustomer cancels each
    * linked member so accruals/redemptions fail while ledger history remains.
    */
   cancelMember?: (memberId: string) => Promise<void>;
@@ -248,7 +248,7 @@ export interface CustomerLoyaltyResolverOptions {
 
 /**
  * Resolves an already-authenticated OIDC principal to one stable customer and
- * one program-scoped Loyalty Interchange member. Authentication stays with the external IdP.
+ * one program-scoped OpenRegulars member. Authentication stays with the external IdP.
  */
 export class CustomerLoyaltyResolver {
   private readonly repository: CustomerDirectoryRepository;

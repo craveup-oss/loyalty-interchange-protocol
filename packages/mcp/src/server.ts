@@ -27,10 +27,10 @@ export function createLipMcpServer(): McpServer {
     { name: "lip", version: "0.2.0" },
     {
       instructions: [
-        "Loyalty Interchange Protocol MCP server.",
+        "OpenRegulars MCP server.",
         "To set up or change a restaurant's program, call lip_workspace_status, then lip_preview_program, then lip_draft_program. Publishing is always done by a person in Admin.",
         "Use lip_index and lip_read_doc before implementing loyalty features.",
-        "Loyalty Interchange is a transaction protocol — customer auth lives in the app BFF, not Loyalty Interchange.",
+        "OpenRegulars is a transaction protocol — customer auth lives in the app BFF, not OpenRegulars.",
         "When docs and spec/ disagree, spec/ is canonical."
       ].join(" ")
     }
@@ -39,7 +39,7 @@ export function createLipMcpServer(): McpServer {
   server.registerTool(
     "lip_index",
     {
-      description: "Return llms.txt — the compact Loyalty Interchange repo index for agents. Call this first.",
+      description: "Return llms.txt — the compact OpenRegulars repo index for agents. Call this first.",
       inputSchema: z.object({})
     },
     async () => textResult(await readRepoFile("llms.txt"))
@@ -49,7 +49,7 @@ export function createLipMcpServer(): McpServer {
     "lip_read_doc",
     {
       description:
-        "Read an allowed doc or spec file from the Loyalty Interchange repo (docs/, spec/, skills/, examples/typescript/, llms.txt, llms-full.txt).",
+        "Read an allowed doc or spec file from the OpenRegulars repo (docs/, spec/, skills/, examples/typescript/, llms.txt, llms-full.txt).",
       inputSchema: z.object({
         path: z.string().describe("Repo-relative path, e.g. docs/using-lip-with-ai.md")
       })
@@ -78,7 +78,7 @@ export function createLipMcpServer(): McpServer {
   server.registerTool(
     "lip_validate_json",
     {
-      description: "Validate a JSON payload string against a Loyalty Interchange schema (same as lip validate).",
+      description: "Validate a JSON payload string against an OpenRegulars schema (same as lip validate).",
       inputSchema: z.object({
         schema: z.string().describe("Schema name, e.g. FoodserviceOrder"),
         json: z.string().describe("JSON payload string")
@@ -104,7 +104,7 @@ export function createLipMcpServer(): McpServer {
     "lip_sdk_snippet",
     {
       description:
-        "Return a TypeScript SDK snippet for a Loyalty Interchange operation (enroll, evaluate, accrue, reserve, capture, reverse, adjust, webhook).",
+        "Return a TypeScript SDK snippet for an OpenRegulars operation (enroll, evaluate, accrue, reserve, capture, reverse, adjust, webhook).",
       inputSchema: z.object({
         operation: z.enum([
           "enroll",

@@ -1,6 +1,6 @@
-# Contributing to Loyalty Interchange
+# Contributing to OpenRegulars
 
-Loyalty Interchange Protocol is developed in the open. Changes to normative
+OpenRegulars is developed in the open. Changes to normative
 behavior start as an issue or proposal and must include conformance fixtures.
 
 ## Local development

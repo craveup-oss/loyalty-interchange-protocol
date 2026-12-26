@@ -2,7 +2,7 @@
 
 Model Context Protocol server for OpenRegulars docs and validation.
 
-Part of [OpenRegulars](https://github.com/craveup-oss/loyalty-interchange-protocol)
+Part of [OpenRegulars](https://github.com/craveup-oss/openregulars)
 — an open, vendor-neutral loyalty protocol and reference platform for
 restaurant, QSR, coffee, and franchise ordering systems.
 
@@ -24,7 +24,7 @@ It connects to `http://127.0.0.1:3210` by default. Set `LIP_BASE_URL` and
 ## Documentation
 
 - Docs site: https://loyalty-interchange.mintlify.app
-- Source and issues: https://github.com/craveup-oss/loyalty-interchange-protocol
+- Source and issues: https://github.com/craveup-oss/openregulars
 - npm scope: https://www.npmjs.com/org/loyalty-interchange
 
 ## License

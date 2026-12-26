@@ -1,5 +1,5 @@
 {
-  "name": "loyalty-interchange-protocol",
+  "name": "openregulars",
   "version": "0.2.0",
   "private": true,
   "description": "An open interoperability protocol for loyalty, starting with foodservice.",

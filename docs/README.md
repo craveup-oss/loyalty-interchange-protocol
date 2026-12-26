@@ -14,8 +14,8 @@ Use `spec/` for the normative protocol contract.
 Fastest path with Docker:
 
 ```sh
-git clone https://github.com/craveup-oss/loyalty-interchange-protocol.git
-cd loyalty-interchange-protocol
+git clone https://github.com/craveup-oss/openregulars.git
+cd openregulars
 docker compose up --build
 ```
 
@@ -23,8 +23,8 @@ Developer path from source. Use npm; this repo uses npm workspaces and
 `package-lock.json`.
 
 ```sh
-git clone https://github.com/craveup-oss/loyalty-interchange-protocol.git
-cd loyalty-interchange-protocol
+git clone https://github.com/craveup-oss/openregulars.git
+cd openregulars
 npm install
 npm start
 ```

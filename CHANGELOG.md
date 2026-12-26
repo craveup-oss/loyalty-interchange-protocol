@@ -10,6 +10,8 @@
 - Add MCP tools to preview and draft programs. Publishing stays with a person.
 - Rename the project from Loyalty Interchange Protocol (LIP) to OpenRegulars.
   Commands, `/lip/v1`, `LIP_*` settings, and package names stay the same.
+- Move the repository to `craveup-oss/openregulars` and the browser walkthrough
+  to <https://craveup-oss.github.io/openregulars/>.
 - Rewrite the README around screenshots of the real product, and move server
   options to `docs/running-lip.md`.
 - Add `AGENTS.md` and a guide for comparing it with a current loyalty setup.

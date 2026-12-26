@@ -5,12 +5,12 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/craveup-oss/loyalty-interchange-protocol.git",
+    "url": "git+https://github.com/craveup-oss/openregulars.git",
     "directory": "packages/identity"
   },
-  "homepage": "https://github.com/craveup-oss/loyalty-interchange-protocol#readme",
+  "homepage": "https://github.com/craveup-oss/openregulars#readme",
   "bugs": {
-    "url": "https://github.com/craveup-oss/loyalty-interchange-protocol/issues"
+    "url": "https://github.com/craveup-oss/openregulars/issues"
   },
   "engines": {
     "node": ">=22"

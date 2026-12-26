@@ -2,7 +2,7 @@ import { useState } from "react";
 import { adminWrite, messageOf } from "../admin-api.js";
 import { CommandButton } from "../components/ui/index.js";
 import type { AdminSnapshot } from "../types.js";
-import { asEditableProgram, describeProgram, requiresEmptyWorkspace } from "./program-form.js";
+import { asEditableProgram, describeProgram, otherChanges, requiresEmptyWorkspace } from "./program-form.js";
 
 /** Lets a person approve a draft, including one saved by an AI assistant. */
 export function DraftReview({ snapshot, onChanged }: {
@@ -18,6 +18,7 @@ export function DraftReview({ snapshot, onChanged }: {
 
   const live = asEditableProgram(management.active_program);
   const proposed = asEditableProgram(draft.program);
+  const changes = live && proposed ? otherChanges(live, proposed) : [];
   const sample = snapshot.workspace?.state === "sample";
   const mustReplace = Boolean(live && proposed && requiresEmptyWorkspace(live, proposed));
   const replaceSampleData = sample && (mustReplace || (removeSample ?? live?.name !== proposed?.name));
@@ -40,7 +41,16 @@ export function DraftReview({ snapshot, onChanged }: {
     <section aria-labelledby="draft-review-title" className="draft-review">
       <div>
         <h3 id="draft-review-title">Draft waiting for your review: {proposed?.name ?? "Untitled program"}</h3>
-        {proposed ? <ul>{describeProgram(proposed).map((rule) => <li key={rule}>{rule}</li>)}</ul> : null}
+        {proposed ? <ul>{describeProgram(proposed).map((rule) => <li key={rule}>{rule}</li>)}</ul> : (
+          <p className="form-error">This draft cannot be summarized. Review the JSON on the Configure page.</p>
+        )}
+        {changes.length > 0 ? (
+          <details open>
+            <summary>{changes.length} other {changes.length === 1 ? "change" : "changes"} from the live program</summary>
+            <ul>{changes.map((change) => <li key={change}>{change}</li>)}</ul>
+            <p>See the full draft on the Configure page under Advanced.</p>
+          </details>
+        ) : null}
         {!draft.validation.ok ? (
           <p className="form-error">Fix before publishing: {draft.validation.issues.map(({ message }) => message).join(" ")}</p>
         ) : null}
@@ -56,7 +66,7 @@ export function DraftReview({ snapshot, onChanged }: {
       <div className="draft-review-actions">
         <CommandButton disabled={busy} onClick={() => void write("/admin/api/v1/program/draft", "DELETE", {})} variant="text">Discard</CommandButton>
         <CommandButton
-          disabled={busy || blocked || !draft.validation.ok}
+          disabled={busy || blocked || !proposed || !draft.validation.ok}
           onClick={() => void write("/admin/api/v1/program/publish", "POST", {
             expected_draft_version: draft.version,
             replace_sample_data: replaceSampleData

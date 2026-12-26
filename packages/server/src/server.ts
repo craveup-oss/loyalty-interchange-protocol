@@ -2526,6 +2526,21 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
+        const programPrincipal = await adminPrincipal(request, options, adminSessions);
+        if (programPrincipal && options.admin?.access?.locationScopeFor(programPrincipal)) {
+          sendJson(
+            response,
+            403,
+            problem(
+              403,
+              "Forbidden",
+              "location_scoped_forbidden",
+              "Program changes apply to every location and require a tenant-wide account"
+            ),
+            "application/problem+json"
+          );
+          return;
+        }
         const requiredPermission: TenantPermission =
           ["/admin/api/v1/program/publish", "/admin/api/v1/program/rollback"].includes(path)
             ? "program:publish"

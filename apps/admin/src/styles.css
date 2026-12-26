@@ -653,3 +653,6 @@ td code { display: block; margin-top: 3px; max-width: 260px; overflow: hidden; t
   .content-section > .rules-form { grid-template-columns: 1fr; }
   .sidebar .setup-link { margin-top: 0; }
 }
+.draft-review details { margin-top: 10px; }
+.draft-review summary { cursor: pointer; font-weight: 600; }
+.draft-review details p { color: #525252; margin: 6px 0 0; }

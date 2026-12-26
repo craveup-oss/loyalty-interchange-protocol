@@ -86,6 +86,51 @@ export function counted(amount: number, unit: string): string {
   return `${amount.toLocaleString("en-US")} ${amount === 1 ? unit.replace(/s$/, "") : unit}`;
 }
 
+/** States the money at stake; a reward's name is free text and proves nothing. */
+function rewardValue({ effect }: ProgramReward, currency: string): string {
+  if (effect.type === "discount" && effect.amount) return `${formatMoney(effect.amount.amount, currency)} off`;
+  if (effect.type === "free_item" && effect.max_value) {
+    return `free item worth up to ${formatMoney(effect.max_value.amount, currency)}`;
+  }
+  return `${effect.type.replaceAll("_", " ")}, value not shown`;
+}
+
+function stable(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([left], [right]) => left.localeCompare(right)))
+      : item) ?? "";
+}
+
+function changedKeys(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((key) => stable(before[key]) !== stable(after[key]));
+}
+
+const rewardFieldsInSummary = new Set(["name", "points_cost", "cost"]);
+
+/** Names every change that describeProgram does not already put into words. */
+export function otherChanges(live: EditableProgram, draft: EditableProgram): string[] {
+  const summarized = new Set(["name", "currency", "rewards"]);
+  // The summary states the spend rate only when neither policy replaces it.
+  if (!draft.visit_stamp_policy && !draft.wallet_credit_policy) summarized.add("earn_rate");
+  const label = (reward: ProgramReward) => reward.name ?? reward.reward_id;
+  const liveRewards = new Map(live.rewards.map((reward) => [reward.reward_id, reward]));
+  const kept = new Set(draft.rewards.map(({ reward_id }) => reward_id));
+  return [
+    ...draft.rewards.flatMap((reward) => {
+      const before = liveRewards.get(reward.reward_id);
+      if (!before) return [`New reward: ${label(reward)}`];
+      const keys = changedKeys(before, reward).filter((key) => !rewardFieldsInSummary.has(key));
+      return keys.length > 0
+        ? [`Reward "${label(reward)}": ${keys.join(", ").replaceAll("_", " ")}`]
+        : [];
+    }),
+    ...live.rewards.filter(({ reward_id }) => !kept.has(reward_id)).map((reward) => `Reward removed: ${label(reward)}`),
+    ...changedKeys(live, draft).filter((key) => !summarized.has(key)).map((key) => key.replaceAll("_", " "))
+  ];
+}
+
 /** One sentence per rule, so a person can approve a program without reading JSON. */
 export function describeProgram(program: EditableProgram): string[] {
   const unit = primaryUnit(program);
@@ -98,7 +143,7 @@ export function describeProgram(program: EditableProgram): string[] {
   return [
     ...rules,
     ...program.rewards.map((reward) => {
-      const name = reward.name ?? reward.reward_id;
+      const name = `${reward.name ?? reward.reward_id} (${rewardValue(reward, program.currency)})`;
       return policy?.issue_reward_id === reward.reward_id
         ? `${counted(policy.threshold, policy.unit)} earns: ${name}.`
         : `${counted(rewardCost(reward), reward.cost?.unit ?? unit)} buys: ${name}.`;

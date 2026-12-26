@@ -1149,6 +1149,26 @@ describe("reference HTTP server", () => {
         expect(body.detail, path).toContain("/admin/api/v1/reports/locations");
       }
 
+      const scopedAdmin = await platform.access.createApiKey({
+        name: "Franchisee 42 admin",
+        role: "admin",
+        allowed_location_ids: ["location-42"]
+      }, platform.access.rootPrincipal());
+      for (const [method, path, body] of [
+        ["PUT", "program/draft", { program: makeProgram() }],
+        ["POST", "program/publish", { expected_draft_version: 1, replace_sample_data: true }],
+        ["POST", "program/rollback", { revision: 1 }]
+      ] as const) {
+        const denied = await fetch(`${running.url}/admin/api/v1/${path}`, {
+          method,
+          headers: { authorization: `Bearer ${scopedAdmin.secret}`, "content-type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        expect(denied.status, path).toBe(403);
+        expect(await denied.json(), path).toMatchObject({ code: "location_scoped_forbidden" });
+      }
+      expect(platform.programs.snapshot().draft).toBeUndefined();
+
       const scopedReport = await fetch(`${running.url}/admin/api/v1/reports/locations`, {
         headers: scopedHeaders
       });

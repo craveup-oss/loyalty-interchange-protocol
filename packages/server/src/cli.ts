@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { assertSessionLeaseCompatibleUrl } from "@loyalty-interchange/storage-postgres";
 import { createDemoPlatform, createPostgresProtocolPlatform } from "./platform.js";
 import { assertStrongApiKey, startReferenceServer } from "./server.js";
+import { selfHostedSettingsOptions } from "./settings-context.js";
 
 function positiveIntegerEnvironment(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -23,6 +24,7 @@ const databaseUrl = process.env.LIP_DATABASE_URL;
 const rateLimit = positiveIntegerEnvironment("LIP_RATE_LIMIT_REQUESTS", 120);
 const rateWindowMs = positiveIntegerEnvironment("LIP_RATE_LIMIT_WINDOW_MS", 60_000);
 const allowPrivateWebhookNetworks = process.env.LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS === "true";
+const settingsOptions = selfHostedSettingsOptions(process.env);
 // Postgres mode means a shared/cloud deployment: refuse to boot with the
 // local development default or a short key (static-key hygiene).
 if (databaseUrl) {
@@ -36,6 +38,7 @@ const platform = databaseUrl
       seed: process.env.LIP_SEED_DEMO !== "false",
       reset: process.env.LIP_RESET === "true",
       ...(allowPrivateWebhookNetworks ? { allowPrivateWebhookNetworks: true } : {}),
+      ...settingsOptions,
       telemetry: {
         enabled: process.env.LIP_TELEMETRY_ENABLED === "true",
         ...(process.env.LIP_TELEMETRY_ENDPOINT
@@ -48,6 +51,7 @@ const platform = databaseUrl
       seed: process.env.LIP_SEED_DEMO !== "false",
       reset: process.env.LIP_RESET === "true",
       ...(allowPrivateWebhookNetworks ? { allowPrivateWebhookNetworks: true } : {}),
+      ...settingsOptions,
       telemetry: {
         enabled: process.env.LIP_TELEMETRY_ENABLED === "true",
         ...(process.env.LIP_TELEMETRY_ENDPOINT

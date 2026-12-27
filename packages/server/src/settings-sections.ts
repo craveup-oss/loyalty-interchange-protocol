@@ -1,23 +1,24 @@
 import type { AsyncStateStore } from "@loyalty-interchange/storage";
 import { aboutSection } from "./about-section.js";
+import { AiUsageStore, type AiUsageState } from "./ai-usage-store.js";
 import { SECRET_KEY_ENV, SecretBox, resolveSecretKey } from "./secrets.js";
+import { aiSettingsSection } from "./settings-ai.js";
+import type { SettingsSectionContext } from "./settings-context.js";
+import { googleSettingsSection } from "./settings-google.js";
 import { SettingsService, type RegisteredSettingsSection, type SettingsState } from "./settings.js";
-import type { TelemetryService } from "./telemetry.js";
 import { resolveUpdateCheck } from "./update-check.js";
 import { productVersion } from "./version.js";
 
-/** What sections may need from the platform that hosts them. */
-export interface SettingsSectionContext {
-  storage: { driver: string; persistent: boolean };
-  databaseBytes?: () => Promise<number | undefined>;
-  telemetry: TelemetryService;
-  /** Whether this server may ask GitHub about new versions. Defaults to LIP_UPDATE_CHECK. */
-  updateChecks?: boolean;
-}
+export type { SettingsSectionContext } from "./settings-context.js";
 
-/** Every Settings section this server offers. A new section is one line here. */
+/**
+ * Every Settings section this server offers. A new section is one line here. A section
+ * whose file returns nothing does not exist yet and is left out.
+ */
 export function settingsSections(context: SettingsSectionContext): RegisteredSettingsSection[] {
   return [
+    aiSettingsSection(context),
+    googleSettingsSection(context),
     aboutSection({
       version: productVersion(),
       storage: { driver: context.storage.driver, persistent: context.storage.persistent },
@@ -25,11 +26,15 @@ export function settingsSections(context: SettingsSectionContext): RegisteredSet
       updateChecks: context.updateChecks ?? true,
       ...(context.databaseBytes ? { databaseBytes: context.databaseBytes } : {})
     })
-  ];
+  ].filter((section): section is RegisteredSettingsSection => section !== undefined);
 }
 
-export interface PlatformSettingsOptions extends SettingsSectionContext {
+export interface PlatformSettingsOptions extends Omit<SettingsSectionContext, "aiUsage" | "allowPrivateAiAddresses"> {
   store: AsyncStateStore<SettingsState>;
+  /** Where AI requests are counted. Closed, and cleared on a reset, together with Settings. */
+  aiUsageStore: AsyncStateStore<AiUsageState>;
+  /** Left out means false: see SettingsSectionContext. */
+  allowPrivateAiAddresses?: boolean;
   driver: "sqlite" | "postgres";
   /** Keeps one tenant's secrets unreadable to another on a shared database. */
   scope: string;
@@ -53,14 +58,19 @@ export async function createPlatformSettings(options: PlatformSettingsOptions): 
       }),
       scope: options.scope
     });
+    if (options.reset) await options.aiUsageStore.clear();
   } catch (error) {
     await options.store.close();
+    await options.aiUsageStore.close();
     throw error;
   }
+  const aiUsage = new AiUsageStore({ store: options.aiUsageStore });
+  const { store, aiUsageStore: _counted, ...context } = options;
   return SettingsService.create({
-    store: options.store,
+    store,
     secrets,
-    sections: settingsSections({ ...options, updateChecks }),
+    sections: settingsSections({ ...context, updateChecks, aiUsage, allowPrivateAiAddresses: options.allowPrivateAiAddresses === true }),
+    closeWith: [aiUsage],
     ...(options.reset ? { reset: true } : {})
   });
 }

@@ -26,6 +26,10 @@ export interface MockOptions {
   writeFrozen?: boolean;
   /** Development-only opt-in for loopback/private webhook receivers. */
   allowPrivateWebhookNetworks?: boolean;
+  /** The address people outside reach this server at (LIP_PUBLIC_URL). */
+  publicUrl?: string;
+  /** Lets Settings reach an AI provider on the owner's own network. Off unless asked for. */
+  allowPrivateAiAddresses?: boolean;
   /** Open Admin in the default browser once the server is ready. */
   open?: boolean;
 }
@@ -46,7 +50,9 @@ export async function startMockServer(options: MockOptions): Promise<RunningServ
     ...(options.reset ? { reset: true } : {}),
     ...(options.seed === false ? { seed: false } : {}),
     ...(program ? { program } : {}),
-    ...(options.allowPrivateWebhookNetworks ? { allowPrivateWebhookNetworks: true } : {})
+    ...(options.allowPrivateWebhookNetworks ? { allowPrivateWebhookNetworks: true } : {}),
+    ...(options.publicUrl !== undefined ? { publicUrl: options.publicUrl } : {}),
+    ...(options.allowPrivateAiAddresses ? { allowPrivateAiAddresses: true } : {})
   });
   const running = await startReferenceServer(platform.engine, {
     host: options.host,

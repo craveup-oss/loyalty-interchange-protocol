@@ -5,11 +5,12 @@ import { endpoint, listFrom, modelOptions, objectFrom, requireModel, someModels,
 
 const API_VERSION = "2026-10-21";
 /** Thinking counts toward this, so a short draft still needs room. */
-const DEFAULT_MAX_TOKENS = 16_000;
+const MAX_TOKENS = 16_000;
 
 const UNFINISHED: Record<string, AiFinish> = {
   refusal: "refused",
   max_tokens: "cut_off",
+  model_context_window_exceeded: "cut_off",
   schema_enforcement_failed: "schema_failed"
 };
 
@@ -65,7 +66,7 @@ export function createAnthropicProvider({ base, model, apiKey, transport, timeou
         headers: headers(),
         body: {
           model: chosen,
-          max_tokens: request.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
+          max_tokens: MAX_TOKENS,
           system: request.system,
           messages: [{ role: "user", content: request.prompt }],
           ...(request.format ? { output_config: { format: { type: "json_schema", schema: request.format.schema } } } : {})

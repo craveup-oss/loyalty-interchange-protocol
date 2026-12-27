@@ -108,7 +108,6 @@ export interface AiGenerateRequest {
   prompt: string;
   /** Ask for JSON in this shape. The answer still has to be checked by the caller. */
   format?: AiOutputFormat;
-  maxOutputTokens?: number;
   /** Absent means the provider's own timeout, which comes from Settings. */
   timeoutMs?: number;
   signal?: AbortSignal;

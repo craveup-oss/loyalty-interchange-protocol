@@ -7,7 +7,7 @@ import type { AiCallOptions, AiCreativity, AiProvider } from "./types.js";
 export const AI_DAILY_NOTE_LIMIT = 280;
 /**
  * Home asks for this note on its own, not on a click, so it never waits as long as a
- * draft the owner asked for by hand, even on slow hardware.
+ * draft the owner asked for by hand, even on slow hardware. Both attempts share this one wait.
  */
 export const AI_DAILY_NOTE_LONGEST_WAIT_MS = 20_000;
 
@@ -103,11 +103,12 @@ export function findDailyNoteProblem(note: string, given: DailyNoteNumbers): AiO
  */
 export async function draftDailyNote(provider: AiProvider, numbers: DailyNoteNumbers, options: AiCallOptions & { creativity?: AiCreativity | undefined } = {}): Promise<string> {
   const { system, prompt } = buildDailyNotePrompt(numbers, options.creativity);
+  const longestWait = options.timeoutMs ?? Math.min(provider.timeoutMs, AI_DAILY_NOTE_LONGEST_WAIT_MS);
   const answer = await generateAiObject(
     provider,
-    { system, prompt, timeoutMs: options.timeoutMs ?? Math.min(provider.timeoutMs, AI_DAILY_NOTE_LONGEST_WAIT_MS), ...(options.signal ? { signal: options.signal } : {}) },
+    { system, prompt, timeoutMs: longestWait, ...(options.signal ? { signal: options.signal } : {}) },
     { name: "daily_note", schema: NoteSchema },
-    { check: ({ note }) => findDailyNoteProblem(note, numbers) }
+    { check: ({ note }) => findDailyNoteProblem(note, numbers), budgetMs: longestWait }
   );
   return shownLine(answer.note);
 }

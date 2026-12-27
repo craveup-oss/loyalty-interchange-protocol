@@ -22,12 +22,12 @@ describe("local model client (Ollama or a llama.cpp server)", () => {
     const server = await fake(() => ({ body: chatAnswer({ model: "gemma4", usage: { prompt_tokens: 11, completion_tokens: 18 } }) }));
     const provider = local(server, KEY);
     expect(provider).toMatchObject({ kind: "local", host: "127.0.0.1", timeoutMs: 180_000 });
-    expect(await provider.generate({ ...ask, maxOutputTokens: 300 })).toEqual({ text: "Hello there.", finish: "done", inputTokens: 11, outputTokens: 18 });
+    expect(await provider.generate(ask)).toEqual({ text: "Hello there.", finish: "done", inputTokens: 11, outputTokens: 18 });
     expect(server.requests[0]).toMatchObject({ method: "POST", path: "/v1/chat/completions" });
     expect(server.requests[0]?.headers.authorization).toBeUndefined();
     expect(server.requests[0]?.headers["x-api-key"]).toBeUndefined();
     expect(server.requests[0]?.body).not.toContain(KEY);
-    expect(server.bodies()[0]).toEqual({ model: "gemma4", messages, max_tokens: 300 });
+    expect(server.bodies()[0]).toEqual({ model: "gemma4", messages });
   });
 
   it("asks for JSON, and for no thinking when the owner switched it off", async () => {
@@ -127,14 +127,14 @@ describe("LM Studio client", () => {
 
   it("sends a chat completion, with a token only when the owner set one", async () => {
     const server = await fake(() => ({ body: chatAnswer({ model: "qwen-small" }) }));
-    const answer = await lmStudio(server).generate({ ...ask, maxOutputTokens: 200 });
+    const answer = await lmStudio(server).generate(ask);
     expect(answer).toEqual({ text: "Hello there.", finish: "done", inputTokens: 12, outputTokens: 4 });
     expect(answer).not.toHaveProperty("model");
     await lmStudio(server, KEY).generate(ask);
     expect(server.requests[0]).toMatchObject({ method: "POST", path: "/v1/chat/completions" });
     expect(server.requests[0]?.headers.authorization).toBeUndefined();
     expect(server.requests[1]?.headers.authorization).toBe(`Bearer ${KEY}`);
-    expect(server.bodies()[0]).toEqual({ model: "qwen-small", messages, max_tokens: 200 });
+    expect(server.bodies()[0]).toEqual({ model: "qwen-small", messages });
   });
 
   it("asks for JSON and a temperature, and sends nothing about thinking because LM Studio documents no switch here", async () => {

@@ -15,7 +15,7 @@ describe("Anthropic client", () => {
     const server = await fake(() => ({ body: anthropicAnswer() }));
     const provider = anthropic(server);
     expect(provider).toMatchObject({ kind: "anthropic", host: "api.anthropic.com", model: "claude-opus-5-6", timeoutMs: 60_000 });
-    const answer = await provider.generate({ ...ask, maxOutputTokens: 900 });
+    const answer = await provider.generate(ask);
     expect(answer).toEqual({ text: "Hello there.", finish: "done", inputTokens: 21, outputTokens: 7 });
     const [request] = server.requests;
     expect(request).toMatchObject({ method: "POST", path: "/v1/messages" });
@@ -24,7 +24,7 @@ describe("Anthropic client", () => {
     expect(request?.headers["content-type"]).toBe("application/json");
     expect(server.bodies()[0]).toEqual({
       model: "claude-opus-5-6",
-      max_tokens: 900,
+      max_tokens: 16000,
       system: "You are terse.",
       messages: [{ role: "user", content: "Say hello." }]
     });
@@ -49,6 +49,7 @@ describe("Anthropic client", () => {
   it.each([
     ["refusal", "refused"],
     ["max_tokens", "cut_off"],
+    ["model_context_window_exceeded", "cut_off"],
     ["schema_enforcement_failed", "schema_failed"]
   ])("reports stop reason %s as %s", async (stopReason, finish) => {
     const server = await fake(() => ({ body: anthropicAnswer({ stop_reason: stopReason, content: [] }) }));

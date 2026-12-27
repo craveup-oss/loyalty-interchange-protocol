@@ -9,12 +9,11 @@ import {
   aiTimeoutMs,
   aiTimeoutSecondsToStore,
   createAiProvider,
-  generateAiText,
   testAiConnection,
   type AiProvider,
   type AiSettings
 } from "@loyalty-interchange/server";
-import { KEY, MARKER, anthropicAnswer, ask, chatAnswer, hostedTransport, kindOf, noNetwork, useFakes, type FakeAi } from "./ai-fake-provider.js";
+import { KEY, MARKER, anthropicAnswer, chatAnswer, hostedTransport, noNetwork, useFakes, type FakeAi } from "./ai-fake-provider.js";
 
 const fake = useFakes();
 const local = (server: FakeAi, extra: Record<string, unknown> = {}): AiProvider =>
@@ -113,18 +112,7 @@ describe("last connection test", () => {
   });
 });
 
-describe("plain text and connection test", () => {
-  it("returns the text of a finished answer and fails on anything less", async () => {
-    const good = await fake(() => ({ body: chatAnswer() }));
-    expect(await generateAiText(local(good), ask)).toBe("Hello there.");
-    const cut = await fake(() => ({ body: chatAnswer({ choices: [{ message: { content: "Hel" }, finish_reason: "length" }] }) }));
-    expect(await kindOf(generateAiText(local(cut), ask))).toBe("cut_off");
-    const refused = await fake(() => ({ body: chatAnswer({}, { refusal: "no" }) }));
-    expect(await kindOf(generateAiText(hosted(refused), ask))).toBe("refused");
-    const blank = await fake(() => ({ body: chatAnswer({}, { content: "   " }) }));
-    expect(await kindOf(generateAiText(local(blank), ask))).toBe("malformed");
-  });
-
+describe("connection test", () => {
   it("reports the model and how long one tiny request took", async () => {
     const server = await fake(() => ({ body: anthropicAnswer({ stop_reason: "max_tokens", content: [] }) }));
     const provider = createAiProvider({ provider: "anthropic", model: "claude-opus-5-6" }, { apiKey: KEY, transport: hostedTransport("https://api.anthropic.com", server) });

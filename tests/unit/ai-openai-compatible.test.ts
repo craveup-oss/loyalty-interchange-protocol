@@ -26,7 +26,7 @@ describe("OpenAI-compatible client", () => {
     const server = await fake(() => ({ body: chatAnswer() }));
     const provider = hosted(server);
     expect(provider).toMatchObject({ kind: "openai-compatible", host: "ai.example.test", timeoutMs: 60_000 });
-    expect(await provider.generate({ ...ask, maxOutputTokens: 500 })).toEqual({
+    expect(await provider.generate(ask)).toEqual({
       text: "Hello there.",
       finish: "done",
       inputTokens: 12,
@@ -34,7 +34,7 @@ describe("OpenAI-compatible client", () => {
     });
     expect(server.requests[0]).toMatchObject({ method: "POST", path: "/v1/chat/completions" });
     expect(server.requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
-    expect(server.bodies()[0]).toEqual({ model: "house-model-1", messages, max_completion_tokens: 500 });
+    expect(server.bodies()[0]).toEqual({ model: "house-model-1", messages });
   });
 
   it("works without a key and then sends no authorization header", async () => {
@@ -211,10 +211,10 @@ describe("Mistral client", () => {
       { apiKey: KEY, allowPrivateNetworks: true, transport: hostedTransport(MISTRAL, server) }
     );
     expect(provider).toMatchObject({ kind: "mistral", host: "api.mistral.ai", timeoutMs: 60_000 });
-    expect(await provider.generate({ ...ask, maxOutputTokens: 400 })).toMatchObject({ text: "Hello there.", finish: "done", inputTokens: 12, outputTokens: 4 });
+    expect(await provider.generate(ask)).toMatchObject({ text: "Hello there.", finish: "done", inputTokens: 12, outputTokens: 4 });
     expect(server.requests[0]).toMatchObject({ method: "POST", path: "/v1/chat/completions" });
     expect(server.requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
-    expect(server.bodies()[0]).toEqual({ model: "mistral-small-latest", messages, max_tokens: 400 });
+    expect(server.bodies()[0]).toEqual({ model: "mistral-small-latest", messages });
   });
 
   it("needs a key before anything is sent", async () => {

@@ -1,11 +1,11 @@
 import { Type } from "@sinclair/typebox";
 import { aiBaseAddress } from "./address.js";
-import { AiError, aiFailure, type AiResult } from "./errors.js";
+import { aiFailure, type AiResult } from "./errors.js";
 import { createAnthropicProvider } from "./providers/anthropic.js";
 import { createOpenAiCompatibleProvider } from "./providers/openai-compatible.js";
 import { aiTemperature, aiTimeoutMs } from "./settings.js";
 import { AI_PROVIDER_TRAITS } from "./traits.js";
-import type { AiAnswer, AiCallOptions, AiConnectionSettings, AiGenerateRequest, AiProvider, AiTransport } from "./types.js";
+import type { AiCallOptions, AiConnectionSettings, AiProvider, AiTransport } from "./types.js";
 
 export interface AiProviderOptions {
   apiKey?: string | undefined;
@@ -40,18 +40,6 @@ export function createAiProvider(settings: AiConnectionSettings, { apiKey, trans
     temperature: aiTemperature(provider, settings.creativity),
     allowPrivateNetworks
   });
-}
-
-/** The answer has to be complete to be used. */
-export function finishedAiText(answer: AiAnswer): string {
-  if (answer.finish === "refused") throw new AiError("refused");
-  if (answer.finish === "cut_off") throw new AiError("cut_off");
-  if (answer.finish === "schema_failed" || answer.text.trim() === "") throw new AiError("malformed");
-  return answer.text;
-}
-
-export async function generateAiText(provider: AiProvider, request: AiGenerateRequest): Promise<string> {
-  return finishedAiText(await provider.generate(request));
 }
 
 export interface AiConnectionTest {

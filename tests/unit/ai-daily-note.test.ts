@@ -132,6 +132,29 @@ describe("daily note draft", () => {
     expect(waited).toBe(500);
   });
 
+  it("shares one wait between the first attempt and the second", async () => {
+    const waits: Array<number | undefined> = [];
+    const slowThenWrong: AiProvider = {
+      kind: "local",
+      model: "gemma4",
+      host: "localhost",
+      timeoutMs: 180_000,
+      listModels: async () => ({ models: [] }),
+      generate: async (request) => {
+        waits.push(request.timeoutMs);
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        return { text: JSON.stringify({ note: "You had 99 visits this week." }), finish: "done", inputTokens: 1, outputTokens: 1 };
+      }
+    };
+    await expect(draftDailyNote(slowThenWrong, up, { timeoutMs: 400 })).rejects.toMatchObject({ kind: "malformed" });
+    expect(waits[0]).toBe(400);
+    expect(waits[1]).toBeGreaterThan(0);
+    expect(waits[1]).toBeLessThanOrEqual(330);
+    waits.length = 0;
+    await expect(draftDailyNote(slowThenWrong, up, { timeoutMs: 60 })).rejects.toMatchObject({ kind: "timeout" });
+    expect(waits).toHaveLength(1);
+  });
+
   it("gives phase 2 a key to keep one note per day and set of numbers", () => {
     expect(aiDailyNoteCacheKey("2026-12-27", up)).toBe("2026-12-27|48|41|3");
     expect(aiDailyNoteCacheKey("2026-12-27", up)).not.toBe(aiDailyNoteCacheKey("2026-12-28", up));

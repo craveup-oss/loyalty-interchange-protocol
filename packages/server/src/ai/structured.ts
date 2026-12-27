@@ -17,6 +17,8 @@ export interface AiObjectProblem {
 export interface AiObjectOptions<T> {
   /** A further check in code. Its words must be our own, never the model's. */
   check?: (value: T) => AiObjectProblem | undefined;
+  /** The longest all attempts together may take. Absent means each attempt has the request's own timeout. */
+  budgetMs?: number | undefined;
 }
 
 type Judged<T> = { value: T } | AiObjectProblem;
@@ -55,8 +57,12 @@ export async function generateAiObject<S extends TSchema>(
   format: AiObjectFormat<S>,
   options: AiObjectOptions<Static<S>> = {}
 ): Promise<Static<S>> {
+  const started = performance.now();
   const ask = async (prompt: string): Promise<Judged<Static<S>>> => {
-    const answer = await provider.generate({ ...request, prompt, format });
+    const left = options.budgetMs === undefined ? undefined : Math.ceil(options.budgetMs - (performance.now() - started));
+    if (left !== undefined && left <= 0) throw new AiError("timeout");
+    const timeoutMs = left === undefined ? request.timeoutMs : Math.min(left, request.timeoutMs ?? left);
+    const answer = await provider.generate({ ...request, prompt, format, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
     if (answer.finish === "refused") throw new AiError("refused");
     if (answer.finish === "cut_off") throw new AiError("cut_off");
     return judge(answer, format.schema, options);

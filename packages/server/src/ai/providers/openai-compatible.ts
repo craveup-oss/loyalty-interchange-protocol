@@ -7,14 +7,14 @@ import { endpoint, listFrom, modelOptions, objectFrom, requireModel, someModels,
 export type OpenAiStyleKind = Exclude<AiProviderKind, "anthropic">;
 
 /**
- * The four providers that speak the chat completions API differ in these two ways only.
- * LM Studio documents no way to switch thinking off on this API, so nothing is sent for it.
+ * How to switch thinking off: the one way the four providers that speak the chat completions
+ * API differ. LM Studio documents no way to do it on this API, so nothing is sent for it.
  */
-const DIALECTS: Record<OpenAiStyleKind, { limit: "max_tokens" | "max_completion_tokens"; thinkingOff: Json }> = {
-  "openai-compatible": { limit: "max_completion_tokens", thinkingOff: { reasoning_effort: "none" } },
-  local: { limit: "max_tokens", thinkingOff: { reasoning_effort: "none" } },
-  "lm-studio": { limit: "max_tokens", thinkingOff: {} },
-  mistral: { limit: "max_tokens", thinkingOff: { reasoning_effort: "none" } }
+const THINKING_OFF: Record<OpenAiStyleKind, Json> = {
+  "openai-compatible": { reasoning_effort: "none" },
+  local: { reasoning_effort: "none" },
+  "lm-studio": {},
+  mistral: { reasoning_effort: "none" }
 };
 
 const UNFINISHED: Record<string, AiFinish> = { length: "cut_off", model_length: "cut_off", content_filter: "refused" };
@@ -87,7 +87,6 @@ function canChat(entry: unknown): boolean {
  */
 export function createOpenAiCompatibleProvider(options: OpenAiCompatibleProviderOptions): AiProvider {
   const { kind, base, model, apiKey, transport, timeoutMs, thinking, temperature, allowPrivateNetworks } = options;
-  const dialect = DIALECTS[kind];
   const needsKey = AI_PROVIDER_TRAITS[kind].key;
   const root = apiRoot(base);
   const headers = (): Record<string, string> => {
@@ -112,11 +111,10 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleProvider
             { role: "system", content: request.system },
             { role: "user", content: request.prompt }
           ],
-          ...(request.maxOutputTokens === undefined ? {} : { [dialect.limit]: request.maxOutputTokens }),
           ...(request.format
             ? { response_format: { type: "json_schema", json_schema: { name: request.format.name, strict: true, schema: request.format.schema } } }
             : {}),
-          ...(thinking === "off" ? dialect.thinkingOff : {}),
+          ...(thinking === "off" ? THINKING_OFF[kind] : {}),
           ...(temperature === undefined ? {} : { temperature })
         },
         timeoutMs: request.timeoutMs ?? timeoutMs,

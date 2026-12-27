@@ -1,47 +1,67 @@
-import { aiBaseAddress, isOwnNetworkHost } from "./address.js";
-import type { AiAddressSettings } from "./types.js";
+import { aiBaseAddress, aiStaysOnOwnNetwork, type AiNetworkPolicy } from "./address.js";
+import { AiError } from "./errors.js";
+import { AI_PROVIDER_TRAITS } from "./traits.js";
+import type { AiProviderKind, AiSettings } from "./types.js";
 
 export interface AiDataFlow {
-  /** The host requests go to. Absent while the address cannot be used. */
+  /** The host requests go to. Absent while nothing can be sent. */
   host?: string;
   staysOnOwnNetwork: boolean;
-  /** One sentence saying where a draft request goes. */
+  /** One sentence saying where requests go. */
   destination: string;
   leaves: string[];
   neverLeaves: string[];
 }
 
-const LEAVES = [
-  "The guest's first name, how many times they have visited, how many days since their last visit, and the name of their reward and how close they are to it.",
-  "Your restaurant's name, the tone you picked, your \"how we sound\" note, and any note you type for that message."
+const DRAFT_LEAVES = [
+  "For a guest message: the guest's first name, how many times they have visited, how many days since their last visit, and the name of their reward and how close they are to it.",
+  "With it: your restaurant's name, the tone you picked, your \"how we sound\" note, and any note you type for that message."
 ];
+const DAILY_NOTE_LEAVES =
+  "For the daily note on Home: how many visits you had in the last 7 days and in the week before, and how many guests are close to a reward. No names, and nothing about any one guest.";
 
-const NEVER_LEAVES = ["Guests' email addresses, phone numbers, birthdays and member numbers.", "The points ledger: purchases, points and redemptions."];
+const NEVER_LEAVES = ["Guests' email addresses, phone numbers, birthdays and member numbers. They stay in your database.", "The points ledger: purchases, points and redemptions. It stays in your database."];
 
-function destination(settings: AiAddressSettings, host: string, ownNetwork: boolean): string {
-  if (ownNetwork) return `This stays on your own network. Drafts are written by the model at ${host}.`;
-  if (settings.provider === "anthropic") return `Sent to Anthropic at ${host}, outside your network.`;
-  if (settings.provider === "local") return `Sent to ${host}, outside your network, even though the local model is chosen.`;
+const KEY_LINES = {
+  none: "Your passwords and API keys. The local model needs no key and is sent none.",
+  optional: "Your passwords and API keys. A key you add for this AI service is sent only to that service, to sign in.",
+  required: "Your passwords and API keys. The key for this AI service is sent only to that service, to sign in."
+} as const;
+
+const COMPANIES: Partial<Record<AiProviderKind, string>> = { anthropic: "Anthropic", mistral: "Mistral, a company in France," };
+
+function destination(provider: AiProviderKind, host: string, ownNetwork: boolean): string {
+  if (ownNetwork) return `This stays on your own network. The writing is done by the model at ${host}.`;
+  const company = COMPANIES[provider];
+  if (company !== undefined) return `Sent to ${company} at ${host}, outside your network.`;
+  if (AI_PROVIDER_TRAITS[provider].ownHardware) return `Sent to ${host}, outside your network, even though a model on your own hardware is chosen.`;
   return `Sent to ${host}, outside your network.`;
 }
 
 /**
- * The lines to show the owner before they draft with AI, worked out from the provider and
- * address actually configured. Only a host that is plainly on the owner's own network is
- * described as staying there; anything else is named, whichever provider type is chosen.
+ * The lines for "Where your data goes", worked out from the provider and address actually
+ * configured and from what this server allows. Only a host that is plainly on the owner's
+ * own network is described as staying there; anything else is named, whichever provider
+ * type is chosen.
  */
-export function describeAiDataFlow(settings: AiAddressSettings): AiDataFlow {
-  const keys =
-    settings.provider === "local"
-      ? "Your passwords and API keys. The local model needs no key and is sent none."
-      : "Your passwords and API keys. The key for this AI service is sent only to that service, to sign in.";
-  const lists = { leaves: [...LEAVES], neverLeaves: [...NEVER_LEAVES, keys] };
+export function describeAiDataFlow(settings: Pick<AiSettings, "provider" | "address" | "dailyNoteWithAi">, policy: AiNetworkPolicy = {}): AiDataFlow {
+  const lists = {
+    leaves: [...DRAFT_LEAVES, ...(settings.dailyNoteWithAi === true ? [DAILY_NOTE_LEAVES] : [])],
+    neverLeaves: [...NEVER_LEAVES, KEY_LINES[AI_PROVIDER_TRAITS[settings.provider].key]]
+  };
   let host: string;
   try {
-    host = aiBaseAddress(settings).hostname.replace(/^\[|\]$/g, "");
-  } catch {
-    return { staysOnOwnNetwork: false, destination: "Nothing is sent yet: the address in Settings is missing or cannot be used.", ...lists };
+    host = aiBaseAddress(settings, policy).hostname.replace(/^\[|\]$/g, "");
+  } catch (error) {
+    const switchedOff = error instanceof AiError && error.kind === "local_off";
+    return {
+      staysOnOwnNetwork: false,
+      destination: switchedOff
+        ? "Nothing is sent: models on your own computer or network are switched off on this server."
+        : "Nothing is sent yet: the address in Settings is missing or cannot be used.",
+      ...lists
+    };
   }
-  const staysOnOwnNetwork = settings.provider !== "anthropic" && isOwnNetworkHost(host);
-  return { host, staysOnOwnNetwork, destination: destination(settings, host, staysOnOwnNetwork), ...lists };
+  const staysOnOwnNetwork = aiStaysOnOwnNetwork(settings);
+  return { host, staysOnOwnNetwork, destination: destination(settings.provider, host, staysOnOwnNetwork), ...lists };
 }

@@ -6,10 +6,8 @@ import {
   type OutboundAddressResolver
 } from "../outbound-url.js";
 import { AiError } from "./errors.js";
+import { AI_PROVIDER_TRAITS } from "./traits.js";
 import type { AiAddressSettings, AiProviderKind } from "./types.js";
-
-export const AI_ANTHROPIC_ADDRESS = "https://api.anthropic.com";
-export const AI_LOCAL_DEFAULT_ADDRESS = "http://localhost:11434";
 
 const OWN_NETWORK_SUFFIXES = [".localhost", ".local", ".localdomain", ".internal", ".lan", ".home.arpa"];
 /** Cloud metadata services outside the link-local range. */
@@ -19,7 +17,9 @@ const METADATA_NAMES = ["metadata", "instance-data"];
 export interface AiNetworkPolicy {
   /**
    * Set by whoever runs the server, never by the owner in Settings. Off by default, which
-   * switches local models off. On lets the local model use loopback and private addresses.
+   * switches the local model and LM Studio off and keeps an OpenAI-compatible service on the
+   * public internet. On lets those three use loopback and private addresses. Link-local and
+   * cloud-metadata addresses are refused either way.
    */
   allowPrivateNetworks?: boolean | undefined;
   resolver?: OutboundAddressResolver | undefined;
@@ -94,47 +94,69 @@ export function isOwnNetworkHost(hostname: string): boolean {
   return !host.includes(".") || OWN_NETWORK_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
-function parseAddress(address: string): URL {
+/**
+ * The address as the owner gave it, checked for shape only: a fixed provider's own address,
+ * otherwise HTTPS, or plain HTTP for a host that is plainly on the owner's own network.
+ * Whether this server may go there at all is a separate question; see aiBaseAddress.
+ */
+function addressUrl({ provider, address }: AiAddressSettings): URL {
+  const traits = AI_PROVIDER_TRAITS[provider];
+  if (traits.fixedAddress !== undefined) return new URL(traits.fixedAddress);
+  const given = address?.trim() || traits.defaultAddress || "";
+  if (given === "") throw new AiError("no_address");
   let url: URL;
   try {
-    url = new URL(address.trim());
+    url = new URL(given);
   } catch {
     throw new AiError("address_not_allowed");
   }
-  if (url.search !== "" || isMetadataName(url.hostname) || isNeverAllowedAiAddress(url.hostname)) {
+  const plainHttp = url.protocol === "http:" && isOwnNetworkHost(url.hostname);
+  if (
+    (url.protocol !== "https:" && !plainHttp) ||
+    url.search !== "" ||
+    url.hash !== "" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    isMetadataName(url.hostname) ||
+    isNeverAllowedAiAddress(url.hostname)
+  ) {
     throw new AiError("address_not_allowed");
   }
   url.pathname = url.pathname.replace(/\/+$/, "");
   return url;
 }
 
-function localAddress(address: string): URL {
-  const url = parseAddress(address);
-  const plainHttp = url.protocol === "http:" && isOwnNetworkHost(url.hostname);
-  if (url.username || url.password || url.hash || (url.protocol !== "https:" && !plainHttp)) {
-    throw new AiError("address_not_allowed");
-  }
-  return url;
-}
-
 /**
- * The address requests start from. Hosted and OpenAI-compatible services must pass the
- * outbound guard (HTTPS, public network). The local model is the one exception: it may use
- * loopback or a private address, and plain HTTP only there. Whether local models are
- * allowed at all is decided when the provider is created (see AiNetworkPolicy).
+ * The address requests start from, or the reason this server may not use it. Anthropic and
+ * Mistral have one address each. The local model and LM Studio exist only where the server
+ * operator allows private networks. An OpenAI-compatible service must pass the outbound
+ * guard (HTTPS, public network) unless the operator allows private networks too.
  */
-export function aiBaseAddress({ provider, address }: AiAddressSettings): URL {
-  if (provider === "anthropic") return new URL(AI_ANTHROPIC_ADDRESS);
-  const given = address?.trim() ?? "";
-  if (provider === "local") return localAddress(given === "" ? AI_LOCAL_DEFAULT_ADDRESS : given);
-  if (given === "") throw new AiError("no_address");
-  const url = parseAddress(given);
+export function aiBaseAddress(settings: AiAddressSettings, { allowPrivateNetworks = false }: AiNetworkPolicy = {}): URL {
+  const traits = AI_PROVIDER_TRAITS[settings.provider];
+  if (traits.ownHardware && !allowPrivateNetworks) throw new AiError("local_off");
+  const url = addressUrl(settings);
+  if (traits.fixedAddress !== undefined || allowPrivateNetworks) return url;
+  if (isOwnNetworkHost(url.hostname)) throw new AiError("local_off");
   try {
     assertSafeOutboundUrl(url);
   } catch {
     throw new AiError("address_not_allowed");
   }
   return url;
+}
+
+/**
+ * Whether requests plainly stay on the owner's own machine or network. Used for what the
+ * owner is told and for how long to wait, never for what is allowed.
+ */
+export function aiStaysOnOwnNetwork(settings: AiAddressSettings): boolean {
+  if (!AI_PROVIDER_TRAITS[settings.provider].ownNetwork) return false;
+  try {
+    return isOwnNetworkHost(addressUrl(settings).hostname);
+  } catch {
+    return false;
+  }
 }
 
 async function lookUp(resolver: OutboundAddressResolver, hostname: string): Promise<readonly string[]> {
@@ -155,15 +177,15 @@ export async function resolveAiDestination(
   url: URL,
   { allowPrivateNetworks = false, resolver = resolveHostAddresses }: AiNetworkPolicy = {}
 ): Promise<string[]> {
+  const traits = AI_PROVIDER_TRAITS[provider];
   const host = bareHost(url.hostname);
-  if (provider === "local") {
-    if (!allowPrivateNetworks) throw new AiError("local_off");
+  if (isMetadataName(host)) throw new AiError("address_not_allowed");
+  if (traits.ownNetwork && allowPrivateNetworks) {
     const addresses = isIP(host) > 0 ? [host] : await lookUp(resolver, host);
-    if (addresses.length === 0 || isMetadataName(host) || addresses.some(isNeverAllowedAiAddress)) {
-      throw new AiError("address_not_allowed");
-    }
+    if (addresses.length === 0 || addresses.some(isNeverAllowedAiAddress)) throw new AiError("address_not_allowed");
     return [...addresses];
   }
+  if (traits.ownHardware) throw new AiError("local_off");
   let checked: readonly string[] = isIP(host) > 0 ? [host] : [];
   try {
     await assertSafeOutboundDestination(url, {
@@ -180,7 +202,16 @@ export async function resolveAiDestination(
 
 /** A key belongs to one provider at one host. Phase 2 stores this next to the key. */
 export function aiKeyScope(settings: AiAddressSettings): string {
-  return `${settings.provider}|${aiBaseAddress(settings).origin}`;
+  return `${settings.provider}|${addressUrl(settings).origin}`;
+}
+
+/** Provider and full address in one line, for telling two configurations apart. Never shown or sent. */
+export function aiAddressFingerprint(settings: AiAddressSettings): string {
+  try {
+    return `${settings.provider}|${addressUrl(settings).href.replace(/\/+$/, "")}`;
+  } catch {
+    return `${settings.provider}|?${settings.address?.trim() ?? ""}`;
+  }
 }
 
 /** True when a saved key must be thrown away because it was entered for somewhere else. */

@@ -34,6 +34,12 @@ export function requireModel(model: string | undefined): string {
   return model;
 }
 
+/** A list with nothing in it cannot be chosen from, so it is a failure with its own reason. */
+export function someModels(models: AiModelOption[]): AiModelOption[] {
+  if (models.length === 0) throw new AiError("no_models");
+  return models;
+}
+
 /** Entries with no usable id are skipped. */
 export function modelOptions(entries: unknown[], idField: string, nameField?: string): AiModelOption[] {
   return entries.flatMap((entry) => {

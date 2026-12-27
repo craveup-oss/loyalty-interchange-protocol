@@ -6,6 +6,7 @@ import { AiError, aiErrorForStatus, type AiErrorKind } from "./errors.js";
 import type { AiProviderKind, AiTransport, AiWireRequest, AiWireResponse } from "./types.js";
 
 export const AI_DEFAULT_TIMEOUT_MS = 60_000;
+/** For asking which models exist: no model has to load for that. */
 export const AI_SHORT_TIMEOUT_MS = 10_000;
 /** Far larger than any real answer; stops a broken or hostile server filling memory. */
 const LARGEST_ANSWER_BYTES = 2_000_000;
@@ -38,12 +39,18 @@ function pinnedLookup(addresses: readonly string[]): LookupFunction {
   };
 }
 
+function certificateProblem(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && (code.startsWith("ERR_TLS_") || code.includes("CERT") || code.includes("SIGNATURE"));
+}
+
 /**
  * Sends one request over a fresh connection to an address that was already checked. The
- * original host name is kept for the Host header and for TLS (certificate and SNI).
- * Redirects are never followed, and the body of a failed answer is never read.
+ * original host name is kept for the Host header and for TLS: the certificate must be
+ * valid for that name, never for the address dialled, and that check cannot be switched
+ * off from outside. Redirects are never followed, and the body of a failed answer is never read.
  */
-export function sendAiRequest({ url, addresses, method, headers, body, signal }: AiWireRequest): Promise<AiWireResponse> {
+export function sendAiRequest({ url, addresses, method, headers, body, signal, ca }: AiWireRequest): Promise<AiWireResponse> {
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const literal = isIP(host) > 0;
   return new Promise<AiWireResponse>((resolve, reject) => {
@@ -61,7 +68,8 @@ export function sendAiRequest({ url, addresses, method, headers, body, signal }:
         headers: body === undefined ? headers : { ...headers, "content-length": String(Buffer.byteLength(body)) },
         lookup: pinnedLookup(addresses),
         agent: false,
-        signal
+        signal,
+        ...(secure ? { rejectUnauthorized: true, ...(literal ? {} : { servername: host }), ...(ca ? { ca: [...ca] } : {}) } : {})
       },
       (response) => {
         const status = response.statusCode ?? 0;
@@ -88,7 +96,7 @@ export function sendAiRequest({ url, addresses, method, headers, body, signal }:
         });
       }
     );
-    request.on("error", reject);
+    request.on("error", (error) => reject(certificateProblem(error) ? new AiError("not_trusted") : error));
     request.end(body);
   });
 }
@@ -131,7 +139,8 @@ export async function aiHttpJson(call: AiHttpCall): Promise<unknown> {
       method: call.method,
       headers: { accept: "application/json", ...(call.body === undefined ? {} : { "content-type": "application/json" }), ...call.headers },
       ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
-      signal
+      signal,
+      ...(call.transport?.ca ? { ca: call.transport.ca } : {})
     });
   } catch (error) {
     throw failure(error, "unreachable");

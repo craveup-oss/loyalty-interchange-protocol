@@ -1,20 +1,11 @@
 import { AiError } from "../errors.js";
 import { AI_SHORT_TIMEOUT_MS, aiHttpJson } from "../http.js";
-import type { AiAnswer, AiFinish, AiModelOption, AiProvider, AiTransport } from "../types.js";
-import { endpoint, listFrom, modelOptions, objectFrom, requireModel, textFrom, tokenCount, type Json } from "./shared.js";
+import type { AiAnswer, AiFinish, AiProvider, AiTransport } from "../types.js";
+import { endpoint, listFrom, modelOptions, objectFrom, requireModel, someModels, textFrom, tokenCount, type Json } from "./shared.js";
 
 const API_VERSION = "2026-10-21";
 /** Thinking counts toward this, so a short draft still needs room. */
 const DEFAULT_MAX_TOKENS = 16_000;
-
-export const AI_ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-6";
-
-/** Offered before a key is saved, when the live list cannot be asked for yet. */
-export const AI_ANTHROPIC_BUILT_IN_MODELS: readonly AiModelOption[] = [
-  { id: "claude-opus-5-6", name: "Claude Opus 5.6" },
-  { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
-  { id: "claude-haiku-5-5", name: "Claude Haiku 5.5" }
-];
 
 const UNFINISHED: Record<string, AiFinish> = {
   refusal: "refused",
@@ -27,6 +18,7 @@ export interface AnthropicProviderOptions {
   model: string | undefined;
   apiKey: string | undefined;
   transport: AiTransport | undefined;
+  timeoutMs: number;
 }
 
 function readAnswer(json: unknown, askedFor: string): AiAnswer {
@@ -51,7 +43,11 @@ function readAnswer(json: unknown, askedFor: string): AiAnswer {
   };
 }
 
-export function createAnthropicProvider({ base, model, apiKey, transport }: AnthropicProviderOptions): AiProvider {
+/**
+ * Anthropic's Messages API. Thinking and sampling are left to the model: current models
+ * refuse a request that tries to switch thinking off or set a temperature.
+ */
+export function createAnthropicProvider({ base, model, apiKey, transport, timeoutMs }: AnthropicProviderOptions): AiProvider {
   const headers = (): Record<string, string> => {
     if (!apiKey) throw new AiError("no_key");
     return { "x-api-key": apiKey, "anthropic-version": API_VERSION };
@@ -60,6 +56,7 @@ export function createAnthropicProvider({ base, model, apiKey, transport }: Anth
     kind: "anthropic",
     model,
     host: base.hostname,
+    timeoutMs,
     async generate(request) {
       const chosen = requireModel(model);
       const json = await aiHttpJson({
@@ -74,14 +71,13 @@ export function createAnthropicProvider({ base, model, apiKey, transport }: Anth
           messages: [{ role: "user", content: request.prompt }],
           ...(request.format ? { output_config: { format: { type: "json_schema", schema: request.format.schema } } } : {})
         },
-        timeoutMs: request.timeoutMs,
+        timeoutMs: request.timeoutMs ?? timeoutMs,
         signal: request.signal,
         transport
       });
       return readAnswer(json, chosen);
     },
     async listModels(options = {}) {
-      if (!apiKey) return { source: "built_in", models: [...AI_ANTHROPIC_BUILT_IN_MODELS] };
       const url = endpoint(base, "/v1/models");
       url.searchParams.set("limit", "1000");
       const json = await aiHttpJson({
@@ -93,7 +89,7 @@ export function createAnthropicProvider({ base, model, apiKey, transport }: Anth
         signal: options.signal,
         transport
       });
-      return { source: "live", models: modelOptions(listFrom(objectFrom(json)["data"]), "id", "display_name") };
+      return { models: someModels(modelOptions(listFrom(objectFrom(json)["data"]), "id", "display_name")) };
     }
   };
 }

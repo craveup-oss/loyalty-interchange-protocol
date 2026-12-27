@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  AI_PROVIDER_KINDS,
+  AI_PROVIDER_TRAITS,
   AiError,
   aiBaseAddress,
   aiKeyScope,
   aiSettingsChangeClearsKey,
+  aiStaysOnOwnNetwork,
   isNeverAllowedAiAddress,
   isOwnNetworkHost,
   resolveAiDestination
@@ -17,6 +20,37 @@ const kindOf = (run: () => unknown): string => {
   }
   return "no error";
 };
+const on = { allowPrivateNetworks: true };
+const OWN_NETWORK_KINDS = ["local", "lm-studio", "openai-compatible"] as const;
+const NEVER = [
+  "http://169.254.169.254",
+  "http://169.254.10.20:11434",
+  "http://[fe80::1]:11434",
+  "http://[::ffff:169.254.169.254]",
+  "http://[fd00:ec2::254]",
+  "http://100.100.100.200",
+  "http://metadata",
+  "http://metadata.google.internal",
+  "https://metadata.goog",
+  "http://instance-data",
+  "http://instance-data.ec2.internal"
+];
+
+describe("AI provider kinds", () => {
+  it("offers five providers", () => {
+    expect([...AI_PROVIDER_KINDS]).toEqual(["local", "lm-studio", "openai-compatible", "anthropic", "mistral"]);
+  });
+
+  it("says what each one needs", () => {
+    expect(AI_PROVIDER_TRAITS.local).toMatchObject({ defaultAddress: "http://localhost:11434", key: "none", ownHardware: true, ownNetwork: true, thinkingSwitch: true });
+    expect(AI_PROVIDER_TRAITS["lm-studio"]).toMatchObject({ defaultAddress: "http://localhost:1234", key: "optional", ownHardware: true, ownNetwork: true, thinkingSwitch: false });
+    expect(AI_PROVIDER_TRAITS["openai-compatible"]).toMatchObject({ key: "optional", ownHardware: false, ownNetwork: true, thinkingSwitch: true });
+    expect(AI_PROVIDER_TRAITS.anthropic).toMatchObject({ fixedAddress: "https://api.anthropic.com", key: "required", ownHardware: false, ownNetwork: false, thinkingSwitch: false });
+    expect(AI_PROVIDER_TRAITS.anthropic.temperature).toBeUndefined();
+    expect(AI_PROVIDER_TRAITS.mistral).toMatchObject({ fixedAddress: "https://api.mistral.ai", key: "required", ownHardware: false, ownNetwork: false, thinkingSwitch: true });
+    for (const kind of AI_PROVIDER_KINDS) expect(AI_PROVIDER_TRAITS[kind]).not.toHaveProperty("defaultModel");
+  });
+});
 
 describe("AI provider addresses", () => {
   it.each(["localhost", "127.0.0.1", "10.1.2.3", "172.20.0.4", "192.168.1.20", "100.64.0.9", "169.254.1.1", "::1", "[fd00::5]", "fe80::1", "ollama", "kitchen-pc.local", "ai.lan", "box.home.arpa", "::ffff:192.168.1.9"])(
@@ -33,62 +67,66 @@ describe("AI provider addresses", () => {
     }
   );
 
-  it("always uses Anthropic's own address for the hosted provider", () => {
+  it("always uses the hosted providers' own addresses, whatever is typed", () => {
     expect(aiBaseAddress({ provider: "anthropic", address: "https://elsewhere.example.test" }).href).toBe("https://api.anthropic.com/");
+    expect(aiBaseAddress({ provider: "mistral", address: "http://192.168.1.20" }, on).href).toBe("https://api.mistral.ai/");
   });
 
   it("needs an address for an OpenAI-compatible service", () => {
     expect(kindOf(() => aiBaseAddress({ provider: "openai-compatible" }))).toBe("no_address");
-    expect(kindOf(() => aiBaseAddress({ provider: "openai-compatible", address: "  " }))).toBe("no_address");
+    expect(kindOf(() => aiBaseAddress({ provider: "openai-compatible", address: "  " }, on))).toBe("no_address");
   });
 
   it.each([
     "http://ai.example.test/v1",
-    "https://127.0.0.1/v1",
-    "https://192.168.1.20:8080/v1",
-    "https://ai.internal/v1",
-    "https://localhost/v1",
     "https://user:secret@ai.example.test/v1",
     "https://ai.example.test/v1#frag",
     "https://ai.example.test/v1?key=abc",
     "ftp://ai.example.test",
+    "file:///etc/passwd",
     "not an address"
-  ])("refuses %s for an OpenAI-compatible service", (address) => {
+  ])("refuses %s for every provider that takes an address, whatever the server allows", (address) => {
+    for (const provider of OWN_NETWORK_KINDS) {
+      expect(kindOf(() => aiBaseAddress({ provider, address }, on)), provider).toBe("address_not_allowed");
+    }
     expect(kindOf(() => aiBaseAddress({ provider: "openai-compatible", address }))).toBe("address_not_allowed");
   });
 
   it("accepts a public HTTPS address and drops trailing slashes", () => {
     expect(aiBaseAddress({ provider: "openai-compatible", address: " https://ai.example.test/v1/ " }).href).toBe("https://ai.example.test/v1");
+    expect(aiBaseAddress({ provider: "openai-compatible", address: "https://ai.example.test/v1/" }, on).href).toBe("https://ai.example.test/v1");
   });
 
-  it("lets the local model use loopback and private addresses over plain HTTP", () => {
-    expect(aiBaseAddress({ provider: "local" }).href).toBe("http://localhost:11434/");
-    expect(aiBaseAddress({ provider: "local", address: "http://192.168.1.20:11434" }).host).toBe("192.168.1.20:11434");
-    expect(aiBaseAddress({ provider: "local", address: "http://kitchen-pc.local:11434/" }).hostname).toBe("kitchen-pc.local");
+  it("keeps the owner's own network out of reach where the server operator has not allowed it", () => {
+    for (const address of ["https://127.0.0.1/v1", "http://192.168.1.20:8080/v1", "https://ai.internal/v1", "http://localhost:1234/v1"]) {
+      expect(kindOf(() => aiBaseAddress({ provider: "openai-compatible", address })), address).toBe("local_off");
+    }
+    for (const provider of ["local", "lm-studio"] as const) {
+      expect(kindOf(() => aiBaseAddress({ provider }))).toBe("local_off");
+      expect(kindOf(() => aiBaseAddress({ provider, address: "https://models.example.test" }, { allowPrivateNetworks: false }))).toBe("local_off");
+    }
   });
 
-  it("makes the local model use HTTPS once the address is not on the owner's network", () => {
-    expect(kindOf(() => aiBaseAddress({ provider: "local", address: "http://ollama.example.test:11434" }))).toBe("address_not_allowed");
-    expect(aiBaseAddress({ provider: "local", address: "https://ollama.example.test" }).hostname).toBe("ollama.example.test");
-    expect(kindOf(() => aiBaseAddress({ provider: "local", address: "https://user:pw@192.168.1.20" }))).toBe("address_not_allowed");
-    expect(kindOf(() => aiBaseAddress({ provider: "local", address: "file:///etc/passwd" }))).toBe("address_not_allowed");
+  it("lets all three own-network providers use loopback and private addresses once the operator allows it", () => {
+    expect(aiBaseAddress({ provider: "local" }, on).href).toBe("http://localhost:11434/");
+    expect(aiBaseAddress({ provider: "lm-studio" }, on).href).toBe("http://localhost:1234/");
+    for (const provider of OWN_NETWORK_KINDS) {
+      expect(aiBaseAddress({ provider, address: "http://192.168.1.20:11434" }, on).host).toBe("192.168.1.20:11434");
+      expect(aiBaseAddress({ provider, address: "http://kitchen-pc.local:1234/" }, on).hostname).toBe("kitchen-pc.local");
+      expect(aiBaseAddress({ provider, address: "https://models.example.test" }, on).hostname).toBe("models.example.test");
+    }
   });
 
-  it("refuses link-local and cloud-metadata destinations even for the local model", () => {
-    for (const address of [
-      "http://169.254.169.254",
-      "http://169.254.10.20:11434",
-      "http://[fe80::1]:11434",
-      "http://[::ffff:169.254.169.254]",
-      "http://[fd00:ec2::254]",
-      "http://100.100.100.200",
-      "http://metadata",
-      "http://metadata.google.internal",
-      "https://metadata.goog",
-      "http://instance-data",
-      "http://instance-data.ec2.internal"
-    ]) {
-      expect(kindOf(() => aiBaseAddress({ provider: "local", address })), address).toBe("address_not_allowed");
+  it("allows plain HTTP only on the owner's own network", () => {
+    for (const provider of OWN_NETWORK_KINDS) {
+      expect(kindOf(() => aiBaseAddress({ provider, address: "http://models.example.test:11434" }, on))).toBe("address_not_allowed");
+      expect(kindOf(() => aiBaseAddress({ provider, address: "https://user:pw@192.168.1.20" }, on))).toBe("address_not_allowed");
+    }
+  });
+
+  it("refuses link-local and cloud-metadata destinations for every provider, even when private networks are allowed", () => {
+    for (const provider of OWN_NETWORK_KINDS) {
+      for (const address of NEVER) expect(kindOf(() => aiBaseAddress({ provider, address }, on)), `${provider} ${address}`).toBe("address_not_allowed");
     }
     expect(kindOf(() => aiBaseAddress({ provider: "openai-compatible", address: "https://metadata.goog/v1" }))).toBe("address_not_allowed");
   });
@@ -104,13 +142,24 @@ describe("AI provider addresses", () => {
     expect(isNeverAllowedAiAddress(address)).toBe(false);
   });
 
-  it("checks DNS for hosted and OpenAI-compatible services and hands back the addresses it checked", async () => {
-    const url = new URL("https://ai.example.test/v1/chat/completions");
+  it("only calls an address the owner's own network when the name plainly is", () => {
+    expect(aiStaysOnOwnNetwork({ provider: "local" })).toBe(true);
+    expect(aiStaysOnOwnNetwork({ provider: "lm-studio", address: "http://192.168.1.20:1234" })).toBe(true);
+    expect(aiStaysOnOwnNetwork({ provider: "openai-compatible", address: "http://kitchen-pc.local:8080/v1" })).toBe(true);
+    expect(aiStaysOnOwnNetwork({ provider: "openai-compatible", address: "https://ai.example.test/v1" })).toBe(false);
+    expect(aiStaysOnOwnNetwork({ provider: "local", address: "https://models.example.test" })).toBe(false);
+    expect(aiStaysOnOwnNetwork({ provider: "local", address: "nonsense" })).toBe(false);
+    expect(aiStaysOnOwnNetwork({ provider: "anthropic", address: "http://localhost" })).toBe(false);
+    expect(aiStaysOnOwnNetwork({ provider: "mistral" })).toBe(false);
+  });
+});
+
+describe("AI destination check", () => {
+  const url = new URL("https://ai.example.test/v1/chat/completions");
+
+  it("checks DNS for hosted services and hands back the addresses it checked", async () => {
     await expect(resolveAiDestination("openai-compatible", url, { resolver: async () => ["8.8.8.8", "1.1.1.1"] })).resolves.toEqual(["8.8.8.8", "1.1.1.1"]);
     await expect(resolveAiDestination("openai-compatible", url, { resolver: async () => ["8.8.8.8", "10.0.0.5"] })).rejects.toMatchObject({ kind: "address_not_allowed" });
-    await expect(resolveAiDestination("openai-compatible", url, { allowPrivateNetworks: true, resolver: async () => ["10.0.0.5"] })).rejects.toMatchObject({
-      kind: "address_not_allowed"
-    });
     await expect(resolveAiDestination("anthropic", url, { resolver: async () => [] })).rejects.toMatchObject({ kind: "address_not_allowed" });
     await expect(
       resolveAiDestination("openai-compatible", url, {
@@ -121,50 +170,68 @@ describe("AI provider addresses", () => {
     ).rejects.toMatchObject({ kind: "unreachable" });
   });
 
+  it("keeps Anthropic and Mistral on the public internet even when private networks are allowed", async () => {
+    for (const provider of ["anthropic", "mistral"] as const) {
+      await expect(resolveAiDestination(provider, url, { ...on, resolver: async () => ["10.0.0.5"] })).rejects.toMatchObject({ kind: "address_not_allowed" });
+      await expect(resolveAiDestination(provider, url, { ...on, resolver: async () => ["8.8.8.8"] })).resolves.toEqual(["8.8.8.8"]);
+    }
+  });
+
   it("uses a literal address as it is, without asking DNS", async () => {
     const resolver = async (): Promise<string[]> => {
       throw new Error("must not be called");
     };
     await expect(resolveAiDestination("anthropic", new URL("https://8.8.8.8/v1/messages"), { resolver })).resolves.toEqual(["8.8.8.8"]);
-    await expect(resolveAiDestination("local", new URL("http://192.168.1.20:11434/api/chat"), { allowPrivateNetworks: true, resolver })).resolves.toEqual(["192.168.1.20"]);
-    await expect(resolveAiDestination("local", new URL("http://[::1]:11434/api/chat"), { allowPrivateNetworks: true, resolver })).resolves.toEqual(["::1"]);
-    await expect(resolveAiDestination("local", new URL("http://169.254.169.254/api/chat"), { allowPrivateNetworks: true, resolver })).rejects.toMatchObject({
-      kind: "address_not_allowed"
-    });
+    await expect(resolveAiDestination("local", new URL("http://192.168.1.20:11434/v1/models"), { ...on, resolver })).resolves.toEqual(["192.168.1.20"]);
+    await expect(resolveAiDestination("lm-studio", new URL("http://[::1]:1234/v1/models"), { ...on, resolver })).resolves.toEqual(["::1"]);
+    await expect(resolveAiDestination("local", new URL("http://169.254.169.254/v1/models"), { ...on, resolver })).rejects.toMatchObject({ kind: "address_not_allowed" });
   });
 
-  it("keeps local models switched off unless the server operator allows private networks", async () => {
-    const url = new URL("http://kitchen-pc.local:11434/api/chat");
+  it("keeps models on the owner's own network switched off unless the server operator allows them", async () => {
+    const own = new URL("http://kitchen-pc.local:11434/v1/chat/completions");
     const resolver = async (): Promise<string[]> => ["192.168.1.20"];
-    await expect(resolveAiDestination("local", url, { resolver })).rejects.toMatchObject({ kind: "local_off" });
-    await expect(resolveAiDestination("local", url, { allowPrivateNetworks: false, resolver })).rejects.toMatchObject({ kind: "local_off" });
-    await expect(resolveAiDestination("local", url, { allowPrivateNetworks: true, resolver })).resolves.toEqual(["192.168.1.20"]);
+    for (const provider of ["local", "lm-studio"] as const) {
+      await expect(resolveAiDestination(provider, own, { resolver })).rejects.toMatchObject({ kind: "local_off" });
+      await expect(resolveAiDestination(provider, own, { allowPrivateNetworks: false, resolver })).rejects.toMatchObject({ kind: "local_off" });
+    }
+    await expect(resolveAiDestination("openai-compatible", url, { resolver })).rejects.toMatchObject({ kind: "address_not_allowed" });
+    for (const provider of OWN_NETWORK_KINDS) {
+      await expect(resolveAiDestination(provider, own, { ...on, resolver })).resolves.toEqual(["192.168.1.20"]);
+      await expect(resolveAiDestination(provider, url, { ...on, resolver })).resolves.toEqual(["192.168.1.20"]);
+    }
   });
 
-  it("refuses a local name that resolves to a link-local or metadata address", async () => {
-    const url = new URL("http://kitchen-pc.local:11434/api/chat");
-    for (const answer of [["169.254.169.254"], ["192.168.1.20", "fe80::1"], ["::ffff:169.254.169.254"], []]) {
-      await expect(resolveAiDestination("local", url, { allowPrivateNetworks: true, resolver: async () => answer })).rejects.toMatchObject({
-        kind: "address_not_allowed"
-      });
+  it("refuses a name that resolves to a link-local or metadata address, for all three own-network providers", async () => {
+    const own = new URL("http://kitchen-pc.local:11434/v1/chat/completions");
+    for (const provider of OWN_NETWORK_KINDS) {
+      for (const answer of [["169.254.169.254"], ["192.168.1.20", "fe80::1"], ["::ffff:169.254.169.254"], ["100.100.100.200"], []]) {
+        await expect(resolveAiDestination(provider, own, { ...on, resolver: async () => answer }), `${provider} ${answer.join()}`).rejects.toMatchObject({
+          kind: "address_not_allowed"
+        });
+        await expect(resolveAiDestination(provider, url, { ...on, resolver: async () => answer })).rejects.toMatchObject({ kind: "address_not_allowed" });
+      }
+      await expect(
+        resolveAiDestination(provider, own, {
+          ...on,
+          resolver: async () => {
+            throw new Error("ENOTFOUND");
+          }
+        })
+      ).rejects.toMatchObject({ kind: "unreachable" });
     }
-    await expect(
-      resolveAiDestination("local", url, {
-        allowPrivateNetworks: true,
-        resolver: async () => {
-          throw new Error("ENOTFOUND");
-        }
-      })
-    ).rejects.toMatchObject({ kind: "unreachable" });
   });
 
   it("ties a key to one provider and one host", () => {
     const saved = { provider: "openai-compatible", address: "https://ai.example.test/v1" } as const;
     expect(aiKeyScope(saved)).toBe("openai-compatible|https://ai.example.test");
+    expect(aiKeyScope({ provider: "lm-studio" })).toBe("lm-studio|http://localhost:1234");
+    expect(aiKeyScope({ provider: "mistral" })).toBe("mistral|https://api.mistral.ai");
     expect(aiSettingsChangeClearsKey(saved, { ...saved, address: "https://ai.example.test/v2/" })).toBe(false);
     expect(aiSettingsChangeClearsKey(saved, { ...saved, address: "https://other.example.test/v1" })).toBe(true);
     expect(aiSettingsChangeClearsKey(saved, { ...saved, address: "https://ai.example.test:8443/v1" })).toBe(true);
     expect(aiSettingsChangeClearsKey(saved, { provider: "anthropic" })).toBe(true);
+    expect(aiSettingsChangeClearsKey(saved, { provider: "mistral" })).toBe(true);
+    expect(aiSettingsChangeClearsKey(saved, { provider: "lm-studio", address: saved.address })).toBe(true);
     expect(aiSettingsChangeClearsKey(saved, { ...saved, address: "nonsense" })).toBe(true);
     expect(aiSettingsChangeClearsKey({ provider: "anthropic" }, { provider: "anthropic", address: "ignored" })).toBe(false);
   });

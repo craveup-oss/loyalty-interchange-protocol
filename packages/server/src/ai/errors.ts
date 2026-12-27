@@ -9,19 +9,21 @@ export const AI_ERROR_MESSAGES = {
   no_key: "This AI service needs an API key. Add one in Settings.",
   no_address: "This AI service needs an address. Add one in Settings.",
   address_not_allowed:
-    "That address cannot be used. Use an https:// address on the public internet, or choose the local model for a computer on your own network.",
+    "That address cannot be used. Use an https:// address. Plain http:// works only for a computer on your own network, and only where this server allows it.",
   local_off:
-    "Local models are switched off on this server. Choose a hosted AI service instead, or ask whoever runs this server to switch local models on.",
+    "Models on your own computer or network are switched off on this server. Choose a hosted AI service instead, or ask whoever runs this server to switch them on.",
   redirected: "The AI service address sent us somewhere else, so nothing more was sent. Check the address in Settings.",
   unreachable: "Could not reach the AI service. Check the address and that the service is running.",
+  not_trusted: "The AI service's security certificate could not be checked, so nothing was sent. Check the address in Settings.",
   wrong_key: "The AI service did not accept the API key. Check the key in Settings.",
   not_allowed: "The AI service account is not allowed to do this. Check billing and permissions with the service.",
   not_found: "The AI service did not recognise the model or the address. Check both in Settings.",
+  no_models: "The AI service answered but has no models to offer. Load or download a model there, then try again.",
   rate_limited: "The AI service says you have reached a limit. Wait a minute and try again.",
   busy: "The AI service is overloaded right now. Try again in a few minutes.",
-  timeout: "The AI service took too long to answer. Try again.",
+  timeout: "The AI service took too long to answer. Try again, or raise the timeout in Settings.",
   cancelled: "The request was stopped before it finished.",
-  rejected: "The AI service did not accept the request. Try a different model in Settings.",
+  rejected: "The AI service did not accept the request. Set Thinking to Automatic and Creativity to the middle step, or try a different model.",
   service_error: "Something went wrong with the AI service. Try again in a few minutes.",
   malformed: "The AI service sent back an answer that could not be used. Try again, or pick a different model.",
   cut_off: "The answer was cut off before it finished. Try again, or pick a different model.",
@@ -29,6 +31,7 @@ export const AI_ERROR_MESSAGES = {
   draft_rejected:
     "The draft mentioned something that is not in this guest's details, so it was thrown away. Try again, or use the standard message.",
   monthly_limit: "You have reached this month's limit for AI requests. Raise the limit in Settings, or wait until next month.",
+  timeout_out_of_range: "Set the timeout to a whole number of seconds from 5 to 600, or leave it empty.",
   guidance_too_long: "Keep the \"how we sound\" note under 2,000 characters.",
   note_too_long: "Keep your note for this message under 500 characters.",
   no_restaurant_name: "Add your restaurant's name before drafting a message."

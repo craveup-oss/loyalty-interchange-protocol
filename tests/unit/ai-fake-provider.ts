@@ -1,6 +1,8 @@
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { sendAiRequest, type AiTransport } from "@loyalty-interchange/server";
+import { Type } from "@sinclair/typebox";
+import { afterEach, expect } from "vitest";
+import { AiError, sendAiRequest, type AiTransport } from "@loyalty-interchange/server";
 
 export interface FakeAiRequest {
   method: string;
@@ -85,7 +87,7 @@ export function hostedTransport(publicOrigin: string, fake: FakeAi): AiTransport
 }
 
 /** A transport that fails the test if anything tries to leave. */
-export const noNetwork: Required<AiTransport> = {
+export const noNetwork: Required<Pick<AiTransport, "resolver" | "send">> = {
   resolver: async () => {
     throw new Error("DNS must not be asked");
   },
@@ -93,3 +95,59 @@ export const noNetwork: Required<AiTransport> = {
     throw new Error("nothing may be sent");
   }
 };
+
+export const KEY = "test-key-for-fake-server";
+/** Planted in provider answers; no error or record may ever carry it. */
+export const MARKER = "RAW-PROVIDER-TEXT-MUST-NOT-LEAK";
+export const ask = { system: "You are terse.", prompt: "Say hello." };
+export const shape = { name: "greeting", schema: Type.Object({ greeting: Type.String() }, { additionalProperties: false }) };
+export const shapeAsJson = { type: "object", properties: { greeting: { type: "string" } }, required: ["greeting"], additionalProperties: false };
+
+/** Starts fakes that are closed again after each test. */
+export function useFakes(): (reply: (request: FakeAiRequest, index: number) => FakeAiReply) => Promise<FakeAi> {
+  const open: FakeAi[] = [];
+  afterEach(async () => {
+    await Promise.all(open.splice(0).map((server) => server.close()));
+  });
+  return async (reply) => {
+    const server = await startFakeAi(reply);
+    open.push(server);
+    return server;
+  };
+}
+
+export const anthropicAnswer = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: "msg_fake",
+  type: "message",
+  role: "assistant",
+  model: "claude-opus-5-6",
+  content: [
+    { type: "thinking", thinking: "" },
+    { type: "text", text: "first block" },
+    { type: "text", text: "Hello there." }
+  ],
+  stop_reason: "end_turn",
+  usage: { input_tokens: 21, output_tokens: 7 },
+  ...overrides
+});
+
+export const chatAnswer = (overrides: Record<string, unknown> = {}, message: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: "chatcmpl-fake",
+  object: "chat.completion",
+  model: "house-model-1",
+  choices: [{ index: 0, message: { role: "assistant", content: "Hello there.", ...message }, finish_reason: "stop" }],
+  usage: { prompt_tokens: 12, completion_tokens: 4, total_tokens: 16 },
+  ...overrides
+});
+
+/** The failure kind, after checking that nothing the provider said travelled with it. */
+export async function kindOf(run: Promise<unknown>): Promise<string> {
+  try {
+    await run;
+  } catch (error) {
+    expect(JSON.stringify(error, Object.getOwnPropertyNames(error as object))).not.toContain(MARKER);
+    expect((error as Error).cause).toBeUndefined();
+    return error instanceof AiError ? error.kind : `other: ${String(error)}`;
+  }
+  return "no error";
+}

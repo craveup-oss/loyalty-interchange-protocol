@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   AI_ERROR_MESSAGES,
+  aiConnectionFingerprint,
+  aiCurrentTest,
   aiMonthStart,
   createAiService,
   describeAiDataFlow,
@@ -85,37 +87,57 @@ async function setup(reply: (index: number) => FakeAiReply, initial: Partial<AiS
 }
 
 describe("where data goes", () => {
-  it("names Anthropic for the hosted provider, whatever address is typed", () => {
-    const flow = describeAiDataFlow({ provider: "anthropic", address: "http://192.168.1.20" });
-    expect(flow).toMatchObject({ host: "api.anthropic.com", staysOnOwnNetwork: false });
-    expect(flow.destination).toBe("Sent to Anthropic at api.anthropic.com, outside your network.");
+  const selfHosted = { allowPrivateNetworks: true };
+
+  it("names Anthropic and Mistral for the hosted providers, whatever address is typed", () => {
+    const anthropic = describeAiDataFlow({ provider: "anthropic", address: "http://192.168.1.20" }, selfHosted);
+    expect(anthropic).toMatchObject({ host: "api.anthropic.com", staysOnOwnNetwork: false });
+    expect(anthropic.destination).toBe("Sent to Anthropic at api.anthropic.com, outside your network.");
+    const mistral = describeAiDataFlow({ provider: "mistral", address: "http://localhost" });
+    expect(mistral).toMatchObject({ host: "api.mistral.ai", staysOnOwnNetwork: false });
+    expect(mistral.destination).toBe("Sent to Mistral, a company in France, at api.mistral.ai, outside your network.");
   });
 
   it("names the host of an OpenAI-compatible service", () => {
-    const flow = describeAiDataFlow({ provider: "openai-compatible", address: "https://gateway.example.test/v1" });
-    expect(flow).toMatchObject({ host: "gateway.example.test", staysOnOwnNetwork: false });
-    expect(flow.destination).toBe("Sent to gateway.example.test, outside your network.");
+    for (const policy of [undefined, selfHosted]) {
+      const flow = describeAiDataFlow({ provider: "openai-compatible", address: "https://gateway.example.test/v1" }, policy);
+      expect(flow).toMatchObject({ host: "gateway.example.test", staysOnOwnNetwork: false });
+      expect(flow.destination).toBe("Sent to gateway.example.test, outside your network.");
+    }
   });
 
   it.each([
-    [undefined, "localhost"],
-    ["http://192.168.1.20:11434", "192.168.1.20"],
-    ["http://kitchen-pc.local:11434", "kitchen-pc.local"]
-  ])("says a local model at %s stays on the owner's network", (address, host) => {
-    const flow = describeAiDataFlow({ provider: "local", ...(address ? { address } : {}) });
+    ["local", undefined, "localhost"],
+    ["local", "http://192.168.1.20:11434", "192.168.1.20"],
+    ["lm-studio", undefined, "localhost"],
+    ["lm-studio", "http://kitchen-pc.local:1234", "kitchen-pc.local"],
+    ["openai-compatible", "http://192.168.1.20:8080/v1", "192.168.1.20"]
+  ] as const)("says %s at %s stays on the owner's network", (provider, address, host) => {
+    const flow = describeAiDataFlow({ provider, ...(address ? { address } : {}) }, selfHosted);
     expect(flow).toMatchObject({ host, staysOnOwnNetwork: true });
-    expect(flow.destination).toBe(`This stays on your own network. Drafts are written by the model at ${host}.`);
+    expect(flow.destination).toBe(`This stays on your own network. The writing is done by the model at ${host}.`);
   });
 
-  it("names the host when the local model is not actually local", () => {
-    const flow = describeAiDataFlow({ provider: "local", address: "https://ollama.example.test" });
-    expect(flow).toMatchObject({ host: "ollama.example.test", staysOnOwnNetwork: false });
-    expect(flow.destination).toBe("Sent to ollama.example.test, outside your network, even though the local model is chosen.");
+  it("names the host when a model chosen as the owner's own is not actually on their network", () => {
+    for (const provider of ["local", "lm-studio"] as const) {
+      const flow = describeAiDataFlow({ provider, address: "https://models.example.test" }, selfHosted);
+      expect(flow).toMatchObject({ host: "models.example.test", staysOnOwnNetwork: false });
+      expect(flow.destination).toBe("Sent to models.example.test, outside your network, even though a model on your own hardware is chosen.");
+    }
+  });
+
+  it("says nothing is sent where this server keeps the owner's own network switched off", () => {
+    for (const settings of [{ provider: "local" }, { provider: "lm-studio", address: "http://192.168.1.20:1234" }, { provider: "openai-compatible", address: "http://10.0.0.5/v1" }] as const) {
+      const flow = describeAiDataFlow(settings);
+      expect(flow.host).toBeUndefined();
+      expect(flow.staysOnOwnNetwork).toBe(false);
+      expect(flow.destination).toBe("Nothing is sent: models on your own computer or network are switched off on this server.");
+    }
   });
 
   it("says nothing is sent while the address cannot be used", () => {
-    for (const settings of [{ provider: "openai-compatible" }, { provider: "openai-compatible", address: "http://10.0.0.5/v1" }, { provider: "local", address: "nonsense" }] as const) {
-      const flow = describeAiDataFlow(settings);
+    for (const settings of [{ provider: "openai-compatible" }, { provider: "local", address: "nonsense" }, { provider: "lm-studio", address: "http://169.254.169.254" }] as const) {
+      const flow = describeAiDataFlow(settings, selfHosted);
       expect(flow.host).toBeUndefined();
       expect(flow.staysOnOwnNetwork).toBe(false);
       expect(flow.destination).toBe("Nothing is sent yet: the address in Settings is missing or cannot be used.");
@@ -124,15 +146,28 @@ describe("where data goes", () => {
 
   it("lists what leaves for a draft and what never does", () => {
     const hosted = describeAiDataFlow({ provider: "anthropic" });
+    expect(hosted.leaves).toHaveLength(2);
     expect(hosted.leaves.join(" ")).toMatch(/first name/);
     expect(hosted.leaves.join(" ")).toMatch(/visited/);
     expect(hosted.leaves.join(" ")).toMatch(/days since their last visit/);
     expect(hosted.leaves.join(" ")).toMatch(/reward/);
     expect(hosted.leaves.join(" ")).toMatch(/restaurant's name/);
     const never = hosted.neverLeaves.join(" ");
-    for (const word of ["email", "phone", "birthdays", "member numbers", "ledger", "API keys"]) expect(never).toContain(word);
-    expect(never).toContain("only to that service");
+    for (const word of ["email", "phone", "birthdays", "member numbers", "ledger", "API keys", "stay in your database"]) expect(never).toContain(word);
+    expect(never).toContain("The key for this AI service is sent only to that service");
+    expect(describeAiDataFlow({ provider: "mistral" }).neverLeaves.join(" ")).toContain("The key for this AI service is sent only to that service");
     expect(describeAiDataFlow({ provider: "local" }).neverLeaves.join(" ")).toContain("needs no key");
+    expect(describeAiDataFlow({ provider: "lm-studio" }).neverLeaves.join(" ")).toContain("A key you add for this AI service is sent only to that service");
+    expect(describeAiDataFlow({ provider: "openai-compatible" }).neverLeaves.join(" ")).toContain("A key you add");
+  });
+
+  it("adds the daily note only while the owner has it switched on, and says it carries no names", () => {
+    expect(describeAiDataFlow({ provider: "anthropic", dailyNoteWithAi: false }).leaves.join(" ")).not.toContain("daily note");
+    const flow = describeAiDataFlow({ provider: "anthropic", dailyNoteWithAi: true });
+    expect(flow.leaves).toHaveLength(3);
+    expect(flow.leaves[2]).toBe(
+      "For the daily note on Home: how many visits you had in the last 7 days and in the week before, and how many guests are close to a reward. No names, and nothing about any one guest."
+    );
   });
 });
 
@@ -247,45 +282,86 @@ describe("AI service", () => {
 
   it("tests the saved connection, or one the owner has typed but not saved, even while AI is off", async () => {
     const { service, server, usage, keys } = await setup(() => chat("OK"), { enabled: false });
-    expect(await service.testConnection()).toEqual({ ok: true, value: { model: "house-model-1", responseMs: 0 } });
+    const saved = await service.testConnection();
+    expect(saved).toMatchObject({ ok: true, value: { model: "house-model-1", responseMs: 0 } });
+    expect(saved.toSave).toEqual({
+      fingerprint: aiConnectionFingerprint({ provider: "openai-compatible", address: `${HOSTED}/v1`, model: "house-model-1" }),
+      at: "2026-12-26T18:30:00.000Z",
+      ok: true,
+      model: "house-model-1",
+      responseMs: 0
+    });
     expect(usage.entries).toMatchObject([{ task: "connection_test", ok: true }]);
 
-    const typed = await service.testConnection({ settings: { provider: "openai-compatible", address: `${HOSTED}/v1`, model: "other-model" }, apiKey: "typed-key-not-saved" });
+    const candidate = { provider: "openai-compatible", address: `${HOSTED}/v1`, model: "other-model", thinking: "off", creativity: "precise" } as const;
+    const typed = await service.testConnection({ settings: candidate, apiKey: "typed-key-not-saved" });
     expect(typed.ok).toBe(true);
+    expect(typed.toSave?.fingerprint).toBe(aiConnectionFingerprint(candidate));
     expect(server.requests[1]?.headers.authorization).toBe("Bearer typed-key-not-saved");
-    expect(server.bodies()[1]?.["model"]).toBe("other-model");
+    expect(server.bodies()[1]).toMatchObject({ model: "other-model", reasoning_effort: "none", temperature: 0.2 });
     expect(keys.asked).toHaveLength(1);
   });
 
-  it("gives a plain reason when the connection test fails or nothing is set up", async () => {
+  it("gives a plain reason, and a result to remember, when the connection test fails", async () => {
     const { service, set } = await setup(() => ({ status: 401, body: {} }));
-    expect(await service.testConnection()).toEqual({ ok: false, reason: "wrong_key", message: AI_ERROR_MESSAGES.wrong_key });
+    const failed = await service.testConnection();
+    expect(failed).toMatchObject({ ok: false, reason: "wrong_key", message: AI_ERROR_MESSAGES.wrong_key });
+    expect(failed.toSave).toMatchObject({ ok: false, reason: "wrong_key", at: "2026-12-26T18:30:00.000Z" });
+    expect(aiCurrentTest({ enabled: true, provider: "openai-compatible", address: `${HOSTED}/v1`, model: "house-model-1", lastTest: failed.toSave })).toEqual(failed.toSave);
+    expect(aiCurrentTest({ enabled: true, provider: "openai-compatible", address: `${HOSTED}/v1`, model: "another", lastTest: failed.toSave })).toBeUndefined();
+
+    const refused = await service.testConnection({ settings: { provider: "lm-studio" } });
+    expect(refused).toMatchObject({ ok: false, reason: "local_off", toSave: { ok: false, reason: "local_off" } });
+
     set(undefined);
-    expect(await service.testConnection()).toMatchObject({ ok: false, reason: "off" });
+    expect(await service.testConnection()).toEqual({ ok: false, reason: "off", message: AI_ERROR_MESSAGES.off });
     expect(await service.listModels()).toMatchObject({ ok: false, reason: "off" });
   });
 
-  it("lists models for the saved or typed provider", async () => {
-    const { service } = await setup(() => ({ body: { data: [{ id: "house-model-1" }] } }));
-    expect(await service.listModels()).toEqual({ ok: true, value: { source: "live", models: [{ id: "house-model-1", name: "house-model-1" }] } });
-    const builtIn = await service.listModels({ settings: { provider: "anthropic" } });
-    expect(builtIn).toMatchObject({ ok: true, value: { source: "built_in" } });
+  it("lists models live for the saved or typed provider, and never offers a list of its own", async () => {
+    const { service, server, keys } = await setup(() => ({ body: { data: [{ id: "house-model-1" }] } }));
+    expect(await service.listModels()).toEqual({ ok: true, value: { models: [{ id: "house-model-1", name: "house-model-1" }] } });
+    expect(await service.listModels({ settings: { provider: "anthropic" } })).toEqual({
+      ok: false,
+      reason: "no_key",
+      message: "Could not list the models. This AI service needs an API key. Add one in Settings."
+    });
+    expect(await service.listModels({ settings: { provider: "local" } })).toMatchObject({ ok: false, reason: "local_off" });
+    expect(await service.listModels({ settings: { provider: "openai-compatible", address: "http://192.168.1.20/v1" } })).toMatchObject({ ok: false, reason: "local_off" });
+    expect(keys.asked).toEqual(["openai-compatible|https://ai.example.test", "anthropic|https://api.anthropic.com"]);
+    expect(server.requests).toHaveLength(1);
   });
 
-  it("keeps local models off unless the server operator switched them on", async () => {
-    const server = await startFakeAi(() => ({ body: { model: "gemma4", message: { content: JSON.stringify(draftText) }, done_reason: "stop", prompt_eval_count: 5, eval_count: 6 } }));
+  it("says clearly why the models could not be listed", async () => {
+    const empty = await setup(() => ({ body: { object: "list", data: [] } }));
+    expect(await empty.service.listModels()).toEqual({
+      ok: false,
+      reason: "no_models",
+      message: "Could not list the models. The AI service answered but has no models to offer. Load or download a model there, then try again."
+    });
+    const down = await setup(() => ({ status: 503, body: {} }));
+    expect((await down.service.listModels()).ok).toBe(false);
+    expect(((await down.service.listModels()) as { message: string }).message).toBe(`Could not list the models. ${AI_ERROR_MESSAGES.busy}`);
+  });
+
+  it("keeps models on the owner's own hardware off unless the server operator switched them on", async () => {
+    const server = await startFakeAi(() => chat(draftText, { prompt_tokens: 5, completion_tokens: 6 }));
     open.push(server);
-    const settings = { read: async (): Promise<AiSettings> => ({ enabled: true, provider: "local", address: server.url, model: "gemma4" }) };
     const keys = keyFor("unused");
     const usage = new RememberingUsage();
-    const off = createAiService({ settings, keys, usage, transport: { resolver: noNetwork.resolver } });
-    expect(await off.draftGuestMessage(guest)).toEqual({ ok: false, reason: "local_off", message: AI_ERROR_MESSAGES.local_off });
+    for (const provider of ["local", "lm-studio"] as const) {
+      const settings = { read: async (): Promise<AiSettings> => ({ enabled: true, provider, address: server.url, model: "gemma4" }) };
+      const off = createAiService({ settings, keys, usage, transport: { resolver: noNetwork.resolver } });
+      expect(await off.draftGuestMessage(guest)).toEqual({ ok: false, reason: "local_off", message: AI_ERROR_MESSAGES.local_off });
+    }
     expect(server.requests).toHaveLength(0);
+    expect(keys.asked).toHaveLength(0);
 
+    const settings = { read: async (): Promise<AiSettings> => ({ enabled: true, provider: "local", address: server.url, model: "gemma4" }) };
     const on = createAiService({ settings, keys, usage, allowPrivateNetworks: true, transport: { resolver: noNetwork.resolver } });
     expect((await on.draftGuestMessage(guest)).ok).toBe(true);
     expect(keys.asked).toHaveLength(0);
-    expect(usage.entries).toMatchObject([{ provider: "local", model: "gemma4", inputTokens: 5, outputTokens: 6 }]);
+    expect(usage.entries).toMatchObject([{ provider: "local", model: "house-model-1", inputTokens: 5, outputTokens: 6 }]);
     expect(usage.entries[0]?.durationMs).toBeGreaterThanOrEqual(0);
   });
 });

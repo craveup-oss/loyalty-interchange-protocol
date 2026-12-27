@@ -57,6 +57,7 @@ export function recordAiUsage(provider: AiProvider, { task, sink, now }: AiUsage
     kind: provider.kind,
     model: provider.model,
     host: provider.host,
+    timeoutMs: provider.timeoutMs,
     listModels: (options) => provider.listModels(options),
     async generate(request) {
       const started = now();

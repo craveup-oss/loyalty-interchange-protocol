@@ -71,7 +71,7 @@ describe("the marketing answer when guests share an address or number", () => {
   it.each([false, true])("is no for an email address that opted out, with contact details %s", (shared) => {
     for (const id of ["sam", "uma", "eve"]) {
       const text = ask(refs.refFor(id), shared);
-      expect(text).toContain("Marketing messages: no. Another guest with the same email address said no.");
+      expect(text).toContain("Marketing messages: no. Another guest with the same email address or phone number said no.");
       expect(text).not.toMatch(/^Marketing messages: yes/m);
     }
     const list = worthALook(summaryWith(shared), { shareContactDetails: shared, refs }, undefined, 100).split("\n");
@@ -91,6 +91,71 @@ describe("the marketing answer when guests share an address or number", () => {
     const tess = ask(refs.refFor("two"), true);
     expect(tess).toContain("Email: not one plain address. The owner can see it in Admin.");
     expect(tess).not.toContain("example.test");
+  });
+});
+
+interface Contact { email?: string; phone?: string }
+/** What an assistant hears about Kim, who said yes, when Lee said no. */
+function besideARefusal(kim: Contact, lee: Contact, shareContactDetails: boolean): string {
+  const profile = (member_id: string, contact: Contact, marketing: boolean) =>
+    ({ member_id, display_name: `${member_id} Osei`, ...contact, consent: { marketing, source: "signup" } });
+  const summary = summarizeGuests(parseGuestSnapshot({
+    generated_at: "2026-12-26T18:00:00.000Z",
+    program: { name: "Corner Rewards", earning: { rate: { unit: "stamps" } }, rewards: [] },
+    members: ["Kim", "Lee"].map((id) => ({
+      member: { member_id: id, status: "active", joined_at: "2026-10-01T16:00:00.000Z" }, balance: { unit: "stamps", available: 0 }
+    })),
+    ledger: [], issued_rewards: [],
+    customer_data: { profiles: [profile("Kim", kim, true), profile("Lee", lee, false)] }
+  }, shareContactDetails));
+  return oneGuest(summary, "Kim", { shareContactDetails, refs });
+}
+
+describe("a no at the same contact, typed another way", () => {
+  it.each([
+    ["+33 6 12 34 56 78", "06 12 34 56 78"], ["+61 412 345 678", "0412 345 678"], ["+971 50 123 4567", "050 123 4567"],
+    ["+34 612 345 678", "612 345 678"], ["+47 22 12 34 56", "22 12 34 56"], ["+82 10-1234-5678", "010-1234-5678"],
+    ["555 010 0141", "555 010 0141 x12"], ["555 010 0141", "555.010.0141 ext. 2"], ["010-0141", "(555) 010-0141"],
+    ["555 010 0141", "555 010 0141 / 555 010 0199"], ["555 010 0141", "555 010 0141 555 010 0199"],
+    ["555 010 0141", "\uFF15\uFF15\uFF15 \uFF10\uFF11\uFF10 \uFF10\uFF11\uFF14\uFF11"],
+    ["050 123 4567", "\u0660\u0665\u0660 \u0661\u0662\u0663 \u0664\u0665\u0666\u0667"]
+  ])("counts for %s and %s", (kim, lee) => {
+    for (const [mine, theirs] of [[kim, lee], [lee, kim]]) {
+      for (const shared of [false, true]) {
+        const text = besideARefusal({ email: "kim@example.test", phone: mine! }, { phone: theirs! }, shared);
+        expect(text).toContain("Marketing messages: by email only.");
+        expect(text).not.toContain("kim@example.test");
+      }
+    }
+  });
+
+  it.each([
+    ["fam@example.test", "Fam\u200B@example.test"], ["fam@example.test", "\uFF26am@example.test"],
+    ["fam@example.test", "fam@example.test/x@example.test"], ["fam@example.test", "Lee <fam@example.test>"], ["fam@example.test", "fam@example.test."]
+  ])("counts for %s and %j", (kim, lee) => {
+    for (const [mine, theirs] of [[kim, lee], [lee, kim]]) {
+      for (const shared of [false, true]) {
+        const text = besideARefusal({ email: mine! }, { email: theirs! }, shared);
+        expect(text).toContain("Marketing messages: no.");
+        expect(text).not.toContain("example.test");
+      }
+    }
+  });
+
+  it("does not count for a different number or address", () => {
+    const text = besideARefusal({ email: "kim@example.test", phone: "555 010 0141" }, { email: "lee@example.test", phone: "555 010 0142" }, true);
+    expect(text).toContain("Marketing messages: yes.");
+    expect(text).toContain("Email: <guest_text>kim@example.test</guest_text>");
+  });
+
+  it("is a no when the guest has no email address to use instead", () => {
+    expect(besideARefusal({ phone: "555 010 0141" }, { phone: "555 010 0141" }, false)).toContain("Marketing messages: no.");
+  });
+
+  it("checks for one plain address after hidden and lookalike characters are gone", () => {
+    const two = besideARefusal({ email: "kim@example.test\uFF0Cother" }, {}, true);
+    expect(two).toContain("Email: not one plain address.");
+    expect(besideARefusal({ email: "kim\u200B@example.test" }, {}, true)).toContain("Email: <guest_text>kim@example.test</guest_text>");
   });
 });
 
@@ -131,7 +196,7 @@ describe("looking a guest up", () => {
 
   it("says a last name was not checked, whether or not it is right", () => {
     const warning = "Matched by first name only. The last name was not checked, so make sure this is the right guest.";
-    for (const query of ["Ana Lopez", "Ana Somebody"]) expect(ask(query, false)).toContain(warning);
+    for (const query of ["Ana Lopez", "Ana Somebody", "Lopez, Ana", "Somebody,Ana"]) expect(ask(query, false)).toContain(warning);
     for (const query of ["Ana", refs.refFor("ana")]) expect(ask(query, false)).not.toContain(warning);
     expect(ask("1 555 010 0142", true)).not.toContain(warning);
     expect(oneGuest(named(["Maya Chen", "Maya Okafor"]), "Maya Chen", options)).toContain(warning);
@@ -150,7 +215,7 @@ describe("looking a guest up", () => {
 
   it("goes by email address or phone number only for a guest whose contact details may be given", () => {
     expect(ask("ANA@example.test", true)).toContain(`(reference ${refs.refFor("ana")})`);
-    expect(ask("1 555 010 0142", true)).toContain(`(reference ${refs.refFor("ana")})`);
+    for (const typed of ["1 555 010 0142", "555-010-0142"]) expect(ask(typed, true)).toContain(`(reference ${refs.refFor("ana")})`);
     for (const held of ["family@example.test", "lee@example.test", "ben@example.test", "+1 555 010 0141", "+1 555 010 0143"]) {
       expect(ask(held, true)).toContain("No guest matches");
     }

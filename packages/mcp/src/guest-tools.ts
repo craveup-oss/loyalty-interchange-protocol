@@ -4,6 +4,7 @@ import {
   amountOf, attentionKinds, calendarDays, guestAdvice, kindLabels,
   type AttentionKind, type GuestFacts, type GuestSummary
 } from "./guest-rules.js";
+import { digitsOf, plainText } from "./plain-text.js";
 import { GUEST_TEXT_NOTICE, firstNameOf, guestText, inert, isGuestRef, type GuestRefs } from "./guest-text.js";
 
 const WHERE_RESULTS_GO = "Results go to the AI app you use and to whoever runs it.";
@@ -29,12 +30,12 @@ function nameOf({ name }: GuestFacts): string {
 /** A guest is named by first name and a reference for this session, never by their ID. */
 const labelOf = (guest: GuestFacts, { refs }: GuestToolOptions) => `${nameOf(guest)} (reference ${refs.refFor(guest.memberId)})`;
 
-function marketingOf({ status, marketingConsent, emailRefused, phoneRefused }: GuestFacts): { answer: "yes" | "no" | "not asked" | "by email only"; note: string } {
+function marketingOf({ status, marketingConsent, refused }: GuestFacts): { answer: "yes" | "no" | "not asked" | "by email only"; note: string } {
   if (status === "closed") return { answer: "no", note: "Closed accounts get no marketing messages." };
   if (marketingConsent === false) return { answer: "no", note: "No permission for marketing messages." };
-  if (emailRefused) return { answer: "no", note: "Another guest with the same email address said no." };
+  if (refused === "all") return { answer: "no", note: "Another guest with the same email address or phone number said no." };
   if (marketingConsent === undefined) return { answer: "not asked", note: "No marketing permission on record. Ask before sending offers." };
-  return phoneRefused
+  return refused === "phone"
     ? { answer: "by email only", note: "Another guest with the same phone number said no, so do not text or call with offers." }
     : { answer: "yes", note: "Agreed to marketing messages." };
 }
@@ -65,16 +66,15 @@ export function worthALook(summary: GuestSummary, options: GuestToolOptions, kin
   ].join("\n");
 }
 
-const emailKey = (value: string | undefined) => value?.trim().toLowerCase() || undefined;
-const phoneKey = (value: string | undefined) => value?.replace(/\D/g, "") || undefined;
-const shares = (mine: string | undefined, theirs: string | undefined) => mine !== undefined && mine === theirs;
+/** The same number with or without a country code. Shorter numbers must match in full. */
+const sameNumber = (left: string, right: string) => left !== "" && left.slice(-10) === right.slice(-10);
 /** As in Admin: a comma or bracket could add a second person to an email. */
 const ONE_ADDRESS = /^[^\s,;:<>()"@]+@[^\s,;:<>()"@]+$/;
 
 /** Why a guest's contact details stay out of a result, if they do. */
 function heldBack(guest: GuestFacts): string | undefined {
   if (guest.status === "closed" || guest.marketingConsent !== true) return "This guest has not agreed to marketing messages.";
-  return guest.emailRefused || guest.phoneRefused
+  return guest.refused
     ? "Another guest with the same email address or phone number said no to marketing messages."
     : undefined;
 }
@@ -83,10 +83,11 @@ function contactLines(guest: GuestFacts, { shareContactDetails }: GuestToolOptio
   if (!shareContactDetails) return ["Contact details: not shared. The owner can turn them on for the assistant."];
   const reason = heldBack(guest);
   if (reason) return [`Contact details: held back. ${reason} The owner can see them in Admin.`];
+  const email = plainText(guest.email);
   const written = (value: string | undefined) => value ? guestText(value) : "none on record";
   return [
     `Full name: ${written(guest.name)}`,
-    `Email: ${guest.email && !ONE_ADDRESS.test(guest.email.trim()) ? "not one plain address. The owner can see it in Admin." : written(guest.email)}`,
+    `Email: ${email && !ONE_ADDRESS.test(email) ? "not one plain address. The owner can see it in Admin." : written(email)}`,
     `Phone: ${written(guest.phone)}`,
     `Birth date: ${guest.birthDate && /^\d{4}-\d{2}-\d{2}$/.test(guest.birthDate) ? guest.birthDate : written(guest.birthDate)}`
   ];
@@ -119,18 +120,18 @@ function describeGuest(guest: GuestFacts, summary: GuestSummary, options: GuestT
 }
 
 export function oneGuest(summary: GuestSummary, query: string, options: GuestToolOptions): string {
-  const wanted = query.trim().toLowerCase();
+  const wanted = plainText(query).toLowerCase();
   const none = "No guest matches that reference or first name. For guests worth a look, call lip_guests_worth_a_look.";
   if (!wanted) return none;
   const byReference = isGuestRef(wanted);
   // Only what a result may show can be searched, so a search cannot test a last name or a held-back address.
-  const [firstWord = "", ...otherWords] = inert(wanted).split(" ");
+  const firstName = firstNameOf(wanted) ?? "";
   const nameIn = ({ name }: GuestFacts) => firstNameOf(name)?.toLowerCase() ?? "";
-  const partial = byReference || firstWord === "" ? [] : summary.guests.filter((guest) => nameIn(guest).includes(firstWord));
-  const exact = partial.filter((guest) => nameIn(guest) === firstWord);
+  const partial = byReference || firstName === "" ? [] : summary.guests.filter((guest) => nameIn(guest).includes(firstName));
+  const exact = partial.filter((guest) => nameIn(guest) === firstName);
   const named = new Set(exact.length > 0 ? exact : partial);
   const byContact = (guest: GuestFacts) => options.shareContactDetails && !heldBack(guest)
-    && (shares(emailKey(wanted), emailKey(guest.email)) || shares(phoneKey(wanted), phoneKey(guest.phone)));
+    && (wanted === plainText(guest.email).toLowerCase() || sameNumber(digitsOf(wanted), digitsOf(guest.phone)));
   const found = summary.guests.filter((guest) => byReference
     ? options.refs.refFor(guest.memberId) === wanted
     : named.has(guest) || byContact(guest));
@@ -139,7 +140,7 @@ export function oneGuest(summary: GuestSummary, query: string, options: GuestToo
   }
   if (found.length === 0) return none;
   // Said whether or not the last name is right, so it tells the assistant nothing about it.
-  const caution = named.size > 0 && otherWords.length > 0
+  const caution = named.size > 0 && /[\s,]/.test(wanted)
     ? ["Matched by first name only. The last name was not checked, so make sure this is the right guest."]
     : [];
   if (found.length === 1) return describeGuest(found[0]!, summary, options, caution);
@@ -178,7 +179,7 @@ export function registerGuestTools(server: McpServer, options: GuestToolOptions,
   server.registerTool(
     "lip_guests_worth_a_look",
     {
-      description: `List the guests a message or a hello could bring back, and why: close to a reward, gone quiet, or holding a reward they have not used. Uses the same rules as Admin Home. Read-only. Gives first name, visit facts, reward progress and each guest's marketing yes or no; never a guest ID, email address, phone number or birth date. ${WHERE_RESULTS_GO}`,
+      description: `List the guests a message or a hello could bring back, and why: close to a reward, gone quiet, or holding a reward they have not used. Uses the same rules as Admin Home. Read-only. Gives first name, visit facts, reward progress and each guest's marketing answer; never a guest ID, email address, phone number or birth date. ${WHERE_RESULTS_GO}`,
       inputSchema: z.object({
         kind: z.enum(attentionKinds as [AttentionKind, ...AttentionKind[]]).optional()
           .describe("Only one kind: one-away (close to a reward), quiet (stopped coming), reward-ready (has an unused reward)"),

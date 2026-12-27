@@ -3,8 +3,9 @@
  * the same thing about a guest. Admin keeps its own copy in
  * apps/admin/src/home/home-summary.ts and guests/guest-overview.ts;
  * apps/admin/src/home/assistant-rules.test.ts fails as soon as the two disagree.
- * No imports, so the browser can use this file too.
+ * It imports only plain-text.ts, so the browser can use this file too.
  */
+import { addressesIn, numbersIn } from "./plain-text.js";
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -66,9 +67,10 @@ export interface GuestSnapshot {
   refused_contacts?: RefusedContacts;
 }
 
-/** IDs of guests whose email address or phone number belongs to someone who said no to marketing. */
+/** IDs of guests who share an email address or phone number with someone who said no to marketing. */
 export interface RefusedContacts {
-  email: string[];
+  /** No marketing at all: the email address is refused, or the phone number is and there is no address. */
+  all: string[];
   phone: string[];
 }
 
@@ -95,9 +97,8 @@ export interface GuestFacts {
   birthDate?: string;
   /** Undefined when nothing is on record, which is not the same as "no". */
   marketingConsent?: boolean;
-  /** Someone at this guest's email address said no, so it gets no marketing email. */
-  emailRefused: boolean;
-  phoneRefused: boolean;
+  /** What a no from another guest at the same address or number rules out. */
+  refused?: "all" | "phone";
   balance: { unit: string; available: number };
   visits: Visit[];
   firstVisitAt?: string;
@@ -193,15 +194,6 @@ function profileFinder({ customer_data: { profiles } }: GuestSnapshot): (guest: 
   return ({ member }) => member.identities?.some(({ issuer }) => issuer === "lip-erasure") ? undefined : byId.get(member.member_id);
 }
 
-/** A field can hold several addresses, and a no covers each of them. */
-const addressesIn = (email: string | undefined) => (email ?? "").toLowerCase().split(/[\s,;:<>()"]+/).filter((part) => part.includes("@"));
-
-/** The last ten digits, so a number matches with or without its country code. */
-function numbersIn(phone: string | undefined): string[] {
-  const digits = (phone ?? "").replace(/\D/g, "").slice(-10);
-  return digits ? [digits] : [];
-}
-
 /** A no wins for everyone who shares the address or number it came from. */
 export function refusedContacts(snapshot: GuestSnapshot): RefusedContacts {
   const profileOf = profileFinder(snapshot);
@@ -212,9 +204,11 @@ export function refusedContacts(snapshot: GuestSnapshot): RefusedContacts {
   const saidNo = contacts.filter(({ consent }) => consent === false);
   const emails = new Set(saidNo.flatMap((contact) => contact.emails));
   const phones = new Set(saidNo.flatMap((contact) => contact.phones));
+  const byEmail = contacts.filter((contact) => contact.emails.some((address) => emails.has(address)));
+  const byPhone = contacts.filter((contact) => contact.phones.some((number) => phones.has(number)));
   return {
-    email: contacts.filter((contact) => contact.emails.some((address) => emails.has(address))).map(({ id }) => id),
-    phone: contacts.filter((contact) => contact.phones.some((number) => phones.has(number))).map(({ id }) => id)
+    all: [...byEmail, ...byPhone.filter((contact) => contact.emails.length === 0)].map(({ id }) => id),
+    phone: byPhone.map(({ id }) => id)
   };
 }
 
@@ -233,7 +227,7 @@ function attentionFor(guest: Omit<GuestFacts, "attention">, unused: string[], no
   return { kind: "one-away", reason: `${balance.unit === "stamps" ? "1 visit" : "About 1 visit"} away from: ${next.name}` };
 }
 
-function factsFor({ member, balance }: Member, visits: Visit[], profile: Profile | undefined, unused: string[], refused: { emailRefused: boolean; phoneRefused: boolean }, snapshot: GuestSnapshot, now: number): GuestFacts {
+function factsFor({ member, balance }: Member, visits: Visit[], profile: Profile | undefined, unused: string[], refused: GuestFacts["refused"], snapshot: GuestSnapshot, now: number): GuestFacts {
   const { attributes } = member;
   const recordedName = typeof attributes?.name === "string" && attributes.name.trim() ? attributes.name : undefined;
   const name = profile?.display_name ?? recordedName;
@@ -251,7 +245,7 @@ function factsFor({ member, balance }: Member, visits: Visit[], profile: Profile
     ...(phone ? { phone } : {}),
     ...(profile?.birth_date ? { birthDate: profile.birth_date } : {}),
     ...(consent === undefined ? {} : { marketingConsent: consent }),
-    ...refused,
+    ...(refused ? { refused } : {}),
     balance: { unit: balance.unit, available: balance.available },
     visits,
     ...(first && last ? { firstVisitAt: new Date(first.at).toISOString(), lastVisitAt: new Date(last.at).toISOString() } : {}),
@@ -271,8 +265,8 @@ export function summarizeGuests(snapshot: GuestSnapshot): GuestSummary {
   const visitsByGuest = groupBy(visits, ({ memberId }) => memberId);
   const profileOf = profileFinder(snapshot);
   const refused = snapshot.refused_contacts ?? refusedContacts(snapshot);
-  const emailRefused = new Set(refused.email);
-  const phoneRefused = new Set(refused.phone);
+  const refusedAll = new Set(refused.all);
+  const refusedPhone = new Set(refused.phone);
   const rewardNames = new Map(snapshot.program.rewards.map(({ reward_id, name }) => [reward_id, name]));
   // Rewards already given to a guest that can still be used.
   const unused = groupBy(
@@ -287,7 +281,7 @@ export function summarizeGuests(snapshot: GuestSnapshot): GuestSummary {
       visitsByGuest.get(memberId) ?? [],
       profileOf(guest),
       (unused.get(memberId) ?? []).map(({ reward_id }) => rewardNames.get(reward_id) ?? "Reward"),
-      { emailRefused: emailRefused.has(memberId), phoneRefused: phoneRefused.has(memberId) },
+      refusedAll.has(memberId) ? "all" : refusedPhone.has(memberId) ? "phone" : undefined,
       snapshot,
       now
     );

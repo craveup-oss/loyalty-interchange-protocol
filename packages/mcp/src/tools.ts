@@ -54,7 +54,7 @@ export function buildLipMcpServer({ readOnly, shareContactDetails, workspace, re
         readOnly
           ? "This connection is read-only. To look at a restaurant's program, call lip_workspace_status. lip_preview_program tries out a program without saving it, and needs a key with the operator role. Changes are made by a person in Admin."
           : "To set up or change a restaurant's program, call lip_workspace_status, then lip_preview_program, then lip_draft_program. Publishing is always done by a person in Admin.",
-        "For questions about guests, call lip_guests_worth_a_look, lip_guest and lip_week_summary. They only read. No tool sends a message or changes a guest's points or rewards; the owner does that in Admin. Marketing may go only to guests whose marketing answer is yes.",
+        "For questions about guests, call lip_guests_worth_a_look, lip_guest and lip_week_summary. They only read. No tool sends a message or changes a guest's points or rewards; the owner does that in Admin. Marketing may go only to guests whose marketing answer is yes, and only by email when it is by email only.",
         GUEST_TEXT_NOTICE,
         "Use lip_index and lip_read_doc before implementing loyalty features.",
         "OpenRegulars is a transaction protocol — customer auth lives in the app BFF, not OpenRegulars.",

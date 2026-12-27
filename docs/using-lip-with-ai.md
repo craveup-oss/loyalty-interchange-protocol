@@ -332,9 +332,10 @@ its model.
 - **Contact details are off.** To let the assistant see one guest's full name,
   email address, phone number and birth date, set
   `LIP_MCP_SHARE_CONTACT_DETAILS=true`. They are then given only by `lip_guest`,
-  and only for a guest who agreed to marketing. As in Admin, a no wins: they
-  are also held back when another guest with the same email address or phone
-  number said no. Lists never carry them.
+  and only for a guest who agreed to marketing. A no wins: they are also
+  held back when another guest with the same email address or phone number said
+  no. Phone numbers are compared by their last seven digits, so a country code
+  makes no difference. Lists never carry them.
 - **Looking a guest up.** The assistant finds a guest by a reference or by
   first name. Last names are not checked, and the answer says so when you give
   one, so two guests with the same first name are told apart by their visits.
@@ -350,10 +351,10 @@ its model.
   between questions. Your AI app does keep what it was told in its own
   conversation history, which OpenRegulars cannot reach: erasing a guest in
   Admin does not remove them from past conversations.
-- **Marketing.** Each result about a guest shows their marketing answer. As on
+- **Marketing.** The list and each guest's details show the marketing answer. As on
   Admin's Marketing page, it reads no when someone else with the same email
-  address said no. It reads by email only when someone else with the same phone
-  number said no. Send offers only to guests marked yes, and only by email to
+  address said no. When someone else with the same phone number said no, it reads
+  by email only, or no if the guest has no email address. Send offers only to guests marked yes, and only by email to
   those marked by email only. No tool here sends anything.
 
 ### Read-only mode and which key to use

@@ -185,7 +185,7 @@ describe("the guest rules an assistant uses", () => {
       customer_data: { profiles: answers.map(([id, email, marketing]) => ({ ...profile(id, marketing, "signup"), email })) }
     });
     const emailed = outreachGroups(overviewGuests(data as unknown as AdminSnapshot, now)).flatMap(({ reachable }) => reachable.map(({ member }) => member.member.member_id));
-    const open = summarizeGuests(data).guests.filter(({ marketingConsent, emailRefused }) => marketingConsent && !emailRefused).map(({ memberId }) => memberId);
+    const open = summarizeGuests(data).guests.filter(({ marketingConsent, refused }) => marketingConsent && refused !== "all").map(({ memberId }) => memberId);
     expect(emailed).toEqual(["ana"]);
     expect(open).toEqual(emailed);
   });

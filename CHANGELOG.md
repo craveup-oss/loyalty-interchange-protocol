@@ -7,18 +7,29 @@
 ### Upgrade from 0.3
 
 - **Copy your database first.** The first start changes stored data and cannot
-  be undone. Stop the server, then copy the SQLite file and any `-wal` file
-  beside it. On Postgres, use the database's own backup.
-  That copy still holds guests you erased, so delete it once the upgrade works.
+  be undone. Stop the server, then copy the SQLite file (`.lip/reference.db`
+  unless you chose another path) and any `-wal` file beside it. On Postgres, use
+  the database's own backup. That copy still holds guests you
+  erased, so delete it once the upgrade works.
+- **To go back to 0.3.2:** stop the server and delete the database's `-wal` and
+  `-shm` files, even if your copy has none. Put the copied files back, then start
+  0.3.2. Anything earned, redeemed or changed since the copy is lost, including
+  marketing opt-outs, and a waiting message can be sent twice.
 - **Some guests who agreed to marketing may become a no.** Earlier versions
   stored an unanswered question as a no. Where records disagree, a no wins. Check
   Members, and record a yes again only for guests who really agreed.
+- **Some guests who said yes start to receive marketing.** Earlier versions could
+  store a yes in the profile without passing it to message connectors. Where
+  nothing contradicts it, that yes now counts.
 - **Guests erased by earlier versions are cleaned up at the first start.** Their
   leftover profile, webhook copies and message details are removed.
-- **More than one server on one database:** stop them all, then start them all on
-  0.4.0. After erasing a guest, restart the other servers.
-- **Integrations:** writing to an erased guest's profile, events, imports or
-  memberships now returns `409`.
+- **More than one server on one database:** stop them all, start one on 0.4.0,
+  wait until it is running, then start the others. Starting them together can
+  stop some with a state conflict; start those again. After erasing a guest,
+  restart the other servers.
+- **Integrations:** writing an erased guest's profile, events or memberships
+  now returns `409`. An import still returns `201`; its job reports the failed
+  row as `member_not_active`.
 
 ### Changes
 
@@ -48,8 +59,9 @@
   guest's tier and expiring balances are still in Members.
 - Fix member erasure leaving the customer profile, event properties, and webhook
   copies of the enrollment in storage. Startup also cleans up members erased by
-  earlier versions, which cannot be undone. Profile writes, imports, events,
-  and memberships for an erased member now return `409`.
+  earlier versions, which cannot be undone. Profile writes, events, and
+  memberships for an erased member now return `409`, and an import reports the
+  row as `member_not_active`.
 - Fix member erasure leaving message jobs untouched. A transactional message
   that was waiting for an erased member was still sent; now nothing new is sent
   after the erasure, and waiting deliveries are marked skipped with

@@ -158,6 +158,19 @@ lip backup restore /srv/openregulars/backups/reference.db-backup-2026-12-26-0300
 Restoring replaces the whole database. **Anything earned or redeemed after the
 backup was made is gone**, and guests erased after it are back.
 
+**A restore also undoes every opt-out made since the backup, and can send a
+message twice.** A guest who said no to marketing after the backup counts as a
+yes again. A message still waiting when the backup was made is waiting again,
+even if it went out since. The server sends waiting messages soon after it
+starts, so before you restore:
+
+- Write down who opted out since the backup. Take the list from Members while
+  the current database still opens.
+- Turn off anything that starts campaigns, and stop your message provider or
+  webhook receiver from accepting messages until you have checked.
+- After the restore, record each no again, erase again anyone erased since, and
+  look for waiting messages before you let messages through.
+
 Before it asks you anything, and before it creates anything, the command
 refuses when:
 

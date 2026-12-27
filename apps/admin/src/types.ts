@@ -464,6 +464,8 @@ export interface AdminSnapshot {
     expiring_primary_balance: number;
     ledger_entries: number;
   };
+  /** True when this server has the Settings API. */
+  settings_available?: boolean;
   members: AdminMember[];
   ledger: LedgerEntry[];
   issued_rewards: Array<{

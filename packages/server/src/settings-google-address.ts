@@ -2,12 +2,12 @@ import { isLoopbackHost } from "./google/endpoints.js";
 import { googleRedirectUriFor, type GoogleRedirectUriCheck } from "./google/redirect-uri.js";
 import { PUBLIC_URL_ENV } from "./settings-context.js";
 
-/** The page's own address as the browser gave it: an origin with nothing after it. */
-function pageOrigin(page: unknown): URL | undefined {
+/** The page's own address as the browser gave it, up to where /admin/ starts. */
+function pageAddress(page: unknown): URL | undefined {
   if (typeof page !== "string" || page.length > 300) return undefined;
   try {
     const url = new URL(page);
-    const plain = (url.protocol === "https:" || url.protocol === "http:") && url.pathname === "/" && !url.search && !url.hash;
+    const plain = (url.protocol === "https:" || url.protocol === "http:") && !url.search && !url.hash;
     return plain ? url : undefined;
   } catch {
     return undefined;
@@ -21,12 +21,19 @@ function pageOrigin(page: unknown): URL | undefined {
  * must be the one whoever runs the server configured. No request header is read.
  */
 export function googleReturnAddress(publicUrl: string | undefined, page: unknown): GoogleRedirectUriCheck {
-  const opened = pageOrigin(page);
+  const opened = pageAddress(page);
   if (!opened) {
     return {
       ok: false,
       problem: "Google cannot be connected from the address Admin is open at.",
-      fix: "Open Admin directly at the server's own address, with nothing between the address and /admin/."
+      fix: "Open Admin directly at the server's own http:// or https:// address."
+    };
+  }
+  if (opened.pathname !== "/") {
+    return {
+      ok: false,
+      problem: `This server is reached under a path, ${opened.pathname}, and Google cannot be connected there yet.`,
+      fix: "Ask whoever runs the server to give OpenRegulars an address of its own, such as https://rewards.your-restaurant.com, with no path after it."
     };
   }
   if (publicUrl !== undefined) {

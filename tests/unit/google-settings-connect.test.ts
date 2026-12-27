@@ -86,7 +86,7 @@ describe("connecting Google from Settings", () => {
     }
     expect(google.requests.token).toBe(0);
     expect(await h.run("finish", { binding })).toMatchObject({ ok: true });
-    expect(await h.run("finish", { binding })).toMatchObject({ ok: false });
+    expect(await h.run("finish", { binding })).toMatchObject({ ok: false, message: expect.stringMatching(/was already used, or was started somewhere else/) });
     expect(google.requests.token).toBe(1);
   });
 
@@ -150,8 +150,8 @@ describe("connecting Google from Settings", () => {
       await h.settings.update("google", { secrets: { client_secret: google.clientSecret } });
       const page = `${publicUrl ?? PAGE}/tenant-a`;
       const prepared = await h.run<Prepared>("prepare", { page });
-      expect(prepared).toEqual({ address: { ok: false, problem: expect.any(String), fix: expect.stringMatching(/nothing between the address and \/admin/) } });
-      await expect(h.run("connect", { page })).rejects.toThrow(/nothing between the address/);
+      expect(prepared).toEqual({ address: { ok: false, problem: expect.any(String), fix: expect.stringMatching(/address of its own/) } });
+      await expect(h.run("connect", { page })).rejects.toThrow(/address of its own/);
     }
   });
 

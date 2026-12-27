@@ -26,5 +26,6 @@ export * from "./webhook-history.js";
 export * from "./webhook-subscriptions.js";
 export * from "./webhooks.js";
 export * from "./backups/index.js";
+export * from "./ai/index.js";
 export * from "./google/index.js";
 export * from "./version.js";

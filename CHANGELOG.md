@@ -41,6 +41,27 @@
   one marketing copy per address, and none to an address whose holder said no.
 - Fix a messaging connector being changed to a type that needs a secret without
   having one, after which every delivery failed.
+- Add an AI drafting library to the server package, for five providers: a local
+  model (Ollama or a llama.cpp server), LM Studio, any OpenAI-compatible
+  service, Anthropic, and Mistral. No model is chosen in advance. A guest
+  message draft sends only a guest's first name, visit count, days since their
+  last visit and reward, and can be in the owner's language. A check in code
+  refuses a draft only for what code can decide in any language: an unfilled
+  blank, a link or email address the owner did not give, a number or amount
+  written in digits that is in neither those facts nor the owner's own note,
+  and another reward's name. Numbers are compared by value, the owner is told
+  which of these it was, and [what the check misses](docs/ai-drafting.md) is
+  written down. It cannot tell whether a draft makes a
+  promise in words, so every draft comes with the same sentence telling the
+  owner to read it before sending, and with a list of offer-like phrases a
+  short English word list noticed. An empty list means nothing either way. The
+  switch for promising nothing beyond the facts changes what the model is
+  asked, not the check. Each request is counted against the monthly limit
+  before it is sent. Nothing is described as staying on the owner's network,
+  and an Ollama model with "cloud" in its name is named as leaving it. A daily
+  note for Home is written from three totals and nothing about any guest.
+  Nothing in Admin uses the library yet, and it sends nothing until an owner
+  switches it on.
 
 ## 0.4.0 - 2026-12-27
 

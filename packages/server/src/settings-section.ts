@@ -84,7 +84,11 @@ export interface SettingsSaveChange<T> {
   secrets: Record<string, "set" | "removed">;
 }
 
-/** What a section's own route answers: a small page, or a redirect back into Admin. */
+/**
+ * What a section's own route answers: a small page, or a redirect back into
+ * Admin. A redirect is a path of this server, such as "/admin/?section=google".
+ * Where the server is mounted is added for it; a section never adds a prefix.
+ */
 export type SettingsPublicResponse = { status: number; html: string } | { redirect: string };
 
 /**

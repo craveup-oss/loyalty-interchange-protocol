@@ -57,6 +57,7 @@ import {
 import { locationReport } from "./location-reports.js";
 import type { LocationDirectoryService } from "./locations.js";
 import { SettingsError, type SettingsService } from "./settings.js";
+import { createRateLimiter, type RateLimitResult } from "./rate-limit.js";
 import {
   answerSettingsPublicRoute,
   matchSettingsRoute,
@@ -724,48 +725,6 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
   }
 }
 
-interface RateLimitWindow {
-  count: number;
-  resetsAt: number;
-}
-
-interface RateLimitResult {
-  allowed: boolean;
-  limit: number;
-  remaining: number;
-  resetsAt: number;
-}
-
-function createRateLimiter(
-  options: Exclude<ServerOptions["rateLimit"], false>
-): (key: string) => RateLimitResult {
-  const maxRequests = options?.maxRequests ?? 120;
-  const windowMs = options?.windowMs ?? 60_000;
-  if (!Number.isInteger(maxRequests) || maxRequests < 1) {
-    throw new RangeError("rateLimit.maxRequests must be a positive integer");
-  }
-  if (!Number.isInteger(windowMs) || windowMs < 1000) {
-    throw new RangeError("rateLimit.windowMs must be an integer of at least 1000");
-  }
-  const windows = new Map<string, RateLimitWindow>();
-
-  return (key) => {
-    const now = Date.now();
-    let window = windows.get(key);
-    if (!window || window.resetsAt <= now) {
-      window = { count: 0, resetsAt: now + windowMs };
-      windows.set(key, window);
-    }
-    window.count += 1;
-    return {
-      allowed: window.count <= maxRequests,
-      limit: maxRequests,
-      remaining: Math.max(0, maxRequests - window.count),
-      resetsAt: window.resetsAt
-    };
-  };
-}
-
 function applyRateLimitHeaders(response: ServerResponse, result: RateLimitResult): void {
   response.setHeader("ratelimit-limit", String(result.limit));
   response.setHeader("ratelimit-remaining", String(result.remaining));
@@ -853,6 +812,10 @@ export function createReferenceRequestHandler(
 ): ReferenceRequestHandler {
   if (options.apiKey.length < 8) {
     throw new Error("Reference server API key must contain at least 8 characters");
+  }
+  // The mount path is written into links and redirects, so it may only ever be a path.
+  if (options.mountPath !== undefined && !/^(\/(?!\.{1,2}(\/|$))[A-Za-z0-9._~-]+)*\/?$/u.test(options.mountPath)) {
+    throw new RangeError("mountPath must be a plain path on this server, such as /t/example");
   }
   const routes = routeTable(engine);
   const adminSessions = new Map<string, AdminSession>();

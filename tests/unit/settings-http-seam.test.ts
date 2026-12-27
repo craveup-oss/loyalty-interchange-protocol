@@ -232,4 +232,42 @@ describe("what sections add to the server", () => {
     expect(spent.status).toBe(429);
     expect(spent.headers.get("content-type")).toContain("json");
   });
+
+  it("keeps the two budgets apart in both directions", async () => {
+    const serve = () => startSettingsServer(cleanups, { more: [link], server: { rateLimit: { maxRequests: 2, windowMs: 60_000 } } });
+    const callback = (base: string) => fetch(`${base}${CALLBACK}?state=forged`).then(({ status }) => status);
+    const api = (base: string) => fetch(`${base}/lip/v1/capabilities`, { headers }).then(({ status }) => status);
+
+    const first = (await serve()).running.url;
+    expect([await callback(first), await callback(first), await callback(first)]).toEqual([400, 400, 429]);
+    expect([await api(first), await api(first), await api(first)]).toEqual([200, 200, 429]);
+
+    const second = (await serve()).running.url;
+    expect([await api(second), await api(second), await api(second)]).toEqual([200, 200, 429]);
+    expect([await callback(second), await callback(second), await callback(second)]).toEqual([400, 400, 429]);
+  });
+
+  it("sends the browser back under the address the server is mounted at", async () => {
+    const { running } = await startSettingsServer(cleanups, { more: [link], server: { mountPath: "/t/example-bistro/" } });
+    const away = (to: string) => fetch(`${running.url}${CALLBACK}?state=signed-state&code=away&to=${encodeURIComponent(to)}`, { redirect: "manual" });
+
+    const back = await fetch(`${running.url}${CALLBACK}?state=signed-state&code=abc`, { redirect: "manual" });
+    expect(back.status).toBe(303);
+    expect(back.headers.get("location")).toBe("/t/example-bistro/admin/?section=link");
+
+    for (const to of ["//evil.example.test", "/\t/evil.example.test", "https://evil.example.test/", ""]) {
+      const answer = await away(to);
+      expect([to, answer.status, answer.headers.get("location")]).toEqual([to, 500, null]);
+    }
+  });
+
+  it("refuses to start mounted at anything but a plain path of this server", async () => {
+    for (const mountPath of ["//evil.example.test", "javascript:alert(1)", "https://evil.example.test", "/t/\texample", "/t/\u0000", "/t\\example", "t/example", "/t/../admin", "/t//example", "/t/example?x=1", "/t/example#x", "/t/ex ample"]) {
+      await expect(startSettingsServer(cleanups, { more: [link], server: { mountPath } }))
+        .rejects.toThrowError("mountPath must be a plain path on this server, such as /t/example");
+    }
+    for (const mountPath of ["", "/", "/t/example-bistro", "/t/example_bistro.1/"]) {
+      await expect(startSettingsServer(cleanups, { more: [link], server: { mountPath } })).resolves.toBeDefined();
+    }
+  });
 });

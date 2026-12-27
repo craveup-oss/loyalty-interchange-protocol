@@ -107,8 +107,12 @@ export async function answerSettingsPublicRoute(
   try {
     const answer = await route.respond(request.query);
     if ("redirect" in answer) {
-      if (!STAYS_HERE.test(answer.redirect)) throw new Error("A settings route may only redirect within this server");
-      response.writeHead(303, { ...PUBLIC_HEADERS, location: answer.redirect });
+      // The route names a path of this server; where the server is mounted is added here.
+      const location = `${(request.mountPath ?? "").replace(/\/+$/u, "")}${answer.redirect}`;
+      if (!STAYS_HERE.test(answer.redirect) || !STAYS_HERE.test(location)) {
+        throw new Error("A settings route may only redirect within this server");
+      }
+      response.writeHead(303, { ...PUBLIC_HEADERS, location });
       response.end();
     } else {
       if (!Number.isInteger(answer.status) || answer.status < 200 || answer.status > 599) {

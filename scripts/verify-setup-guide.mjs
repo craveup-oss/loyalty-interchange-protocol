@@ -106,16 +106,24 @@ try {
   await page.getByRole("dialog").waitFor();
   await shot("11-reward");
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await heading("Get started with OpenRegulars");
 
-  // A server with its own key shows the sign-in screen.
+  // A server with its own key shows the loading and sign-in screens.
   const signIn = await (await browser.newContext()).newPage();
+  signIn.setDefaultTimeout(10_000);
+  let answer;
+  const loadingSeen = new Promise((done) => { answer = done; });
   await signIn.route("**/admin/api/v1/bootstrap", async (route) => {
+    await loadingSeen;
     const response = await route.fetch();
     const body = await response.json();
     await route.fulfill({ response, json: { ...body, auth: { ...body.auth, default_local_key: false } } });
   });
   await signIn.goto(`${base}/admin/`);
-  await signIn.getByRole("heading", { name: "Sign in to OpenRegulars" }).waitFor({ timeout: 10_000 });
+  await signIn.getByText("Loading OpenRegulars", { exact: true }).waitFor();
+  answer();
+  await signIn.getByRole("heading", { name: "Sign in to OpenRegulars" }).waitFor();
   assert.deepEqual(problems, []);
   console.log("Setup guide: finished, survived reload, and published a changed stamp card.");
 } finally {

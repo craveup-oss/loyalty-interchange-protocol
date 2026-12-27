@@ -1672,7 +1672,7 @@ export function App() {
     setAuthenticated(false);
   }
 
-  if (authenticated === undefined && !error) return <main className="loading-page"><Spinner className="loading-mark" /><span>Loading Admin</span></main>;
+  if (authenticated === undefined && !error) return <main className="loading-page"><Spinner className="loading-mark" /><span>Loading OpenRegulars</span></main>;
   if (authenticated === false) return <Login bootstrap={bootstrap} onAuthenticated={refresh} />;
   if (!snapshot) return <main className="loading-page"><p>{error || "Admin data unavailable"}</p><CommandButton icon={<RefreshCw size={16} />} onClick={() => void refresh()}>Retry</CommandButton></main>;
 

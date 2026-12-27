@@ -1,4 +1,4 @@
-import type { AdminMember, AdminSnapshot, LedgerEntry } from "../types.js";
+import type { AdminMember, AdminSnapshot, LedgerEntry, RewardDefinition } from "../types.js";
 import { memberName } from "../format.js";
 
 const DAY = 86_400_000;
@@ -8,6 +8,14 @@ const QUIET_AFTER_DAYS = 21;
 const REGULAR_VISITS = 3;
 
 export type AttentionKind = "quiet" | "one-away" | "reward-ready";
+
+export const kindLabels: Record<AttentionKind, string> = {
+  "one-away": "Almost there",
+  quiet: "Gone quiet",
+  "reward-ready": "Reward waiting"
+};
+
+export type Attention = Pick<AttentionItem, "kind" | "reason">;
 
 export interface AttentionItem {
   memberId: string;
@@ -29,7 +37,7 @@ export interface HomeSummary {
   weeks: WeekOfVisits[];
 }
 
-interface Visit {
+export interface Visit {
   memberId: string;
   at: number;
   earned: number;
@@ -37,7 +45,7 @@ interface Visit {
 }
 
 /** Orders that earned something and were not fully taken back, oldest first. */
-function visitsFrom(ledger: LedgerEntry[], unit: string): Visit[] {
+export function visitsFrom(ledger: LedgerEntry[], unit: string): Visit[] {
   const inUnit = ledger.filter((entry) => (entry.unit ?? unit) === unit);
   const takenBack = inUnit.filter(({ operation, amount }) => operation !== "accrual" && operation !== "redemption" && amount < 0);
   const seen = new Set<string>();
@@ -59,24 +67,37 @@ function visitsFrom(ledger: LedgerEntry[], unit: string): Visit[] {
     });
 }
 
-function attentionFor(guest: AdminMember, visits: Visit[], snapshot: AdminSnapshot, now: number): Omit<AttentionItem, "memberId" | "name"> | undefined {
+/** Imported guests keep their name on the customer profile, not the member record. */
+export function guestName({ member_id: memberId, attributes }: AdminMember["member"], snapshot: AdminSnapshot): string {
+  const profile = snapshot.customer_data.profiles.find((candidate) => candidate.member_id === memberId);
+  return memberName(attributes, profile?.display_name ?? memberId);
+}
+
+/** Rewards already issued to a guest that can still be used. */
+export function unusedRewards(memberId: string, snapshot: AdminSnapshot, now: number): string[] {
+  return snapshot.issued_rewards
+    .filter((reward) => reward.member_id === memberId && reward.status === "issued" && (!reward.expires_at || Date.parse(reward.expires_at) > now))
+    .map(({ reward_id }) => snapshot.program.rewards.find((reward) => reward.reward_id === reward_id)?.name ?? "Reward");
+}
+
+export function nextReward({ balance }: AdminMember, snapshot: AdminSnapshot): RewardDefinition | undefined {
+  return snapshot.program.rewards
+    .filter(({ cost }) => cost.unit === balance.unit && cost.amount > balance.available)
+    .sort((left, right) => left.cost.amount - right.cost.amount)[0];
+}
+
+export function attentionFor(guest: AdminMember, visits: Visit[], snapshot: AdminSnapshot, now: number): Attention | undefined {
+  if (guest.member.status !== "active") return undefined;
   const last = visits.at(-1);
   const quietDays = last ? Math.floor((now - last.at) / DAY) : 0;
   if (visits.length >= REGULAR_VISITS && quietDays >= QUIET_AFTER_DAYS) {
     return { kind: "quiet", reason: `${visits.length} visits, then nothing for ${quietDays} days` };
   }
 
-  const waiting = snapshot.issued_rewards.find((reward) =>
-    reward.member_id === guest.member.member_id && reward.status === "issued" &&
-    (!reward.expires_at || Date.parse(reward.expires_at) > now));
-  if (waiting) {
-    const reward = snapshot.program.rewards.find(({ reward_id }) => reward_id === waiting.reward_id);
-    return { kind: "reward-ready", reason: `${reward?.name ?? "Reward"} earned, not used yet` };
-  }
+  const [waiting] = unusedRewards(guest.member.member_id, snapshot, now);
+  if (waiting) return { kind: "reward-ready", reason: `${waiting} earned, not used yet` };
 
-  const next = snapshot.program.rewards
-    .filter(({ cost }) => cost.unit === guest.balance.unit && cost.amount > guest.balance.available)
-    .sort((left, right) => left.cost.amount - right.cost.amount)[0];
+  const next = nextReward(guest, snapshot);
   if (!next || visits.length === 0) return undefined;
   const usual = visits.reduce((sum, { earned }) => sum + earned, 0) / visits.length;
   if (next.cost.amount - guest.balance.available > usual) return undefined;
@@ -94,11 +115,10 @@ export function summarizeHome(snapshot: AdminSnapshot, at: Date): HomeSummary {
   const thisWeek = between(now - WEEK, now);
 
   const attention = snapshot.members
-    .filter(({ member }) => member.status === "active")
     .flatMap((guest) => {
       const own = visits.filter(({ memberId }) => memberId === guest.member.member_id);
       const found = attentionFor(guest, own, snapshot, now);
-      return found ? [{ memberId: guest.member.member_id, name: memberName(guest.member.attributes, guest.member.member_id), ...found }] : [];
+      return found ? [{ memberId: guest.member.member_id, name: guestName(guest.member, snapshot), ...found }] : [];
     })
     .sort((left, right) => priority.indexOf(left.kind) - priority.indexOf(right.kind));
   const count = (kind: AttentionKind) => attention.filter((item) => item.kind === kind).length;

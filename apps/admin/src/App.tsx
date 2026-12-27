@@ -17,8 +17,7 @@ import {
   ShieldCheck,
   Sparkles,
   Store,
-  Users,
-  X
+  Users
 } from "lucide-react";
 import {
   Badge,
@@ -33,10 +32,10 @@ import {
 import { formatDate, formatNumber, memberName, percentage } from "./format.js";
 import { adminPath } from "./admin-path.js";
 import { adminWrite, startAdminSession } from "./admin-api.js";
+import { Guests } from "./guests/Guests.js";
 import { OwnerHome } from "./home/OwnerHome.js";
 import { ConnectAi } from "./setup/ConnectAi.js";
 import { DraftReview } from "./setup/DraftReview.js";
-import { GuestImport } from "./setup/GuestImport.js";
 import { ProgramRulesForm } from "./setup/ProgramRulesForm.js";
 import { RewardForm } from "./setup/RewardForm.js";
 import { SetupGuide } from "./setup/SetupGuide.js";
@@ -84,10 +83,6 @@ const modelIcons: Record<ProgramModelId, typeof Gift> = {
 function displayProgramName(program: AdminSnapshot["program"]): string {
   if (program.name === "Demo Foodservice Rewards") return "Main Loyalty Program";
   return program.name;
-}
-
-function metric(member: AdminMember, id: string): number {
-  return member.metrics.find((candidate) => candidate.metric_id === id)?.amount ?? 0;
 }
 
 function operationLabel(operation: LedgerOperation): string {
@@ -226,117 +221,6 @@ function LedgerTable({ entries, members, limit }: {
         </tbody>
       </table>
     </div>
-  );
-}
-
-function MemberDetail({ member, onClose, unit }: {
-  member: AdminMember;
-  onClose: () => void;
-  unit: string;
-}) {
-  const qualifying = metric(member, "tier-qualifying");
-  return (
-    <aside className="member-detail" aria-label="Member details">
-      <div className="detail-heading">
-        <div><p className="eyebrow">Member</p><h3>{memberName(member.member.attributes, member.member.member_id)}</h3><code>{memberSubtitle(member.member)}</code></div>
-        <IconButton label="Close member details" onClick={onClose}><X size={18} /></IconButton>
-      </div>
-      <div className="detail-balance"><span>Available {unit}</span><strong>{formatNumber(member.balance.available)}</strong><TierBadge tier={member.member.tier_id} /></div>
-      {(member.balances?.length ?? 0) > 1 ? (
-        <div className="account-balances">
-          {member.balances!.map((balance) => (
-            <div key={balance.account_id}>
-              <span>{balance.unit}</span>
-              <strong>{formatNumber(balance.available)}</strong>
-              {balance.reserved ? <small>{formatNumber(balance.reserved)} reserved</small> : null}
-            </div>
-          ))}
-        </div>
-      ) : null}
-      <dl className="detail-list">
-        <div><dt>Status</dt><dd>{member.member.status}</dd></div>
-        <div><dt>Joined</dt><dd>{formatDate(member.member.joined_at)}</dd></div>
-        {member.tier_progress ? <div><dt>Qualifying</dt><dd>{formatNumber(qualifying)} {unit}</dd></div> : null}
-        <div><dt>Last activity</dt><dd>{member.last_activity_at ? formatDate(member.last_activity_at, true) : "No activity"}</dd></div>
-        <div><dt>Email</dt><dd>{typeof member.member.attributes?.email === "string" ? member.member.attributes.email : "—"}</dd></div>
-      </dl>
-      {member.tier_progress ? <div className="progress-block">
-        <div><span>Tier progress</span><strong>{member.tier_progress ? percentage(member.tier_progress.progress_bps) : "—"}</strong></div>
-        <div className="progress-track"><span style={{ width: `${(member.tier_progress?.progress_bps ?? 0) / 100}%` }} /></div>
-        <small>{member.tier_progress?.is_top_tier ? "Top tier" : `${formatNumber(member.tier_progress?.remaining_to_next ?? 0)} to ${member.tier_progress?.next_tier_id ?? "next tier"}`}</small>
-      </div> : null}
-      <div className="expiring-list">
-        <h4>Expiring balances</h4>
-        {member.expiring_balances.length ? member.expiring_balances.map((balance) => (
-          <div key={`${balance.unit}:${balance.expires_at}`}><span>{balance.unit} · {formatDate(balance.expires_at)}</span><strong>{formatNumber(balance.amount)}</strong></div>
-        )) : <p>None scheduled</p>}
-      </div>
-    </aside>
-  );
-}
-
-function Members({ members, unit, canImport, initialSelectedId, onChanged }: {
-  members: AdminMember[];
-  unit: string;
-  canImport: boolean;
-  initialSelectedId: string | undefined;
-  onChanged: () => Promise<void>;
-}) {
-  const [importNote, setImportNote] = useState("");
-  const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState(initialSelectedId);
-  const filtered = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) return members;
-    return members.filter(({ member }) =>
-      member.member_id.toLowerCase().includes(normalized) ||
-      memberName(member.attributes, member.member_id).toLowerCase().includes(normalized) ||
-      (typeof member.attributes?.email === "string" && member.attributes.email.toLowerCase().includes(normalized))
-    );
-  }, [members, query]);
-  const selected = members.find(({ member }) => member.member_id === selectedId);
-
-  return (
-    <>
-      <div className="page-heading"><div><p className="eyebrow">Accounts</p><h2>Members</h2></div><span className="record-count">{formatNumber(filtered.length)} records</span></div>
-      {/* Mixing real guests into the samples would block clearing the samples. */}
-      {canImport ? <details className="guest-import-panel">
-        <summary>Add guests from a CSV file</summary>
-        <GuestImport onImported={async (note) => { await onChanged(); setImportNote(note); }} />
-        {importNote ? <p className="program-notice" role="status">{importNote}</p> : null}
-      </details> : null}
-      <div className={`members-layout ${selected ? "has-detail" : ""}`}>
-        <Section className="member-list-section">
-          <div className="toolbar">
-            <SearchInput
-              aria-label="Search members"
-              icon={<Search size={16} aria-hidden="true" />}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search members"
-              value={query}
-            />
-          </div>
-          <div className="table-scroll">
-            <table className="member-table">
-              <thead><tr><th>Member</th><th>Tier</th><th className="status-column">Status</th><th className="date-column">Last activity</th><th className="numeric">Balance</th></tr></thead>
-              <tbody>
-                {filtered.map((member) => (
-                  <tr className={selectedId === member.member.member_id ? "selected-row" : "clickable-row"} key={member.member.member_id} onClick={() => setSelectedId(member.member.member_id)}>
-                    <td><span className="primary-cell">{memberName(member.member.attributes, member.member.member_id)}</span><code>{memberSubtitle(member.member)}</code></td>
-                    <td><TierBadge tier={member.member.tier_id} /></td>
-                    <td className="status-column"><span className={`status status-${member.member.status}`}>{member.member.status}</span></td>
-                    <td className="date-column">{member.last_activity_at ? formatDate(member.last_activity_at, true) : "—"}</td>
-                    <td className="numeric amount">{formatNumber(member.balance.available)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {filtered.length === 0 ? <EmptyState>No members match “{query}”.</EmptyState> : null}
-        </Section>
-        {selected ? <MemberDetail member={selected} onClose={() => setSelectedId(undefined)} unit={unit} /> : null}
-      </div>
-    </>
   );
 }
 
@@ -1678,7 +1562,7 @@ export function App() {
             programName={displayProgramName(snapshot.program)}
             snapshot={snapshot}
           /> : null}
-          {view === "members" ? <Members canImport={canImport} initialSelectedId={openedGuest} onChanged={refresh} members={snapshot.members} unit={snapshot.program.earning.rate.unit} /> : null}
+          {view === "members" ? <Guests canImport={canImport} initialSelectedId={openedGuest} onChanged={refresh} snapshot={snapshot} /> : null}
           {view === "ledger" ? <Ledger snapshot={snapshot} /> : null}
           {view === "program" ? <Program snapshot={snapshot} onChanged={refresh} /> : null}
           {view === "marketing" ? <Marketing snapshot={snapshot} onChanged={refresh} /> : null}

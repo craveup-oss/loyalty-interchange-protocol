@@ -4,6 +4,7 @@ import { App } from "./App.js";
 import "./tailwind.css";
 import "./styles.css";
 import "./home/home.css";
+import "./guests/guests.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -20,6 +20,7 @@ function visit(member: string, days: number, order = `${member}-${days}`): Ledge
 function snapshot(parts: Pick<AdminSnapshot, "members" | "ledger"> & Partial<Pick<AdminSnapshot, "issued_rewards">>) {
   return {
     issued_rewards: [],
+    customer_data: { profiles: [] },
     program: {
       earning: { rate: { unit: "stamps" } },
       rewards: [{ reward_id: "roll", name: "Free half roll", cost: { amount: 8, unit: "stamps" } }]

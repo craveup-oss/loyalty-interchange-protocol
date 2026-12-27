@@ -1,16 +1,11 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, Plug, Upload } from "lucide-react";
-import { formatDate, formatNumber, memberName } from "../format.js";
-import type { AdminSnapshot, LedgerEntry } from "../types.js";
-import { summarizeHome, type AttentionKind, type HomeSummary } from "./home-summary.js";
+import { formatDate, formatNumber } from "../format.js";
+import { describeEntry } from "../guests/ledger-words.js";
+import type { AdminSnapshot } from "../types.js";
+import { guestName, kindLabels, summarizeHome, type HomeSummary } from "./home-summary.js";
 
 const ROWS_SHOWN = 6;
-
-const kindLabels: Record<AttentionKind, string> = {
-  quiet: "Gone quiet",
-  "one-away": "Almost there",
-  "reward-ready": "Reward waiting"
-};
 
 const plural = (count: number, one: string, many: string) => `${formatNumber(count)} ${count === 1 ? one : many}`;
 
@@ -94,22 +89,8 @@ function ComingBack({ summary }: { summary: HomeSummary }) {
   );
 }
 
-function describeEntry({ operation, amount, unit = "points" }: LedgerEntry): string {
-  const size = Math.abs(amount);
-  const value = `${formatNumber(size)} ${size === 1 ? unit.replace(/s$/, "") : unit}`;
-  if (operation === "accrual") return `earned ${value}`;
-  if (operation === "redemption") return `spent ${value} on a reward`;
-  if (operation === "expiration") return `had ${value} expire`;
-  return amount < 0 ? `had ${value} taken back` : `was given ${value}`;
-}
-
-/** A finished stamp card is stored as a negative adjustment; owners know it as a reward earned. */
-function isCardReset({ adjustment_id, amount }: LedgerEntry): boolean {
-  return amount < 0 && /^stamp-.+-reset$/.test(adjustment_id ?? "");
-}
-
 function Lately({ snapshot, onOpenGuest }: { snapshot: AdminSnapshot; onOpenGuest: (memberId: string) => void }) {
-  const names = new Map(snapshot.members.map(({ member }) => [member.member_id, memberName(member.attributes, member.member_id)]));
+  const names = new Map(snapshot.members.map(({ member }) => [member.member_id, guestName(member, snapshot)]));
   return (
     <section aria-labelledby="lately" className="home-card">
       <h2 id="lately">Lately</h2>
@@ -118,7 +99,7 @@ function Lately({ snapshot, onOpenGuest }: { snapshot: AdminSnapshot; onOpenGues
           <li key={entry.entry_id}>
             <span>
               <button onClick={() => onOpenGuest(entry.member_id)} type="button">{names.get(entry.member_id) ?? entry.member_id}</button>{" "}
-              {isCardReset(entry) ? "filled a card and earned a reward" : describeEntry(entry)}
+              {describeEntry(entry)}
             </span>
             <time dateTime={entry.occurred_at}>{formatDate(entry.occurred_at, true)}</time>
           </li>

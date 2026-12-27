@@ -455,6 +455,28 @@ export class WebhookDispatcher {
     return true;
   }
 
+  /**
+   * Drops enrollment events of erased members, the only events that carry
+   * member details, from pending deliveries and history.
+   */
+  public async forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
+    const about = ({ event }: { event: LoyaltyEvent }) =>
+      event.type === "org.loyalty-interchange.member.enrolled.v1" && event.subject !== undefined && memberIds.has(event.subject);
+    const pending = [...this.queued.values()].filter(about);
+    const kept = this.history.filter((entry) => !about(entry));
+    const historyChanged = kept.length !== this.history.length;
+    for (const { delivery_id: id } of pending) this.queued.delete(id);
+    this.history.splice(0, this.history.length, ...kept);
+    const snapshot = structuredClone(kept);
+    // Unlike persist(), the caller has to know when an erasure was not saved.
+    const write = this.persistTail.then(async () => {
+      for (const { delivery_id: id } of pending) await this.outbox.remove(id);
+      if (historyChanged) await this.historyStore?.save(snapshot);
+    });
+    this.persistTail = write.catch(() => undefined);
+    await write;
+  }
+
   private record(record: WebhookDeliveryArchiveEntry): void {
     this.history.push(record);
     if (this.history.length > this.historyLimit) {
@@ -509,7 +531,8 @@ export class WebhookDispatcher {
     // in the outbox is the state at enqueue time.
     const advance = (next: WebhookOutboxEntry): "active" | "paused" | "removed" => {
       const state = this.subscriptionDeliveryState(subscription);
-      if (state === "removed") {
+      // An erased member's event leaves the queue while it may still be in flight.
+      if (state === "removed" || !this.queued.has(next.delivery_id)) {
         return "removed";
       }
       current = next;
@@ -544,7 +567,7 @@ export class WebhookDispatcher {
           signal: AbortSignal.timeout(timeoutMs)
         });
         if (response.ok) {
-          this.queued.delete(current.delivery_id);
+          if (!this.queued.delete(current.delivery_id)) return;
           const deliveredId = current.delivery_id;
           this.persist(() => this.outbox.remove(deliveredId));
           this.record({

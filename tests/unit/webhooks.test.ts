@@ -84,6 +84,38 @@ function eventedEngine(emitted: LoyaltyEvent[], clock = new MutableClock()): Eve
 }
 
 describe("WebhookDispatcher", () => {
+  it("forgets a member's enrollment, even while it is being retried, but keeps other events", async () => {
+    const captured: CapturedRequest[] = [];
+    let dispatcher: WebhookDispatcher | undefined;
+    let forgotten: Promise<void> | undefined;
+    const send = capturingFetch(captured, [500, 200]);
+    const saved: string[] = [];
+    dispatcher = await WebhookDispatcher.create({
+      subscriptions: [{ url: "https://receiver.example/hook", secret: "sixteen-byte-secret" }],
+      backoffMs: 1,
+      fetch: async (...input) => {
+        const response = await send(...input);
+        if (captured.length === 1) forgotten = dispatcher!.forgetMembers(new Set(["member-001"]));
+        return response;
+      },
+      historyStore: { list: async () => [], save: async (entries) => { saved.push(JSON.stringify(entries)); } }
+    });
+    dispatcher.emit(makeEvent());
+    await dispatcher.flush();
+    await forgotten;
+    expect(captured).toHaveLength(1);
+    expect(dispatcher.pendingDeliveries()).toEqual([]);
+    expect(dispatcher.deliveries()).toEqual([]);
+
+    dispatcher.emit(makeEvent({ id: "other", subject: "member-002" }));
+    await dispatcher.flush();
+    await dispatcher.forgetMembers(new Set(["member-001"]));
+    expect(dispatcher.deliveries()).toHaveLength(1);
+    await dispatcher.forgetMembers(new Set(["member-002"]));
+    expect(dispatcher.deliveries()).toEqual([]);
+    expect(saved.at(-1)).toBe("[]");
+  });
+
   it("validates and updates managed subscriptions without exposing secrets", async () => {
     const persisted: unknown[] = [];
     const captured: CapturedRequest[] = [];

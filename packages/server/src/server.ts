@@ -2269,7 +2269,9 @@ export function createReferenceRequestHandler(
             "member_id is required"
           );
         }
-        sendJson(response, 200, engine.inspectMemberErasure(values["member_id"]));
+        const inspected = engine.inspectMemberErasure(values["member_id"]);
+        const profile = options.admin?.customerData?.profile(values["member_id"]);
+        sendJson(response, 200, { ...inspected, erased: inspected.erased && !profile });
         return;
       }
 
@@ -2321,6 +2323,11 @@ export function createReferenceRequestHandler(
           ? await options.executeEngineOperation(operation)
           : operation();
         if (!options.executeEngineOperation) options.persistState?.(engine.exportState());
+        if (path === "/admin/api/v1/members/erase") {
+          const erased = new Set([memberId]);
+          await options.admin?.customerData?.forgetMembers(erased);
+          await options.admin?.webhookManager?.forgetMembers(erased);
+        }
         sendJson(response, 200, result);
         return;
       }

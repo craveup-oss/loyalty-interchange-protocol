@@ -548,6 +548,10 @@ export class LoyaltyEngine {
     return member ? this.memberSnapshot(member) : undefined;
   }
 
+  public erasedMemberIds(): Set<string> {
+    return new Set([...this.members.keys()].filter((memberId) => this.inspectMemberErasure(memberId).erased));
+  }
+
   /** Records whether a guest agreed to marketing. A closed account can only say no. */
   public setMarketingConsent(memberId: string, marketing: boolean): Member {
     const member = this.members.get(memberId);

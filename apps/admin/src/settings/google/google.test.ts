@@ -84,6 +84,12 @@ describe("the Google section", () => {
     expect(renderToStaticMarkup(createElement(GoogleSide))).toContain("Nothing here can send to a guest.");
   });
 
+  it("tells someone who may edit that the client is saved with its own buttons", () => {
+    const line = "These two are saved with their own Save buttons.";
+    expect(render(view({}))).toContain(line);
+    expect(render(view({}), false)).not.toContain(line);
+  });
+
   it("numbers the steps, gives the address its own Copy, and explains nothing without a good address", () => {
     const uri = "http://127.0.0.1:4100/admin/api/v1/connect/google/callback";
     const guide = {

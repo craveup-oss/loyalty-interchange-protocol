@@ -80,7 +80,7 @@ export function ClientIdField({ value, email, onSave }: {
   );
 }
 
-export function ClientCard({ section, secretStorage, save, run, prepared, clientId, email, onOutcome }: SectionProps & {
+export function ClientCard({ section, canEdit, secretStorage, save, run, prepared, clientId, email, onOutcome }: SectionProps & {
   prepared: GooglePrepared | undefined;
   clientId: string | undefined;
   email: string | undefined;
@@ -93,6 +93,7 @@ export function ClientCard({ section, secretStorage, save, run, prepared, client
   }
   return (
     <SettingsCard title="Your Google client">
+      {canEdit ? <p className="google-text">These two are saved with their own Save buttons.</p> : null}
       <ClientIdField email={email} onSave={saveClientId} value={clientId} />
       <SecretField
         hint="Google shows it once, when you create the client. It is stored encrypted and never shown again."

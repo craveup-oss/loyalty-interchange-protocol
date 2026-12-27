@@ -257,6 +257,61 @@ describe("WebhookDispatcher", () => {
     expect(dispatcher.holdsDetails("member-001")).toBe(false);
   });
 
+  it("saves both erasures when a second one starts while the first is being saved", async () => {
+    let stored = "";
+    const dispatcher = await WebhookDispatcher.create({
+      subscriptions: [{ url: "https://receiver.example/hook", secret: "sixteen-byte-secret" }],
+      fetch: async () => new Response(null, { status: 200 }),
+      historyStore: {
+        list: async () => [],
+        save: async (entries) => {
+          const snapshot = JSON.stringify(entries);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          stored = snapshot;
+        }
+      }
+    });
+    for (const subject of ["guest-1", "guest-2"]) dispatcher.emit(makeEvent({ id: subject, subject }));
+    await dispatcher.flush();
+    const first = dispatcher.forgetMembers(new Set(["guest-1"]));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = dispatcher.forgetMembers(new Set(["guest-2"]));
+    await first;
+    expect(dispatcher.holdsDetails("guest-2")).toBe(true);
+    await second;
+    expect(stored).toBe("[]");
+    expect(dispatcher.holdsDetails("guest-2")).toBe(false);
+  });
+
+  it("removes a repeated enrollment that is erased while it is being saved", async () => {
+    const stored = new Map<string, unknown>();
+    let slow = false;
+    let dispatcher: WebhookDispatcher | undefined;
+    dispatcher = await WebhookDispatcher.create({
+      subscriptions: [{ url: "https://receiver.example/hook", secret: "sixteen-byte-secret" }],
+      maxAttempts: 1,
+      fetch: async () => new Response(null, { status: 500 }),
+      outbox: {
+        list: async () => [],
+        put: async (entry) => {
+          if (slow) await new Promise((resolve) => setTimeout(resolve, 20));
+          stored.set(entry.delivery_id, entry);
+        },
+        remove: async (id) => { stored.delete(id); }
+      }
+    });
+    dispatcher.emit(makeEvent());
+    await dispatcher.flush();
+    slow = true;
+    const first = dispatcher.forgetMembers(new Set(["member-001"]));
+    dispatcher.emit(makeEvent());
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = dispatcher.forgetMembers(new Set(["member-001"]));
+    await Promise.all([first, second]);
+    await dispatcher.flush();
+    expect(stored.size).toBe(0);
+  });
+
   it("waits for a removal that is still being saved before finishing an erasure", async () => {
     const stored = new Map<string, unknown>();
     let failures = 1;

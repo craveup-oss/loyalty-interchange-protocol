@@ -197,8 +197,11 @@ export class WebhookDispatcher {
   private readonly pending = new Map<string, Promise<void>>();
   private persistTail: Promise<void> = Promise.resolve();
   private readonly running = new Set<DeliveryRun>();
-  private readonly unsavedRemovals = new Set<string>();
-  private historyUnsaved = false;
+  /** Each removal has its own token, so one requested during a save is not taken as saved. */
+  private readonly unsavedRemovals = new Map<string, symbol>();
+  /** Counts erasures from history, so one made during a save is not taken as saved. */
+  private historyErasures = 0;
+  private savedHistoryErasures = 0;
 
   private constructor(options: WebhookDispatcherOptions) {
     this.allowPrivateNetworks = options.allowPrivateNetworks === true;
@@ -256,7 +259,7 @@ export class WebhookDispatcher {
   private persistRemoval(id: string): void {
     this.persist(() => this.outbox.remove(id).catch((error: unknown) => {
       // Still stored, so the next erasure has to remove it.
-      this.unsavedRemovals.add(id);
+      this.unsavedRemovals.set(id, Symbol(id));
       throw error;
     }));
   }
@@ -484,7 +487,7 @@ export class WebhookDispatcher {
   public async forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
     for (const entry of [...this.queued.values()].filter((candidate) => enrolls(candidate, memberIds))) {
       this.queued.delete(entry.delivery_id);
-      this.unsavedRemovals.add(entry.delivery_id);
+      this.unsavedRemovals.set(entry.delivery_id, Symbol(entry.delivery_id));
     }
     for (const run of [...this.running].filter((candidate) => enrolls(candidate, memberIds))) {
       run.stopped = true;
@@ -492,18 +495,19 @@ export class WebhookDispatcher {
       this.pending.delete(run.delivery_id);
     }
     const kept = this.history.filter((entry) => !enrolls(entry, memberIds));
-    if (kept.length !== this.history.length) this.historyUnsaved = true;
+    if (kept.length !== this.history.length) this.historyErasures += 1;
     this.history.splice(0, this.history.length, ...kept);
     // Unlike persist(), the caller has to know when an erasure was not saved.
     const write = this.persistTail.then(async () => {
-      for (const id of [...this.unsavedRemovals]) {
+      for (const [id, token] of [...this.unsavedRemovals]) {
         const repeated = this.queued.get(id);
         await (repeated ? this.outbox.put(repeated) : this.outbox.remove(id));
-        this.unsavedRemovals.delete(id);
+        if (this.unsavedRemovals.get(id) === token) this.unsavedRemovals.delete(id);
       }
-      if (this.historyUnsaved) {
+      if (this.savedHistoryErasures !== this.historyErasures) {
+        const saving = this.historyErasures;
         await this.historyStore?.save(structuredClone(this.history));
-        this.historyUnsaved = false;
+        this.savedHistoryErasures = saving;
       }
     });
     this.persistTail = write.catch(() => undefined);
@@ -513,7 +517,7 @@ export class WebhookDispatcher {
   /** True while details may still be stored, including after a failed save. */
   public holdsDetails(memberId: string): boolean {
     const memberIds = new Set([memberId]);
-    return this.unsavedRemovals.size > 0 || this.historyUnsaved ||
+    return this.unsavedRemovals.size > 0 || this.savedHistoryErasures !== this.historyErasures ||
       [...this.queued.values(), ...this.history].some((entry) => enrolls(entry, memberIds));
   }
 

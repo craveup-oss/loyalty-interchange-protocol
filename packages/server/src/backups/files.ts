@@ -76,7 +76,8 @@ export type BackupCheck = (backup: BackupRecord) => boolean;
 /**
  * The full check, remembered per file until the file changes, so asking about
  * the same backup again costs nothing. `trust` records a backup that has just
- * passed the check as it was made.
+ * passed the check as it was made. The first check of a file reads all of it
+ * in one piece, in the calling process.
  */
 export function rememberedBackupCheck(layout: BackupLayout): BackupCheck & { trust(backup: BackupRecord): void } {
   const results = new Map<string, boolean>();
@@ -117,9 +118,9 @@ export function newestGoodBackup(backups: BackupRecord[], now: Date, isGood: Bac
 
 /**
  * Deletes backups older than the retention, and day-old leftovers of an
- * interrupted backup or restore. A backup goes only when a newer one that passes the full
- * check exists, so the newest good backup is kept however old it is. A copy
- * kept before a restore never counts as that newer backup.
+ * interrupted backup or restore. A backup goes only when it is older than the
+ * newest good backup, by the same rule the status uses, so that one is kept
+ * however old it is.
  */
 export function pruneBackups(
   layout: BackupLayout,
@@ -139,7 +140,7 @@ export function pruneBackups(
 
   const backups = listBackups(layout);
   const isGood = options.isGood ?? rememberedBackupCheck(layout);
-  const newestGood = backups.find((backup) => backup.complete && !backup.before_restore && isGood(backup));
+  const newestGood = newestGoodBackup(backups, options.now, isGood);
   if (!newestGood) return [];
   const cutoff = new Date(now - options.retentionDays * DAY_MS).toISOString();
   const expired = backups.filter((backup) =>

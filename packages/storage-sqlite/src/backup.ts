@@ -1,12 +1,13 @@
-import { closeSync, existsSync, fstatSync, openSync, readSync, rmSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync, rmSync, statSync } from "node:fs";
 import Database from "better-sqlite3";
 
 const PAGES_PER_STEP = 2_048;
 const ALL_REMAINING_PAGES = 0x7fffffff;
 const HEADER_BYTES = 100;
 const HEADER_MAGIC = "SQLite format 3\u0000";
+const WRITE_AHEAD_LOG_FORMAT = 2;
 const STATE_TABLE = "lip_state";
-const STATE_COLUMNS = ["state_key", "value"];
+const STATE_COLUMNS = ["state_key", "value", "updated_at"];
 const OWNER_ONLY = 0o600;
 const COMPANION_SUFFIXES = ["", "-wal", "-shm", "-journal"];
 
@@ -138,7 +139,7 @@ export function verifySqliteStateDatabase(path: string): { stateKeys: number } {
     const row = database.prepare(`SELECT count(*) AS total FROM ${STATE_TABLE}`).get() as { total: number };
     return { stateKeys: row.total };
   } catch (error) {
-    if (isSqliteError(error)) throw new Error(`${path} is damaged`);
+    if (isDamage(error)) throw new Error(`${path} is damaged`);
     throw error;
   } finally {
     database.close();
@@ -157,9 +158,38 @@ function stateColumns(database: Database.Database, path: string): string[] {
   }
 }
 
-function isSqliteError(error: unknown): boolean {
+/** A SQLite error about the file's content. One about access, space or another user says nothing about the content. */
+function isDamage(error: unknown): boolean {
   const code = (error as { code?: unknown }).code;
-  return typeof code === "string" && code.startsWith("SQLITE_");
+  return typeof code === "string" && code.startsWith("SQLITE_") &&
+    !/^SQLITE_(READONLY|CANTOPEN|FULL|BUSY|LOCKED|PERM|AUTH)/.test(code);
+}
+
+/**
+ * Whether the file's own header says it keeps a write-ahead log. SQLite writes
+ * that into the main file before it first uses a log and takes it out only
+ * after the log is gone, so a file that says no has no log of its own: one
+ * found beside it belongs to something else, yet SQLite would still read it.
+ */
+export function sqliteFileUsesLog(path: string): boolean {
+  const header = readHeader(path);
+  return header !== undefined && header.readUInt8(18) === WRITE_AHEAD_LOG_FORMAT;
+}
+
+function readHeader(path: string): Buffer | undefined {
+  let file: number;
+  try {
+    file = openSync(path, "r");
+  } catch {
+    return undefined;
+  }
+  try {
+    const header = Buffer.alloc(HEADER_BYTES);
+    if (readSync(file, header, 0, HEADER_BYTES, 0) < HEADER_BYTES) return undefined;
+    return header.toString("latin1", 0, HEADER_MAGIC.length) === HEADER_MAGIC ? header : undefined;
+  } finally {
+    closeSync(file);
+  }
 }
 
 /**
@@ -168,20 +198,9 @@ function isSqliteError(error: unknown): boolean {
  * for verifySqliteStateDatabase.
  */
 export function sqliteFileIsComplete(path: string): boolean {
-  let file: number;
-  try {
-    file = openSync(path, "r");
-  } catch {
-    return false;
-  }
-  try {
-    const header = Buffer.alloc(HEADER_BYTES);
-    if (readSync(file, header, 0, HEADER_BYTES, 0) < HEADER_BYTES) return false;
-    if (header.toString("latin1", 0, HEADER_MAGIC.length) !== HEADER_MAGIC) return false;
-    const pageSize = header.readUInt16BE(16) === 1 ? 65_536 : header.readUInt16BE(16);
-    const pages = header.readUInt32BE(28);
-    return pages > 0 && fstatSync(file).size === pageSize * pages;
-  } finally {
-    closeSync(file);
-  }
+  const header = readHeader(path);
+  if (!header) return false;
+  const pageSize = header.readUInt16BE(16) === 1 ? 65_536 : header.readUInt16BE(16);
+  const pages = header.readUInt32BE(28);
+  return pages > 0 && statSync(path, { throwIfNoEntry: false })?.size === pageSize * pages;
 }

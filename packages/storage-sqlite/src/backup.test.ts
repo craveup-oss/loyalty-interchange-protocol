@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   SqliteStateStore,
@@ -18,6 +19,7 @@ import {
   readsAsSqliteDatabase,
   settleSqliteCopy,
   sqliteFileIsComplete,
+  sqliteFileUsesLog,
   verifySqliteStateDatabase
 } from "./index.js";
 
@@ -191,6 +193,29 @@ describe("verifySqliteStateDatabase", () => {
     new SqliteStateStore<string>({ path: unused, key: "only" }).close();
     settleSqliteCopy(unused);
     expect(verifySqliteStateDatabase(unused)).toEqual({ stateKeys: 0 });
+  });
+
+  it("rejects a table that has the name but not the columns", () => {
+    const lookalike = join(directory, "lookalike.db");
+    const database = new Database(lookalike);
+    database.exec("CREATE TABLE lip_state (state_key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    database.prepare("INSERT INTO lip_state VALUES (?, ?)").run("seed", JSON.stringify("x"));
+    database.close();
+    expect(() => verifySqliteStateDatabase(lookalike)).toThrow(/does not hold OpenRegulars data/);
+  });
+});
+
+describe("sqliteFileUsesLog", () => {
+  it("tells a live database, which keeps a write-ahead log, from a finished copy, which keeps none", async () => {
+    const store = new SqliteStateStore<string>({ path: source, key: "seed" });
+    store.save("x");
+    const copy = join(directory, "copy.db");
+    await copySqliteDatabase(source, copy);
+    store.close();
+
+    expect(sqliteFileUsesLog(source)).toBe(true);
+    expect(sqliteFileUsesLog(copy)).toBe(false);
+    expect(sqliteFileUsesLog(join(directory, "absent.db"))).toBe(false);
   });
 });
 

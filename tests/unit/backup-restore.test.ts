@@ -2,6 +2,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -73,7 +74,8 @@ describe("restoreBackup", () => {
       database: layout.databasePath,
       restored_from: join(layout.folder, backup.name),
       backup_created_at: madeAt.toISOString(),
-      previous: { kept: "backup", path: join(layout.folder, kept!.name) }
+      previous: { kept: "backup", path: join(layout.folder, kept!.name) },
+      stale_files: []
     });
   });
 
@@ -162,22 +164,40 @@ describe("restoreBackup", () => {
     expect(read()).toBe("at backup time");
   });
 
-  it("leaves no empty database behind when a restore onto a new path fails", async () => {
+  it("leaves nothing new behind when a restore onto a new path is refused", async () => {
     const notes = join(directory, "notes.db");
     writeFileSync(notes, "just some text that is long enough to not be a database");
     const fresh = join(directory, "fresh.db");
     await expect(restoreBackup({ databasePath: fresh, backupPath: notes, allowNewDatabase: true }))
       .rejects.toThrow(/Nothing was changed/);
-    expect(readdirSync(directory).filter((name) => name.startsWith("fresh"))).toEqual([]);
+    expect(readdirSync(directory).filter((name) => name !== "backups").sort()).toEqual(["notes.db", "reference.db"]);
+  });
 
-    const deeper = join(directory, "not-yet", "fresh.db");
-    await expect(restoreBackup({ databasePath: deeper, backupPath: notes, allowNewDatabase: true }))
+  it("never removes a lock file, which another program may already have opened", async () => {
+    const notes = join(directory, "notes.db");
+    writeFileSync(notes, "just some text that is long enough to not be a database");
+    const fresh = join(directory, "fresh.db");
+    writeFileSync(`${fresh}.lock`, "");
+    await expect(restoreBackup({ databasePath: fresh, backupPath: notes, allowNewDatabase: true }))
       .rejects.toThrow(/Nothing was changed/);
+    expect(existsSync(`${fresh}.lock`)).toBe(true);
+    expect(besideDatabase()).toEqual(["notes.db", "reference.db"]);
+  });
+
+  it("refuses a new path in a folder that does not exist, and creates nothing", async () => {
+    const backup = await createBackup(layout, { now: new Date(2026, 11, 25, 3, 0, 0) });
+    const input = {
+      databasePath: join(directory, "not-yet", "deeper", "reference.db"),
+      backupPath: join(layout.folder, backup.name),
+      allowNewDatabase: true
+    };
+    await expect(restoreBackup(input)).rejects.toThrow(/not-yet.*does not exist\. Create it, then restore/s);
     expect(existsSync(join(directory, "not-yet"))).toBe(false);
   });
 
   it("restores onto a path where no database exists yet", async () => {
     const backup = await createBackup(layout, { now: new Date(2026, 11, 25, 3, 0, 0) });
+    mkdirSync(join(directory, "new-home"));
     const fresh = join(directory, "new-home", "reference.db");
     const result = await restoreBackup({
       databasePath: fresh,
@@ -186,7 +206,7 @@ describe("restoreBackup", () => {
     });
     expect(result.previous).toEqual({ kept: "none" });
     expect(read(fresh)).toBe("at backup time");
-    expect(existsSync(join(directory, "new-home", "backups"))).toBe(false);
+    expect(readdirSync(join(directory, "new-home")).sort()).toEqual(["reference.db", "reference.db.lock"]);
   });
 
   it("sets an unreadable database aside instead of losing it", async () => {

@@ -136,14 +136,21 @@ export function runBackupList(
   return backups;
 }
 
-function previousDatabase(previous: RestoreResult["previous"]): string[] {
-  if (previous.kept === "none") return ["There was no database here before."];
-  if (previous.kept === "backup") {
-    return [`The database as it was just before is kept at ${previous.path}. It is removed with the other old backups.`];
+function previousDatabase({ previous, stale_files: stale }: RestoreResult): string[] {
+  if (previous.kept === "set_aside") {
+    return [
+      `The previous database could not be copied safely, so it was kept as ${previous.path}.`,
+      "Delete it once you are sure you no longer need it. It still holds guest details."
+    ];
   }
+  const lines = [previous.kept === "backup"
+    ? `The database as it was just before is kept at ${previous.path}. It is removed with the other old backups.`
+    : "There was no database here before."];
+  if (stale.length === 0) return lines;
   return [
-    `The previous database could not be copied safely, so it was kept as ${previous.path}.`,
-    "Delete it once you are sure you no longer need it. It still holds guest details."
+    ...lines,
+    `Files that an earlier database left beside it were kept as ${stale.join(", ")}.`,
+    "Delete them once you are sure you no longer need them. They may hold guest details."
   ];
 }
 
@@ -185,7 +192,7 @@ export async function runBackupRestore(
     const result = await restoreBackup(request);
     const heldAt = result.backup_created_at ? `on ${localTime(result.backup_created_at)}` : "when that backup was made";
     output(`Restored. The database now holds what it held ${heldAt}.`);
-    for (const line of previousDatabase(result.previous)) output(line);
+    for (const line of previousDatabase(result)) output(line);
     output("Guests erased after this backup was made are back in the database. Erase them again.");
     output("Start the server again when you are ready.");
     return result;

@@ -118,8 +118,10 @@ no loyalty data.
 - **The work does not pause for other work.** The rebuild and the check each
   run in one piece, and so does the copy once another program writes during
   it. Measured inside a single process, that process did nothing else for 0.5
-  to 1.6 seconds at 100 MB and for 2.2 to 4.6 seconds at 400 MB. Today backups
-  are made by the command, in its own process, so the server is not held up.
+  to 1.6 seconds at 100 MB and for 2.2 to 4.6 seconds at 400 MB. The full
+  check that runs before old backups are cleared out is the same kind of work.
+  Today backups are made by the command, in its own process, so the server is
+  not held up.
 
 ### Running it every night and keeping fewer copies
 
@@ -154,43 +156,57 @@ lip backup restore /srv/openregulars/backups/reference.db-backup-2026-12-26-0300
 ```
 
 Restoring replaces the whole database. **Anything earned or redeemed after the
-backup was made is gone**, and guests erased after it are back. The command
-shows the database it will replace and when the backup was made, says what
-will be lost, and waits for you to type `restore`. Anything else changes
-nothing. In a script, add `--yes`; without a terminal and without `--yes` the
-command refuses.
+backup was made is gone**, and guests erased after it are back.
 
-The command then:
+Before it asks you anything, and before it creates anything, the command
+refuses when:
 
-1. refuses while a server is running on the database, so stop the server first,
-   and refuses while any other program has the database open;
-2. reads the backup through SQLite into a new file beside the database, and
-   checks it the same way a new backup is checked. If it fails, nothing is
-   changed. A file that has a `-wal` file beside it is read with it, so a
-   database set aside by an earlier restore, or copied from a stopped server,
-   restores with its newest writes;
+- a server is running on the database, so stop the server first;
+- the file you name is the database itself, under any spelling of its path;
+- the file is not an OpenRegulars database, holds no data, or is damaged;
+- the file has a `-wal` or `-journal` file beside it that cannot be its own. A
+  finished backup keeps no such file, and SQLite would read one into the
+  restore, so the command names the file and stops. Move it away if it does
+  not belong there;
+- there is no database at the path, which usually means a mistyped
+  `--database` or the wrong folder. To start a new database from a backup on
+  purpose, add `--new-database`. The folder must already exist.
+
+The command then shows the database it will replace and when the backup was
+made, says what will be lost, and waits for you to type `restore`. Anything
+else changes nothing. In a script, add `--yes`; without a terminal and without
+`--yes` the command refuses.
+
+After that it:
+
+1. reads the backup through SQLite into a new file beside the database, and
+   checks it the same way a new backup is checked. A live database copied with
+   its own `-wal` file, such as one set aside by an earlier restore, is read
+   with it, so it restores with its newest writes;
+2. takes the database for itself, and refuses if a server has started or any
+   other program has the database open;
 3. keeps the current database, with its newest writes, as a
    `…-before-restore.db` backup in the `backups` folder, where `--keep-days`
    later removes it with the others;
-4. puts the new file in place in one step.
+4. moves any `-wal`, `-shm` or `-journal` file still beside the database's path
+   to `<database>.replaced-<date>-<time>-wal` and so on, and prints where. This
+   happens whether or not a database was there. SQLite reads such a file into
+   whatever database it finds beside it, so none is left where the restored
+   database could read it, and none is deleted;
+5. puts the new file in place in one step.
 
-At every point the database at its path is whole: it is the old one until the
-last step and the restored one after it. If the command is interrupted, run it
-again.
+After a restore the database is exactly what the backup held. At every point
+the database at its path is whole: it is the old one until the last step and
+the restored one after it. If the command is interrupted, run it again. A
+restore that fails after step 2 leaves the database's `.lock` file in place;
+that empty file is never removed, because a server may already have opened it.
 
-It also refuses when:
-
-- the file you name is the database itself, under any spelling of its path;
-- the file is not an OpenRegulars database, or holds no data;
-- there is no database at the path, which usually means a mistyped
-  `--database` or the wrong folder. Nothing is created. To start a new database
-  from a backup on purpose, add `--new-database`.
-
-If the current database cannot be read, because it is damaged, it stays at its
-path until the last step and is then kept under a second name,
-`<database>.replaced-<date>-<time>`, with its `-wal` file beside it. The
-command prints that path. Nothing removes that file for you, and it still holds
-guest details, so delete it once you no longer need it.
+If the current database cannot be read, because it is damaged or has an
+unfinished change, it stays at its path until the last step and is then kept
+under a second name, `<database>.replaced-<date>-<time>`, with its side files
+beside it. The command prints that path. Nothing removes those files for you,
+and they still hold guest details, so delete them once you no longer need
+them.
 
 Run the restore as the same user that runs the server, so the server can open
 the restored file. A file with a `-wal` file beside it must be in a folder that

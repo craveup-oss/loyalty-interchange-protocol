@@ -5,9 +5,27 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SqliteStateStore } from "@loyalty-interchange/storage-sqlite";
 import { createBackup } from "./create.js";
 import { backupLayout, type BackupLayout } from "./names.js";
-import { restoreBackup, restoreBackupUntil, type RestoreStep } from "./restore.js";
+import { describeRestore, restoreBackup, type RestoreInput } from "./restore.js";
+import { restoreRun, type RestoreStep } from "./restore-steps.js";
 
-const STEPS: RestoreStep[] = ["stage", "settle", "keep", "swap"];
+const STEPS: RestoreStep[] = ["stage", "claim", "keep", "swap"];
+
+/**
+ * Runs the restore up to and including one step and then stops dead, cleaning
+ * up nothing, as a kill at that moment would. A kill frees the claim, so this does too.
+ */
+async function restoreBackupUntil(input: RestoreInput & { now: Date }, lastStep: RestoreStep): Promise<void> {
+  const run = restoreRun(describeRestore(input), input.now);
+  try {
+    for (const [step, perform] of run.steps) {
+      await perform();
+      if (step === lastStep) return;
+    }
+  } finally {
+    run.release();
+  }
+}
+
 const now = new Date(2026, 11, 26, 10, 0, 0);
 let directory: string;
 let databasePath: string;
@@ -71,7 +89,7 @@ describe("a restore killed after any step", () => {
     for (const name of staged()) expect(statSync(join(directory, name)).mode & 0o777, name).toBe(0o600);
     expect(statSync(databasePath).isFile()).toBe(true);
     const aside = readdirSync(directory).find((name) => /\.replaced-[^-]+-\d{2}-\d{2}-\d{6}[+-]\d{4}$/.test(name));
-    if (step === "stage" || step === "settle") {
+    if (step === "stage" || step === "claim") {
       expect(aside).toBeUndefined();
       expect(readFileSync(`${databasePath}-wal`, "utf8")).toBe("its log");
     } else {
@@ -79,6 +97,40 @@ describe("a restore killed after any step", () => {
       expect(readFileSync(join(directory, `${aside!}-wal`), "utf8")).toBe("its log");
     }
     if (step === "swap") expect(read()).toBe("in the backup");
+  });
+
+  it.each(STEPS)("never lets a log left without its database be read, after %s", async (step) => {
+    const writer = new SqliteStateStore<string>({ path: databasePath, key: "seed" });
+    writer.save("later, only in the log");
+    const log = readFileSync(`${databasePath}-wal`);
+    copyFileSync(`${databasePath}-wal`, join(directory, "wal.saved"));
+    writer.close();
+    rmSync(databasePath);
+    copyFileSync(join(directory, "wal.saved"), `${databasePath}-wal`);
+    rmSync(join(directory, "wal.saved"));
+
+    await restoreBackupUntil({ databasePath, backupPath, now, allowNewDatabase: true }, step);
+
+    const main = statSync(databasePath, { throwIfNoEntry: false });
+    if (step === "stage") expect(main).toBeUndefined();
+    if (step === "claim" || step === "keep") expect(main?.size).toBe(0);
+    if (step === "stage" || step === "claim") {
+      expect(readFileSync(`${databasePath}-wal`).equals(log)).toBe(true);
+    } else {
+      expect(readdirSync(directory).filter((name) => name.startsWith("reference.db-"))).toEqual([]);
+      const aside = readdirSync(directory).find((name) => /\.replaced-.*-wal$/.test(name));
+      expect(readFileSync(join(directory, aside!)).equals(log)).toBe(true);
+    }
+    if (step === "swap") expect(read()).toBe("in the backup");
+  });
+
+  it("leaves only an owner-only staged copy when killed while staging onto a new path", async () => {
+    const fresh = join(directory, "fresh.db");
+    await restoreBackupUntil({ databasePath: fresh, backupPath, now, allowNewDatabase: true }, "stage");
+    const left = readdirSync(directory).filter((name) => name.includes("fresh"));
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatch(/^\.fresh\.db\.restore-.*\.partial$/);
+    expect(statSync(join(directory, left[0]!)).mode & 0o777).toBe(0o600);
   });
 
   it.each(STEPS)("is finished cleanly by running the restore again, after %s", async (step) => {

@@ -255,6 +255,14 @@ describe("pruneBackups", () => {
     expect(listBackups(layout)).toEqual([today, kept]);
   });
 
+  it("never removes the newest backup that is not dated in the future", async () => {
+    const relied = await createBackup(layout, { now: daysAgo(20) });
+    const ahead = await createBackup(layout, { now: new Date(now.getTime() + 10 * DAY_MS) });
+
+    expect(pruneBackups(layout, { retentionDays: 14, now })).toEqual([]);
+    expect(listBackups(layout)).toEqual([ahead, relied]);
+  });
+
   it("does not count a newer backup that fails the full check", async () => {
     const real = await createBackup(layout, { now: daysAgo(20) });
     const damaged = await createBackup(layout, { now });

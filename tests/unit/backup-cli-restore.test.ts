@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -117,21 +117,32 @@ describe("lip backup restore", () => {
     expect(asked).toEqual([]);
     expect(existsSync(join(directory, "elsewhere"))).toBe(false);
 
+    mkdirSync(join(directory, "elsewhere"));
     await runBackupRestore(backupPath, { database: fresh, newDatabase: true }, output, {}, answering("restore"));
     expect(read(fresh)).toBe("at backup time");
     expect(printed()).toContain("There was no database here before.");
   });
 
-  it("refuses while the server is running", async () => {
+  it("says where files left beside a missing database were kept", async () => {
+    const fresh = join(directory, "moved.db");
+    writeFileSync(`${fresh}-wal`, "what an earlier database left");
+    const result = await runBackupRestore(backupPath, { database: fresh, newDatabase: true, yes: true }, output, {});
+    expect(result.stale_files).toHaveLength(1);
+    expect(printed()).toContain(`left beside it were kept as ${result.stale_files[0]}`);
+    expect(printed()).toMatch(/Delete them once you are sure you no longer need them/);
+  });
+
+  it("refuses while the server is running, before it asks anything", async () => {
     write("at backup time");
     const platform = await createDemoPlatform({ databasePath: database, seed: false });
     try {
-      await expect(runBackupRestore(backupPath, { database, yes: true }, output, {}, answering("")))
+      await expect(runBackupRestore(backupPath, { database }, output, {}, answering("restore")))
         .rejects.toThrow(/Stop the server, then restore\.$/);
     } finally {
       await platform.close();
     }
-    expect(printed()).not.toMatch(/Restored/);
+    expect(asked).toEqual([]);
+    expect(lines).toEqual([]);
   });
 
   it("says where an unreadable previous database was kept", async () => {

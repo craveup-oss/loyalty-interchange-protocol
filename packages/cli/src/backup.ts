@@ -152,7 +152,9 @@ async function confirm(options: BackupRestoreOptions, terminal: Terminal): Promi
   if (!terminal.interactive()) {
     throw new Error("There is no terminal to confirm in. Nothing was changed. To restore from a script, add --yes");
   }
-  const answer = await terminal.ask(`Type ${CONFIRMATION} to go ahead: `);
+  const answer = await terminal.ask(`Type ${CONFIRMATION} to go ahead: `).catch((error: unknown) => {
+    throw new Error("No answer was given. Nothing was changed.", { cause: error });
+  });
   if (answer.trim().toLowerCase() !== CONFIRMATION) throw new Error("Nothing was changed.");
 }
 

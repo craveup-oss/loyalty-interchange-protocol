@@ -78,6 +78,13 @@ describe("lip backup restore", () => {
     expect(printed()).not.toMatch(/Restored/);
   });
 
+  it("changes nothing when the question is closed without an answer", async () => {
+    const closed = { interactive: () => true, ask: async () => { throw new Error("Aborted with Ctrl+D"); } };
+    await expect(runBackupRestore(backupPath, { database }, output, {}, closed))
+      .rejects.toThrow("No answer was given. Nothing was changed.");
+    expect(read()).toBe("earned after the backup");
+  });
+
   it("does not ask when told yes on the command line", async () => {
     await runBackupRestore(backupPath, { database, yes: true }, output, {}, answering("no", false));
     expect(asked).toEqual([]);

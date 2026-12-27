@@ -118,9 +118,8 @@ no loyalty data.
 - **The work does not pause for other work.** The rebuild and the check each
   run in one piece, and so does the copy once another program writes during
   it. Measured inside a single process, that process did nothing else for 0.5
-  to 1.6 seconds at 100 MB and for 2.2 to 4.6 seconds at 400 MB. This is why
-  backups are made by the command, outside the server, and not by the server
-  itself.
+  to 1.6 seconds at 100 MB and for 2.2 to 4.6 seconds at 400 MB. Today backups
+  are made by the command, in its own process, so the server is not held up.
 
 ### Running it every night and keeping fewer copies
 

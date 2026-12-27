@@ -312,7 +312,7 @@ describe("connecting a Google account", () => {
 
     await connect();
     await google.stop();
-    expect(await connection.disconnect()).toEqual({ revoked: false });
+    expect(await connection.disconnect()).toEqual({ revoked: false, notice: expect.stringMatching(/Google Account/) });
     expect(await secrets.read("google.refresh_token")).toBeUndefined();
     expect(settings.current.connection).toBeUndefined();
     expect(await connection.disconnect()).toEqual({ revoked: false });

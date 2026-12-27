@@ -53,7 +53,11 @@ export interface GmailContact {
   name?: string;
 }
 
-/** Where to find a guest's address. The default reads the member record. */
+/**
+ * Where to find a guest's address: the customer profile. The member record
+ * keeps the address from enrollment and misses later changes. It is asked
+ * right before a message leaves, so it must answer from memory.
+ */
 export type GmailContactLookup = (member: Member) => GmailContact | undefined;
 
 export type GoogleConnectorErrorCode =
@@ -65,6 +69,7 @@ export type GoogleConnectorErrorCode =
   | "reconnect_needed"
   | "client_rejected"
   | "google_unavailable"
+  | "not_saved"
   | "invalid_response";
 
 /** Every message is written for the owner and carries no guest details or text from Google. */

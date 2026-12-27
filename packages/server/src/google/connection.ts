@@ -9,22 +9,18 @@ import {
 import {
   GOOGLE_IDENTITY_SCOPES,
   createGooglePkce,
-  exchangeGoogleCode,
-  fetchGoogleAccountEmail,
   googleAuthorizationUrl,
   refreshGoogleToken,
-  revokeGoogleToken,
-  type GoogleHttp,
-  type GoogleTokenFailure
+  type GoogleHttp
 } from "./oauth.js";
 import {
   googleConnectionStatus,
-  googlePermissionsIn,
   googleScopesToRequest,
   type GoogleConnectionStatus,
   type GooglePermission
 } from "./permissions.js";
 import { checkGoogleRedirectUri } from "./redirect-uri.js";
+import { EXPIRED, endGoogleAccess, handBack, redeemGoogleCode, tokenFailure, type GoogleSignIn } from "./sign-in.js";
 import { googleSigningKey, readGoogleToken, signGoogleToken } from "./signing.js";
 
 export interface GoogleConnectionOptions {
@@ -38,6 +34,14 @@ export interface GoogleConnectionOptions {
   timeoutMs?: number;
 }
 
+/** `notice` tells the owner what they have to finish at Google themselves. */
+export type GoogleConnectionResult = GoogleConnectionStatus & { notice?: string };
+
+export interface GoogleDisconnectResult {
+  revoked: boolean;
+  notice?: string;
+}
+
 interface PendingAuthorization {
   verifier: string;
   redirectUri: string;
@@ -48,10 +52,11 @@ interface PendingAuthorization {
 
 const STATE_PURPOSE = "oauth-state";
 const MAX_PENDING = 20;
-const EXPIRED = "That sign-in was not finished in time or was already used. Start again from Settings.";
-const UNAVAILABLE = "Google could not be reached. Nothing was changed. Try again in a few minutes.";
-const CLIENT_REJECTED = "Google did not accept the client ID and client secret. Check both in Settings.";
 const RECONNECT = "Google ended the connection to the mail account. Open Settings and choose Connect again.";
+const NOT_CONNECTED_YET =
+  "The mail account could not be saved on this server, so it was not connected. Open Settings and choose Connect again.";
+const NOT_REMOVED = "The mail account could not be fully removed from this server. Choose Disconnect again.";
+const NOT_READ = "The saved connection could not be read, so the mail account is still connected. Choose Disconnect again.";
 const ENDED = "The mail account was disconnected or changed just now. Check the connection in Settings.";
 
 function hashed(value: string): string {
@@ -78,7 +83,7 @@ export class GoogleConnection {
   private readonly now: () => number;
   private readonly stateLifetimeMs: number;
   private readonly pending = new Map<string, PendingAuthorization>();
-  private access: { token: string; expiresAt: number } | undefined;
+  private access: { token: string; email: string; expiresAt: number } | undefined;
   private refreshing: Promise<string> | undefined;
   /**
    * Changes whenever the connection is replaced or ended. Work that began under
@@ -114,7 +119,7 @@ export class GoogleConnection {
   }
 
   /** Saves the client the installer made in Google Cloud. A different client ID ends the current connection. */
-  public async saveClient(input: { client_id: string; client_secret?: string }): Promise<GoogleConnectionStatus> {
+  public async saveClient(input: { client_id: string; client_secret?: string }): Promise<GoogleConnectionResult> {
     const clientId = clean(input.client_id, "client ID");
     const clientSecret = input.client_secret === undefined ? undefined : clean(input.client_secret, "client secret");
     const changes = async (): Promise<boolean> => {
@@ -128,13 +133,14 @@ export class GoogleConnection {
     // Checked once before waiting in line, so a sign-in or refresh already under way is cut off now.
     if (await changes()) this.supersede();
     return this.exclusive(async () => {
+      let ended: GoogleDisconnectResult | undefined;
       if (await changes()) {
         this.supersede();
-        await this.endConnection();
+        ended = await this.endConnection();
       }
       if (clientSecret) await this.secrets.write("google.client_secret", clientSecret);
       await this.updateSettings((settings) => ({ ...settings, client_id: clientId }));
-      return this.status();
+      return this.result(ended?.notice);
     });
   }
 
@@ -195,7 +201,7 @@ export class GoogleConnection {
     code?: string;
     error?: string;
     binding: string;
-  }): Promise<GoogleConnectionStatus> {
+  }): Promise<GoogleConnectionResult> {
     const generation = this.generation;
     return this.exclusive(() => this.finishSignIn(input, generation));
   }
@@ -203,7 +209,7 @@ export class GoogleConnection {
   private async finishSignIn(
     input: { state: string; code?: string; error?: string; binding: string },
     generation: number
-  ): Promise<GoogleConnectionStatus> {
+  ): Promise<GoogleConnectionResult> {
     const pending = await this.takePending(input.state, input.binding);
     if (input.error || !input.code) {
       throw new GoogleConnectorError(
@@ -217,58 +223,59 @@ export class GoogleConnection {
     if (settings.client_id !== pending.clientId || !clientSecret) {
       throw new GoogleConnectorError("authorization_expired", EXPIRED, 409);
     }
-    const exchanged = await exchangeGoogleCode(this.http, {
+    const signIn = await redeemGoogleCode(this.http, {
       clientId: pending.clientId,
       clientSecret,
       redirectUri: pending.redirectUri,
       code: input.code,
       verifier: pending.verifier
     });
-    if (!exchanged.ok) throw this.tokenFailure(exchanged.failure, "authorization_expired", EXPIRED);
-    const { accessToken, refreshToken, scopes, expiresInSeconds } = exchanged.grant;
-    if (!refreshToken) {
-      throw new GoogleConnectorError(
-        "permission_missing",
-        "Google did not give lasting access, so mail could not be sent later. Choose Connect again and allow access when asked.",
-        409
-      );
-    }
-    if (!Object.values(googlePermissionsIn(scopes)).some(Boolean)) {
-      await revokeGoogleToken(this.http, refreshToken);
-      throw new GoogleConnectorError(
-        "permission_missing",
-        "Nothing was allowed on Google's screen, so the account was not connected. Choose Connect again and tick the box for sending email.",
-        409
-      );
-    }
-    const email = await fetchGoogleAccountEmail(this.http, accessToken);
-    if (!email) {
-      await revokeGoogleToken(this.http, refreshToken);
-      throw new GoogleConnectorError("google_unavailable", UNAVAILABLE, 503);
-    }
-    const replaced = settings.connection && settings.connection.email !== email
-      ? await this.secrets.read("google.refresh_token")
-      : undefined;
     if (generation !== this.generation) {
       // The owner disconnected or changed the client while Google was answering.
-      await revokeGoogleToken(this.http, refreshToken);
-      throw new GoogleConnectorError("authorization_expired", EXPIRED, 409);
+      throw await handBack(this.http, [signIn.refreshToken], new GoogleConnectorError("authorization_expired", EXPIRED, 409));
     }
     this.supersede();
     const connected = this.generation;
-    await this.secrets.write("google.refresh_token", refreshToken);
-    await this.updateSettings((current) => ({
-      ...current,
-      connection: { email, scopes, connected_at: new Date(this.now()).toISOString(), state: "connected" }
-    }));
-    // Not kept if a disconnect arrived during the two writes; it runs next and removes what they stored.
-    if (connected === this.generation) {
-      this.access = { token: accessToken, expiresAt: this.now() + expiresInSeconds * 1000 };
-    }
+    const replaced = await this.replaceConnection(signIn);
+    // Not kept if a disconnect arrived while this was saved; it runs next and removes what was stored.
+    if (connected === this.generation) this.keepAccess(signIn.accessToken, signIn.email, signIn.expiresInSeconds);
     // A different account's old access is no longer needed. The same account's is left alone:
     // revoking it could end the access that was just granted.
-    if (replaced) await revokeGoogleToken(this.http, replaced);
-    return this.status();
+    return this.result(replaced ? await endGoogleAccess(this.http, [replaced]) : undefined);
+  }
+
+  /**
+   * Saves a new sign-in and returns another account's token that it replaced.
+   * The old token goes first and the new one comes last, so a token is never
+   * stored next to another account's address, wherever this stops.
+   */
+  private async replaceConnection(signIn: GoogleSignIn): Promise<string | undefined> {
+    const unused = [signIn.refreshToken];
+    try {
+      const previousEmail = (await this.settings.read()).connection?.email;
+      const previous = await this.secrets.read("google.refresh_token");
+      await this.secrets.remove("google.refresh_token");
+      if (previous) unused.push(previous);
+      await this.updateSettings((current) => ({
+        ...current,
+        connection: {
+          email: signIn.email, scopes: signIn.scopes, connected_at: new Date(this.now()).toISOString(), state: "connected"
+        }
+      }));
+      await this.secrets.write("google.refresh_token", signIn.refreshToken);
+      return previousEmail && previousEmail !== signIn.email ? previous : undefined;
+    } catch {
+      throw await handBack(this.http, unused, new GoogleConnectorError("not_saved", NOT_CONNECTED_YET, 500));
+    }
+  }
+
+  /**
+   * True while mail can leave from this address, and, when a token is given,
+   * while that is the token to use. It reads memory only, and turns false the
+   * moment a disconnect or a change of account begins.
+   */
+  public isConnectedAs(email: string, token?: string): boolean {
+    return this.access?.email === email && (token === undefined || this.access.token === token);
   }
 
   /** An access token for the connected account, refreshed when it is about to run out. */
@@ -290,7 +297,7 @@ export class GoogleConnection {
   }
 
   /** Forgets the connection, then asks Google to end the access. It is forgotten whether or not Google answers. */
-  public disconnect(): Promise<{ revoked: boolean }> {
+  public disconnect(): Promise<GoogleDisconnectResult> {
     this.supersede();
     return this.exclusive(() => this.endConnection());
   }
@@ -303,13 +310,30 @@ export class GoogleConnection {
     this.pending.clear();
   }
 
-  /** Removes the token from this server first, so nothing can use it while Google is being asked to revoke it. */
-  private async endConnection(): Promise<{ revoked: boolean }> {
-    const refreshToken = await this.secrets.read("google.refresh_token");
-    await this.secrets.remove("google.refresh_token");
-    await this.updateSettings(({ connection: _connection, ...rest }) => rest);
-    this.access = undefined;
-    return { revoked: refreshToken ? await revokeGoogleToken(this.http, refreshToken) : false };
+  /**
+   * Removes the token from this server first, so nothing can use it while
+   * Google is being asked to revoke it. Google is asked even if a removal
+   * failed: the owner wanted the access to end.
+   */
+  private async endConnection(): Promise<GoogleDisconnectResult> {
+    const refreshToken = await this.secrets.read("google.refresh_token").catch(() => {
+      throw new GoogleConnectorError("not_saved", NOT_READ, 500);
+    });
+    let removed = true;
+    const failed = (): void => { removed = false; };
+    await this.secrets.remove("google.refresh_token").catch(failed);
+    await this.updateSettings(({ connection: _connection, ...rest }) => rest).catch(failed);
+    const notice = refreshToken ? await endGoogleAccess(this.http, [refreshToken]) : undefined;
+    if (!removed) throw new GoogleConnectorError("not_saved", notice ? `${NOT_REMOVED} ${notice}` : NOT_REMOVED, 500);
+    return { revoked: refreshToken !== undefined && !notice, ...(notice ? { notice } : {}) };
+  }
+
+  private async result(notice: string | undefined): Promise<GoogleConnectionResult> {
+    return { ...await this.status(), ...(notice ? { notice } : {}) };
+  }
+
+  private keepAccess(token: string, email: string, expiresInSeconds: number): void {
+    this.access = { token, email, expiresAt: this.now() + expiresInSeconds * 1000 };
   }
 
   private exclusive<T>(operation: () => Promise<T>): Promise<T> {
@@ -345,13 +369,10 @@ export class GoogleConnection {
           ? { ...current, connection: { ...current.connection, state: "reconnect_needed" } }
           : current);
       }
-      throw this.tokenFailure(refreshed.failure, "reconnect_needed", RECONNECT);
+      throw tokenFailure(refreshed.failure, "reconnect_needed", RECONNECT);
     }
-    this.access = {
-      token: refreshed.grant.accessToken,
-      expiresAt: this.now() + refreshed.grant.expiresInSeconds * 1000
-    };
-    return this.access.token;
+    this.keepAccess(refreshed.grant.accessToken, settings.connection.email, refreshed.grant.expiresInSeconds);
+    return refreshed.grant.accessToken;
   }
 
   private async takePending(state: string, binding: string): Promise<PendingAuthorization> {
@@ -365,21 +386,6 @@ export class GoogleConnection {
       throw new GoogleConnectorError("authorization_expired", EXPIRED, 409);
     }
     return pending;
-  }
-
-  private tokenFailure(
-    failure: GoogleTokenFailure,
-    grantCode: "authorization_expired" | "reconnect_needed",
-    grantMessage: string
-  ): GoogleConnectorError {
-    if (failure === "invalid_grant") return new GoogleConnectorError(grantCode, grantMessage, 409);
-    if (failure === "invalid_client") return new GoogleConnectorError("client_rejected", CLIENT_REJECTED, 409);
-    if (failure === "unavailable") return new GoogleConnectorError("google_unavailable", UNAVAILABLE, 503);
-    return new GoogleConnectorError(
-      "invalid_response",
-      "Google answered in a way OpenRegulars did not expect. Nothing was changed. Try again, and check the client in Google Cloud if it keeps happening.",
-      502
-    );
   }
 
   private async updateSettings(change: (settings: GmailSettings) => GmailSettings): Promise<void> {

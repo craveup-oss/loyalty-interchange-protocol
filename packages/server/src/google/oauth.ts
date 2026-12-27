@@ -147,10 +147,10 @@ export function refreshGoogleToken(http: GoogleHttp, input: {
   });
 }
 
-/** True when Google confirmed the token no longer works. */
+/** True when Google confirmed the token no longer works, including when it had ended before. */
 export async function revokeGoogleToken(http: GoogleHttp, token: string): Promise<boolean> {
   const response = await postForm(http, http.endpoints.revocation, { token });
-  return response?.status === 200;
+  return response?.status === 200 || (response?.status === 400 && response.body["error"] === "invalid_token");
 }
 
 /** The address of the account that signed in, from Google's userinfo endpoint. */

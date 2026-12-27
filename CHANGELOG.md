@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fix `npx @loyalty-interchange/mcp` and the `lip-mcp` command exiting without
+  starting the MCP server.
+
 ## 0.3.0 - 2026-12-26
 
 ### Upgrade from 0.1.2

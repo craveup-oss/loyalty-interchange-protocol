@@ -22,9 +22,11 @@ package, and npm returns a short-lived credential.
 
 Only jobs that use the `npm` environment can publish. The `build` job installs
 dependencies, runs tests, and packs the packages without that environment. The
-`publish` job uploads the packed files and runs no dependency code. Never add
-the `npm` environment to a job that runs `npm ci` or repository scripts. This
-does not protect against a compromised build tool changing the packed files.
+`publish` job runs no dependency code. It requires each packed `package.json` to
+match the repository, then publishes the packed files. Never add the `npm`
+environment to a job that runs `npm ci` or repository scripts. Dependency code in
+the `build` job, including install scripts and tests, can still change the other
+packed files.
 
 ## Verify without publishing
 
@@ -89,7 +91,7 @@ The release workflow enforces this for publish paths by generating
 with the npm audit report, CycloneDX SBOM, risk register, and conformance
 report as workflow artifacts, and attaching those evidence files to the GitHub
 release before any npm publish command runs. It generates the conformance report
-in the release job, derives its digest during evidence preparation, builds the
+in the build job, derives its digest during evidence preparation, builds the
 candidate OCI image into a local archive, attests that candidate digest, and
 copies the image to GHCR only after the manifest validates. Keep the
 `LIP_RELEASE_RISK_REGISTER_PATH` repository variable populated for the candidate

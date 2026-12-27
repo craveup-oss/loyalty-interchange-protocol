@@ -236,6 +236,7 @@ jobs:
           retention-days: 90
 
   # Publishes the packed files without installing or running any dependency.
+  # The files come from a job that ran dependency code, so treat them as data.
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -263,24 +264,31 @@ jobs:
             echo "Expected npm ${declared_npm}, got ${actual_npm}" >&2
             exit 1
           fi
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: npm-packages
           path: ${{ runner.temp }}/npm-packages
       - name: Publish packages
         run: |
+          # package.json decides the name, version, registry, and npm settings, so
+          # it always comes from this checkout and never from the packed file.
+          for name in $RELEASE_PACKAGES; do
+            version="$(jq -er .version "packages/${name}/package.json")"
+            folder="${RUNNER_TEMP}/publish/${name}"
+            mkdir -p "$folder"
+            tar -xzf "${RUNNER_TEMP}/npm-packages/loyalty-interchange-${name}-${version}.tgz" -C "$folder"
+            if [ -n "$(find "$folder" ! -type f ! -type d)" ]; then
+              echo "${name} contains a link or special file" >&2
+              exit 1
+            fi
+            cmp "packages/${name}/package.json" "${folder}/package/package.json"
+          done
           for name in $RELEASE_PACKAGES; do
             package="@loyalty-interchange/${name}"
             version="$(jq -er .version "packages/${name}/package.json")"
-            tarball="${RUNNER_TEMP}/npm-packages/loyalty-interchange-${name}-${version}.tgz"
-            packed="$(tar -xzOf "$tarball" package/package.json | jq -er '"\(.name)@\(.version)"')"
-            if [ "$packed" != "${package}@${version}" ]; then
-              echo "Expected ${package}@${version}, got ${packed}" >&2
-              exit 1
-            fi
             if npm view "${package}@${version}" version >/dev/null 2>&1; then
               echo "${package}@${version} is already published"
               continue
             fi
-            npm publish "$tarball" --ignore-scripts --dry-run="$DRY_RUN"
+            npm publish "${RUNNER_TEMP}/publish/${name}/package" --ignore-scripts --dry-run="$DRY_RUN"
           done

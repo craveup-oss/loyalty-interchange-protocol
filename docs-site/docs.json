@@ -14,7 +14,7 @@
   },
   "favicon": "/favicon.svg",
   "banner": {
-    "content": "OpenRegulars 0.3: guided first run, program drafts with AI, and safer SQLite",
+    "content": "OpenRegulars 0.4: erase guests completely, database backups, and a clearer Admin",
     "dismissible": true
   },
   "contextual": {

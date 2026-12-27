@@ -25,6 +25,27 @@ class MemoryStore implements AsyncStateStore<TelemetryState> {
 }
 
 describe("self-host telemetry", () => {
+  it("reports whether it is on and where it sends, without the full address", async () => {
+    const off = await TelemetryService.create({ store: new MemoryStore(), storageDriver: "sqlite" });
+    const on = await TelemetryService.create({
+      store: new MemoryStore(),
+      enabled: true,
+      endpoint: "https://telemetry.example.test/v1/heartbeat",
+      storageDriver: "sqlite",
+      fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 })),
+      now: () => new Date("2026-08-27T12:00:00.000Z")
+    });
+
+    expect(off.status()).toEqual({ enabled: false });
+    expect(on.status()).toEqual({ enabled: true, endpoint_host: "telemetry.example.test" });
+    await on.sendHeartbeat();
+    expect(on.status()).toEqual({
+      enabled: true,
+      endpoint_host: "telemetry.example.test",
+      last_sent_at: "2026-08-27T12:00:00.000Z"
+    });
+  });
+
   it("is disabled by default and performs no network call", async () => {
     const fetchImpl = vi.fn<typeof fetch>();
     const service = await TelemetryService.create({

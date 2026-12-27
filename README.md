@@ -236,7 +236,7 @@ Next: [run and configure OpenRegulars](docs/running-lip.md) ·
 - **Bugs:** [Open an issue](https://github.com/craveup-oss/openregulars/issues)
 - **Try it with us:** [Design partner path](docs/design-partners.md) for teams with a real ordering or refund problem
 - **Security:** Report privately. See [SECURITY.md](SECURITY.md)
-- **Privacy:** [Telemetry](docs/telemetry.md) is off by default
+- **Privacy:** [Telemetry](docs/telemetry.md) is off by default. The daily update check sends nothing about your install and has its own switch
 - **Show support:** [Star this repository](https://github.com/craveup-oss/openregulars)
 
 ---

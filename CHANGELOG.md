@@ -2,6 +2,79 @@
 
 ## Unreleased
 
+- Add Settings to Admin, at the bottom of the sidebar. It shows a card per
+  section, lists anything that needs fixing with the one thing to do about it,
+  and opens on a section from a link such as `/admin/?section=about`. Every
+  change saves on its own.
+- Add Settings > About: the OpenRegulars version, the server address, the
+  database kind and size, how sign-in is set up, the number of guests, and
+  whether usage reports are sent. The sidebar footer shows the version.
+- **OpenRegulars now checks for a newer version once a day, on by default.** On
+  a day when Admin is used, the server asks GitHub for the latest release and
+  sends nothing about the owner or the install. A new install cannot make this
+  request until 24 hours after an owner or admin first opens Settings, and it
+  never asks within 20 hours of the last attempt. Switch
+  it off with "Check for updates daily" in Settings > About.
+  [docs/telemetry.md](docs/telemetry.md#update-check) has the exact request.
+  Telemetry itself stays off by default.
+- Add `LIP_UPDATE_CHECK=false` for whoever runs the server to turn update
+  checks off entirely: no daily check, no check from the button, no notice.
+- Add `GET /admin/api/v1/settings` and `PUT /admin/api/v1/settings/<section>`.
+  Only an owner or admin of the whole workspace can change settings; other
+  roles see them read-only, without the last characters of saved secrets.
+  Every answer carries the `revision` it was read at, and a save that keeps
+  losing to another server answers 409 `settings_conflict`.
+- Settings can store provider passwords and keys encrypted. The key is
+  `LIP_SECRET_KEY`, or a `.secret-key` file created beside a SQLite database.
+  Postgres servers need `LIP_SECRET_KEY`. Back the key up: without it, saved
+  connections must be entered again.
+- Add a server library for sending email through the owner's own Gmail account
+  (`packages/server/src/google/`): connect with Google, send one plain-text
+  email per guest on the existing connector path so the consent checks are
+  reused, an unsubscribe link, a daily limit, and a guard against sending the
+  same message twice. Nothing uses it yet: its Settings section and routes come
+  next, and no request goes to Google until an owner connects an account.
+  Messaging adapters can now declare `requiresSecret: false`.
+- Messaging adapters now receive `recheck()`, `recipients`, and `queued_at`, so
+  one that waits before sending can stop when the guest opts out, is erased, or
+  changes address in the meantime. An adapter that implements `addressFor` sends
+  one marketing copy per address, and none to an address whose holder said no.
+- Fix a messaging connector being changed to a type that needs a secret without
+  having one, after which every delivery failed.
+
+## 0.4.0 - 2026-12-27
+
+### Upgrade from 0.3
+
+- **Copy your database first.** The first start changes stored data and cannot
+  be undone. Stop the server, then copy the SQLite file (`.lip/reference.db`
+  unless you chose another path) and any `-wal` file beside it. On Postgres, use
+  the database's own backup. That copy still holds guests you erased, so delete
+  it once the upgrade works.
+- **To go back to 0.3.2:** stop every server. On SQLite, delete the database's
+  `-wal` and `-shm` files, even if your copy has none, and put the copied files
+  back. On Postgres, restore the backup you made. Then start 0.3.2. Anything
+  earned, redeemed or changed since the copy is lost, including marketing
+  opt-outs. Guests erased since are back, so erase them again. A waiting message
+  can be sent twice.
+- **Some guests who agreed to marketing may become a no.** Earlier versions
+  stored an unanswered question as a no. Where records disagree, a no wins. Check
+  Members, and record a yes again only for guests who really agreed.
+- **Some guests who said yes start to receive marketing.** Earlier versions could
+  store a yes in the profile without passing it to message connectors. Where
+  nothing contradicts it, that yes now counts.
+- **Guests erased by earlier versions are cleaned up at the first start.** Their
+  leftover profile, webhook copies and message details are removed.
+- **More than one server on one database:** stop them all, start one on 0.4.0,
+  wait until it is running, then start the others. Starting them together can
+  stop some with a state conflict; start those again. After erasing a guest,
+  restart the other servers.
+- **Integrations:** writing an erased guest's profile, events or memberships
+  now returns `409`. An import still returns `201`; its job reports the failed
+  row as `member_not_active`.
+
+### Changes
+
 - Add full backups for SQLite installs: `lip backup now` copies the whole
   database while the server runs, rebuilds the copy so erased text is not
   carried along, and checks it before keeping it; `lip backup list` shows what
@@ -10,19 +83,6 @@
   one. Backups are unencrypted, owner-only files beside the database, on the
   same disk, until you copy them elsewhere. Postgres installs use the
   database's own backups.
-- Add a server library for sending email through the owner's own Gmail account
-  (`packages/server/src/google/`): connect with Google, send one plain-text
-  email per guest on the existing connector path so the consent checks are
-  reused, an unsubscribe link, a daily limit, and a guard against sending the
-  same message twice. Nothing uses it yet: Settings and the routes come next,
-  and no request goes to Google until an owner connects an account.
-  Messaging adapters can now declare `requiresSecret: false`.
-- Messaging adapters now receive `recheck()`, `recipients`, and `queued_at`, so
-  one that waits before sending can stop when the guest opts out, is erased, or
-  changes address in the meantime. An adapter that implements `addressFor` sends
-  one marketing copy per address, and none to an address whose holder said no.
-- Fix a messaging connector being changed to a type that needs a secret without
-  having one, after which every delivery failed.
 - Redesign Admin Home, Members, and Marketing around what an owner does next:
   who is close to a reward, who stopped coming, who agreed to emails, and
   whether past rewards worked. Marketing drafts the message and sends nothing.
@@ -41,8 +101,9 @@
   guest's tier and expiring balances are still in Members.
 - Fix member erasure leaving the customer profile, event properties, and webhook
   copies of the enrollment in storage. Startup also cleans up members erased by
-  earlier versions, which cannot be undone. Profile writes, imports, events,
-  and memberships for an erased member now return `409`.
+  earlier versions, which cannot be undone. Profile writes, events, and
+  memberships for an erased member now return `409`, and an import reports the
+  row as `member_not_active`.
 - Fix member erasure leaving message jobs untouched. A transactional message
   that was waiting for an erased member was still sent; now nothing new is sent
   after the erasure, and waiting deliveries are marked skipped with

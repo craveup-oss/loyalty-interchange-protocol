@@ -69,6 +69,7 @@ export async function startMockServer(options: MockOptions): Promise<RunningServ
       access: platform.access,
       engagement: platform.engagement,
       locations: platform.locations,
+      settings: platform.settings,
       webhookManager: platform.webhooks
     }
   }).catch(async (error: unknown) => {

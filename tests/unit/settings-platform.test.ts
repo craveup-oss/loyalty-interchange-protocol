@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startMockServer } from "@loyalty-interchange/cli";
-import { createDemoPlatform, productVersion } from "@loyalty-interchange/server";
+import {
+  SecretBox,
+  SettingsService,
+  createDemoPlatform,
+  exportSqliteMigration,
+  productVersion,
+  settingsSection
+} from "@loyalty-interchange/server";
+import { AsyncSqliteStateStore } from "@loyalty-interchange/storage-sqlite";
 import { makeProgram } from "../fixtures.js";
 
 describe("settings on the SQLite platform", () => {
@@ -66,6 +74,37 @@ describe("settings on the SQLite platform", () => {
       program: makeProgram(),
       secretKey: "too-short"
     })).rejects.toThrowError(/LIP_SECRET_KEY must contain at least 32 characters/);
+  });
+
+  it("leaves saved secrets out of a state export", async () => {
+    const path = databasePath();
+    const program = makeProgram();
+    const password = "example-connection-password-9876";
+    const platform = await createDemoPlatform({ databasePath: path, program });
+    await platform.close();
+    const settings = await SettingsService.create({
+      store: new AsyncSqliteStateStore({ path, key: `${program.program_id}:settings` }),
+      secrets: new SecretBox({
+        source: { kind: "memory", key: "example-master-key-for-unit-tests-0001" },
+        scope: "sqlite"
+      }),
+      sections: [settingsSection<{ from: string }>({
+        id: "receipts",
+        defaults: () => ({ from: "" }),
+        validate: (input, current) => ({ from: typeof input["from"] === "string" ? input["from"] : current.from }),
+        secrets: { api_key: { label: "API key" } },
+        facts: () => ({ on: true, main: "Sending" })
+      })]
+    });
+    await settings.update("receipts", { values: { from: "hello@example.test" }, secrets: { api_key: password } });
+    await settings.close();
+
+    const archive = JSON.stringify(exportSqliteMigration({ databasePath: path, program }));
+
+    expect(archive).toContain(program.program_id);
+    expect(archive).not.toContain(password);
+    expect(archive).not.toContain("hello@example.test");
+    expect(archive).not.toContain("api_key");
   });
 
   it("is served by the server that npm start runs", async () => {

@@ -108,6 +108,11 @@ describe("secret key resolution", () => {
       .toEqual({ kind: "key_file", path: "/data/reference.db.secret-key" });
   });
 
+  it("treats a blank environment key as not set", () => {
+    expect(resolveSecretKey({ env: { LIP_SECRET_KEY: "   " }, driver: "sqlite", databasePath: "/data/reference.db" }))
+      .toEqual({ kind: "key_file", path: "/data/reference.db.secret-key" });
+  });
+
   it("uses a throwaway key for an in-memory database", () => {
     const first = resolveSecretKey({ env: {}, driver: "sqlite", databasePath: ":memory:" });
     const second = resolveSecretKey({ env: {}, driver: "sqlite" });

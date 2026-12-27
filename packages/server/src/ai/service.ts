@@ -62,8 +62,8 @@ export interface AiService {
    */
   draftGuestMessage(input: GuestDraftRequest, options?: AiCallOptions): Promise<AiResult<GuestMessageDraft>>;
   /**
-   * "Try it" in Settings: the same draft, for a made-up guest, whether or not AI is switched
-   * on. It counts as a test in usage, never as a guest message.
+   * "Try it" in Settings: the same draft, for a made-up guest. It counts as a test in usage,
+   * never as a guest message.
    */
   sampleGuestMessage(input: GuestDraftRequest, options?: AiCallOptions): Promise<AiResult<GuestMessageDraft>>;
   /**
@@ -103,8 +103,7 @@ export function createAiService({ settings: source, keys, usage, allowPrivateNet
   const guestMessage = async (input: GuestDraftRequest, options: AiCallOptions, task: "guest_draft" | "connection_test"): Promise<AiResult<GuestMessageDraft>> => {
     try {
       const settings = await source.read();
-      // A sample is asked for on a click in Settings, like a connection test, so it does not wait for the switch.
-      if (settings === undefined || (task === "guest_draft" && settings.enabled !== true)) throw new AiError("off");
+      if (settings?.enabled !== true) throw new AiError("off");
       const provider = counted(await providerFor(settings), task, settings.monthlyRequestLimit);
       const { restaurantName, tone, reason, facts, otherRewardNames } = input;
       const { guidanceOverride, onlyPromiseFromFacts, creativity } = settings;

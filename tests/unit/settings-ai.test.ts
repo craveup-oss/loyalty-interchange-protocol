@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SettingsError } from "@loyalty-interchange/server";
 import { hostedTransport, noNetwork, useFakes, MARKER } from "./ai-fake-provider.js";
-import { AI_KEY, NEXT_KEY, aiHarness, localReply, withLocalModel } from "./settings-ai-kit.js";
+import { AI_KEY, NEXT_KEY, aiHarness, localReply, withLocalModel, withLocalModel as localModel } from "./settings-ai-kit.js";
 import { OTHER_MASTER, box } from "./settings-fixtures.js";
 
 const fake = useFakes();
@@ -275,7 +275,7 @@ describe("Test connection", () => {
       await harness.save({ model: "house-small" });
     };
 
-    expect(await harness.run("test")).toEqual({ ok: true, kept: false });
+    expect(await harness.run("test")).toEqual({ ok: true, kept: false, changed: true });
 
     const { values, info } = await harness.view();
     expect(values["model"]).toBe("house-small");
@@ -293,7 +293,7 @@ describe("Test connection", () => {
     });
     await harness.save({ provider: "openai-compatible", address: `${HOSTED}/v1`, model: "gemma4" }, { api_key: AI_KEY });
 
-    expect(await replacing.run("test")).toEqual({ ok: true, kept: false });
+    expect(await replacing.run("test")).toEqual({ ok: true, kept: false, changed: true });
 
     expect(server.requests[0]!.headers.authorization).toBe(`Bearer ${AI_KEY}`);
     expect((await replacing.view()).info["test"]).toBeUndefined();
@@ -309,6 +309,11 @@ describe("Test connection", () => {
 });
 
 describe("Try it", () => {
+  const withLocalModel = async (server: Parameters<typeof localModel>[0]) => {
+    const harness = await localModel(server);
+    await harness.save({ enabled: true });
+    return harness;
+  };
   const guest = { first_name: "Sam", visits: 9, days_since_last_visit: 41, reward: "Free Coffee", reward_remaining: 1, reward_unit: "visits" };
 
   it("writes one sample for a made-up guest through the saved settings, with the fixed notice", async () => {
@@ -319,12 +324,13 @@ describe("Try it", () => {
     const { run, view, save } = await withLocalModel(server);
     await save({ guidance: "Short and kind." });
 
-    const sample = await run("try", { restaurant_name: "Example Bistro" }) as Record<string, unknown>;
+    const sample = await run("try") as Record<string, unknown>;
 
     expect(sample).toMatchObject({
       subject: "We miss you, Sam",
       notice: "Read this before sending. The app catches only some made-up amounts and links.",
       guest,
+      restaurant: "Example Bistro",
       stamp: (await view()).info["stamp"]
     });
     expect(String(sample["body"])).toContain("Hi Sam,");
@@ -335,7 +341,15 @@ describe("Try it", () => {
     expect((await view()).values).not.toHaveProperty("sample");
   });
 
-  it("works while AI is off, and counts as a test in usage, never as a guest message", async () => {
+  it("writes nothing while AI is switched off", async () => {
+    const server = await fake(localReply());
+    const { run, save } = await withLocalModel(server);
+    await save({ enabled: false });
+    expect(await refusal(run("try", {}))).toEqual({ message: "AI drafting is switched off. Turn it on in Settings to use it.", code: "ai_off" });
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it("counts as a test in usage, never as a guest message", async () => {
     const server = await fake(localReply(() => ({ subject: "Hello Sam", body: "Hi Sam, come back soon.\n\nExample Bistro" })));
     const { run, view } = await withLocalModel(server);
 
@@ -369,10 +383,10 @@ describe("Try it", () => {
     });
   });
 
-  it("accepts only a plain restaurant name", async () => {
+  it("takes nothing from the browser: the guest and the restaurant are made up here", async () => {
     const server = await fake(localReply());
     const { run } = await withLocalModel(server);
-    for (const input of [{ restaurant_name: 7 }, { restaurant_name: "x".repeat(81) }, { note: "20% off" }]) {
+    for (const input of [{ restaurant_name: "Harbor Noodle House" }, { note: "20% off" }, { first_name: "Dana" }]) {
       await expect(run("try", input)).rejects.toBeInstanceOf(SettingsError);
     }
     expect(server.requests).toHaveLength(0);

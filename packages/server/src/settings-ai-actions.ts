@@ -16,10 +16,9 @@ export interface AiActionOptions {
 
 type Store = SettingsSectionStore<AiSectionValues>;
 
-/** The guest "Try it" writes to. Nobody real: no guest's details are read for a sample. */
+/** The guest "Try it" writes to, at a made-up restaurant. Nobody real: nothing about a guest or the restaurant is read for a sample. */
 export const AI_SAMPLE_GUEST = { firstName: "Sam", visitCount: 9, daysSinceLastVisit: 41, reward: { name: "Free Coffee", remaining: 1, unit: "visits" as const } };
 const SAMPLE_RESTAURANT = "Example Bistro";
-const LONGEST_RESTAURANT_NAME = 80;
 /** Tries at reading the settings and the key as one, while other saves keep landing in between. */
 const READ_ATTEMPTS = 3;
 
@@ -54,8 +53,8 @@ function refused(failure: AiFailure): SettingsError {
   return new SettingsError(failure.message, known.code, known.status);
 }
 
-function nothingFromTheBrowser(input: SettingsValues, allowed: readonly string[] = []): void {
-  if (Object.keys(input).some((name) => !allowed.includes(name))) throw new SettingsError("That cannot be sent here.");
+function nothingFromTheBrowser(input: SettingsValues): void {
+  if (Object.keys(input).length > 0) throw new SettingsError("That cannot be sent here.");
 }
 
 /**
@@ -97,19 +96,17 @@ export function aiSectionActions({ allowPrivate, usage, transport, now }: AiActi
         });
       } catch (error) {
         if (!(error instanceof Stale)) throw error;
-        return { ...result, kept: false };
+        return { ...result, kept: false, changed: true };
       }
       return { ...result, kept: true };
     },
 
     async try({ input, store }: { input: SettingsValues; store: Store }) {
-      nothingFromTheBrowser(input, ["restaurant_name"]);
-      const typed = input["restaurant_name"] ?? "";
-      if (typeof typed !== "string" || typed.trim().length > LONGEST_RESTAURANT_NAME) throw new SettingsError("That is not a restaurant name.");
+      nothingFromTheBrowser(input);
       const saved = await readSaved(store);
       const { firstName, visitCount, daysSinceLastVisit, reward } = AI_SAMPLE_GUEST;
       const draft = await serviceFor(saved).sampleGuestMessage({
-        restaurantName: typed.trim() || SAMPLE_RESTAURANT,
+        restaurantName: SAMPLE_RESTAURANT,
         tone: "warm",
         reason: { kind: "gone_quiet" },
         facts: AI_SAMPLE_GUEST,
@@ -127,6 +124,7 @@ export function aiSectionActions({ allowPrivate, usage, transport, now }: AiActi
         mentions,
         notice,
         stamp: saved.stamp,
+        restaurant: SAMPLE_RESTAURANT,
         guest: { first_name: firstName, visits: visitCount, days_since_last_visit: daysSinceLastVisit, reward: reward.name, reward_remaining: reward.remaining, reward_unit: reward.unit }
       };
     }

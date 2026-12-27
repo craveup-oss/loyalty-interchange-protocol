@@ -173,6 +173,15 @@ describe("a no at the same contact, typed another way", () => {
     expect(oneGuest(summary, "Kim", { shareContactDetails: false, refs })).toContain("Marketing messages: by email only.");
   });
 
+  it("stays quick when a contact field is very long", () => {
+    const long = 200_000;
+    const fields = ["a".repeat(long), "@".repeat(long), `a@${".".repeat(long)}x`, `a${".".repeat(long)}x`, `${"a.".repeat(long / 2)}!`, "5".repeat(long)];
+    const started = performance.now();
+    for (const field of fields) besideARefusal({ email: field, phone: field }, { email: field, phone: field }, true);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(besideARefusal({ email: "fam@example.test" }, { email: `${"x ".repeat(5_000)}fam@example.test` }, false)).toContain("Marketing messages: no.");
+  });
+
   it("does not show half an address", () => {
     for (const email of ["kim@", "@example.test"]) expect(besideARefusal({ email }, {}, true)).toContain("Email: not one plain address.");
   });

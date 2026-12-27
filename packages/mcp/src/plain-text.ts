@@ -18,7 +18,8 @@ export function plainText(value: string | undefined): string {
 
 /** Every address in an email field, to compare. Anything an address cannot hold ends it. */
 export function addressesIn(email: string | undefined): string[] {
-  const found = plainText(email).toLowerCase().match(/[\p{L}\p{M}\p{N}.'!#$%*+^_~-]+@[\p{L}\p{M}\p{N}.-]+/gu) ?? [];
+  // Bounded, because an endless part would make one very long field stall every question.
+  const found = plainText(email).toLowerCase().match(/[\p{L}\p{M}\p{N}.'!#$%*+^_~-]{1,64}@[\p{L}\p{M}\p{N}.-]{1,255}/gu) ?? [];
   return found.map((address) => address.replace(/^[.'*~]+|[.-]+$/g, ""));
 }
 
@@ -31,7 +32,7 @@ const LOCAL_DIGITS = 7;
 /** Longer than this is more likely two local numbers in a row than one with a country code. */
 const LONGEST_NUMBER = 13;
 /** One number, perhaps after a label such as "tel:" or "Cell". */
-const ONE_NUMBER = /^(?:\p{L}+[\s.:]*)?[\d\s().+\p{Pd}]*$/u;
+const ONE_NUMBER = /^(?:\p{L}+[.:]{0,2}\s?)?[\d\s().+\p{Pd}]*$/u;
 
 /**
  * What to compare a phone field by. One plain number counts by its last seven

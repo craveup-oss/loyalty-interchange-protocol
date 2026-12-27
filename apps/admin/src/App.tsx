@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  Activity,
   Award,
   BookOpenCheck,
-  ChevronRight,
   CircleGauge,
   Coffee,
   CreditCard,
   Database,
   Gift,
-  LayoutDashboard,
+  House,
   LogIn,
   LogOut,
   Megaphone,
@@ -20,7 +18,6 @@ import {
   Sparkles,
   Store,
   Users,
-  WalletCards,
   X
 } from "lucide-react";
 import {
@@ -36,6 +33,7 @@ import {
 import { formatDate, formatNumber, memberName, percentage } from "./format.js";
 import { adminPath } from "./admin-path.js";
 import { adminWrite, startAdminSession } from "./admin-api.js";
+import { OwnerHome } from "./home/OwnerHome.js";
 import { ConnectAi } from "./setup/ConnectAi.js";
 import { DraftReview } from "./setup/DraftReview.js";
 import { GuestImport } from "./setup/GuestImport.js";
@@ -56,13 +54,23 @@ import type {
 
 type View = "overview" | "members" | "ledger" | "program" | "marketing" | "developer";
 
-const navigation: Array<{ id: View; label: string; icon: typeof LayoutDashboard }> = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "members", label: "Members", icon: Users },
-  { id: "ledger", label: "Ledger", icon: BookOpenCheck },
-  { id: "program", label: "Configure", icon: Settings2 },
-  { id: "marketing", label: "Marketing", icon: Megaphone },
-  { id: "developer", label: "API", icon: Database }
+const navigation: Array<{ group?: string; items: Array<{ id: View; label: string; icon: typeof House }> }> = [
+  { items: [{ id: "overview", label: "Home", icon: House }] },
+  {
+    group: "Guests",
+    items: [
+      { id: "members", label: "Members", icon: Users },
+      { id: "marketing", label: "Marketing", icon: Megaphone }
+    ]
+  },
+  { group: "Program", items: [{ id: "program", label: "Configure", icon: Settings2 }] },
+  {
+    group: "Records and developers",
+    items: [
+      { id: "ledger", label: "Ledger", icon: BookOpenCheck },
+      { id: "developer", label: "API", icon: Database }
+    ]
+  }
 ];
 
 const modelIcons: Record<ProgramModelId, typeof Gift> = {
@@ -190,21 +198,6 @@ function Login({ bootstrap, onAuthenticated }: {
   );
 }
 
-function Stat({ label, value, detail, icon: Icon }: {
-  label: string;
-  value: string;
-  detail: string;
-  icon: typeof Activity;
-}) {
-  return (
-    <article className="stat-card">
-      <div className="stat-heading"><Icon size={17} aria-hidden="true" /><span>{label}</span></div>
-      <strong>{value}</strong>
-      <small>{detail}</small>
-    </article>
-  );
-}
-
 function LedgerTable({ entries, members, limit }: {
   entries: LedgerEntry[];
   members: AdminMember[];
@@ -233,52 +226,6 @@ function LedgerTable({ entries, members, limit }: {
         </tbody>
       </table>
     </div>
-  );
-}
-
-function Overview({ snapshot, onViewMembers }: { snapshot: AdminSnapshot; onViewMembers: () => void }) {
-  const unit = snapshot.program.earning.rate.unit;
-  const tiers = snapshot.program.tiers.map((tier) => ({
-    ...tier,
-    count: snapshot.members.filter((member) => member.member.tier_id === tier.tier_id).length
-  }));
-  const maximum = Math.max(...tiers.map((tier) => tier.count), 1);
-  return (
-    <>
-      <div className="page-heading"><div><p className="eyebrow">Dashboard</p><h2>Loyalty overview</h2></div></div>
-      <section className="stats-grid" aria-label="Program totals">
-        <Stat label="Active members" value={formatNumber(snapshot.summary.active_members)} detail="Enrolled accounts" icon={Users} />
-        <Stat label="Outstanding" value={formatNumber(snapshot.summary.primary_balance_outstanding)} detail={`Posted ${unit}`} icon={WalletCards} />
-        <Stat label="Issued" value={formatNumber(snapshot.summary.primary_balance_issued)} detail={`Positive ${unit} ledger value`} icon={Activity} />
-        <Stat label="Redeemed" value={formatNumber(snapshot.summary.primary_balance_redeemed)} detail={`${formatNumber(snapshot.summary.expiring_primary_balance)} ${unit} still expiring`} icon={Gift} />
-      </section>
-      {tiers.length > 0 || snapshot.program.point_expiration ? <div className="overview-grid">
-        <Section className="tier-distribution" heading="Tier distribution" description="Current annual qualification">
-          <div className="tier-bars">
-            {tiers.map((tier) => (
-              <div className="tier-bar-row" key={tier.tier_id}>
-                <div><TierBadge tier={tier.tier_id} /><span>{tier.count}</span></div>
-                <div className="bar-track"><span style={{ width: `${Math.max((tier.count / maximum) * 100, tier.count ? 8 : 0)}%` }} /></div>
-              </div>
-            ))}
-          </div>
-        </Section>
-        <Section className="expiration-panel" heading={unit === "points" ? "Point expiration" : `${unit} policy`} description={unit === "points" ? "Earned-date policy" : "No earned-date expiration"}>
-          <div className="expiration-value"><strong>{snapshot.program.point_expiration?.days ?? "—"}</strong><span>days</span></div>
-          <dl className="compact-definition">
-            <div><dt>Warnings</dt><dd>{snapshot.program.point_expiration?.warning_days.join(", ") ?? "None"} days</dd></div>
-            <div><dt>Scheduled</dt><dd>{formatNumber(snapshot.summary.expiring_primary_balance)} {unit}</dd></div>
-          </dl>
-        </Section>
-      </div> : null}
-      <Section
-        action={<CommandButton icon={<ChevronRight size={15} aria-hidden="true" />} onClick={onViewMembers} variant="text">View members</CommandButton>}
-        description={`${formatNumber(snapshot.summary.ledger_entries)} total entries`}
-        heading="Recent activity"
-      >
-        <LedgerTable entries={snapshot.ledger} members={snapshot.members} limit={6} />
-      </Section>
-    </>
   );
 }
 
@@ -328,15 +275,16 @@ function MemberDetail({ member, onClose, unit }: {
   );
 }
 
-function Members({ members, unit, canImport, onChanged }: {
+function Members({ members, unit, canImport, initialSelectedId, onChanged }: {
   members: AdminMember[];
   unit: string;
   canImport: boolean;
+  initialSelectedId: string | undefined;
   onChanged: () => Promise<void>;
 }) {
   const [importNote, setImportNote] = useState("");
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string>();
+  const [selectedId, setSelectedId] = useState(initialSelectedId);
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return members;
@@ -1601,6 +1549,7 @@ export function App() {
   const [bootstrap, setBootstrap] = useState<AdminBootstrap>();
   const [authenticated, setAuthenticated] = useState<boolean>();
   const [view, setView] = useState<View>("overview");
+  const [openedGuest, setOpenedGuest] = useState<string>();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [guideOpen, setGuideOpen] = useState<boolean>();
@@ -1663,6 +1612,11 @@ export function App() {
     };
   }, [refresh]);
 
+  function openView(next: View) {
+    setOpenedGuest(undefined);
+    setView(next);
+  }
+
   async function logout() {
     await fetch(adminPath("/admin/api/v1/logout"), {
       method: "POST",
@@ -1686,22 +1640,27 @@ export function App() {
     );
   }
 
+  const canImport = Boolean(snapshot.workspace) && snapshot.workspace?.state !== "sample";
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-brand"><div className="brand-mark"><Store size={21} /></div><div><strong>OpenRegulars</strong><span>Loyalty dashboard</span></div></div>
         <nav aria-label="Admin navigation">
-          {navigation.map((item) => {
-            const Icon = item.icon;
-            return <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)} title={item.label}><Icon size={17} /><span>{item.label}</span></button>;
-          })}
+          {navigation.map(({ group, items }) => (
+            <Fragment key={group ?? "home"}>
+              {group ? <p className="nav-group">{group}</p> : null}
+              {items.map(({ id, label, icon: Icon }) => (
+                <button aria-current={view === id ? "page" : undefined} className={view === id ? "active" : ""} key={id} onClick={() => openView(id)} title={label}><Icon size={17} /><span>{label}</span></button>
+              ))}
+            </Fragment>
+          ))}
         </nav>
         {snapshot.workspace?.needs_setup ? <button className="setup-link" onClick={() => setGuideOpen(true)} type="button"><Sparkles size={16} /><span>Set up my restaurant</span></button> : null}
-        <div className="sidebar-footer"><span className="environment-dot" />Local workspace · {snapshot.platform.storage.driver}</div>
+        <div className="sidebar-footer"><span className="environment-dot" />Local workspace</div>
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <div><strong>{displayProgramName(snapshot.program)}</strong><span>{formatNumber(snapshot.summary.active_members)} active members · {snapshot.platform.storage.driver}</span></div>
+          <div><strong>{displayProgramName(snapshot.program)}</strong><span>{formatNumber(snapshot.summary.active_members)} active members</span></div>
           <div className="topbar-actions">
             <span className="updated-at">Updated {formatDate(snapshot.generated_at, true)}</span>
             <IconButton disabled={refreshing} label="Refresh data" onClick={() => void refresh()}><RefreshCw className={refreshing ? "spin" : ""} size={17} /></IconButton>
@@ -1711,8 +1670,15 @@ export function App() {
         {error ? <div className="error-banner" role="alert">{error}</div> : null}
         <main className="main-content">
           <DraftReview key={snapshot.program_management?.draft?.version} onChanged={refresh} snapshot={snapshot} />
-          {view === "overview" ? <Overview snapshot={snapshot} onViewMembers={() => setView("members")} /> : null}
-          {view === "members" ? <Members canImport={Boolean(snapshot.workspace) && snapshot.workspace?.state !== "sample"} onChanged={refresh} members={snapshot.members} unit={snapshot.program.earning.rate.unit} /> : null}
+          {view === "overview" ? <OwnerHome
+            canImport={canImport}
+            onAddGuests={() => openView("members")}
+            onConnect={() => openView("developer")}
+            onOpenGuest={(memberId) => { setOpenedGuest(memberId); setView("members"); }}
+            programName={displayProgramName(snapshot.program)}
+            snapshot={snapshot}
+          /> : null}
+          {view === "members" ? <Members canImport={canImport} initialSelectedId={openedGuest} onChanged={refresh} members={snapshot.members} unit={snapshot.program.earning.rate.unit} /> : null}
           {view === "ledger" ? <Ledger snapshot={snapshot} /> : null}
           {view === "program" ? <Program snapshot={snapshot} onChanged={refresh} /> : null}
           {view === "marketing" ? <Marketing snapshot={snapshot} onChanged={refresh} /> : null}

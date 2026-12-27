@@ -81,7 +81,7 @@ try {
   // The seeded workspace.
   const page = await open(`${adminUrl}/admin/`, 1280, 800);
   await page.getByRole("button", { name: /Look around first/ }).click();
-  await page.getByRole("heading", { name: "Loyalty overview" }).waitFor();
+  await page.getByRole("heading", { name: /^Good (morning|afternoon|evening)/ }).waitFor();
   const dashboard = await page.screenshot();
   const visit = (name) => page.getByRole("navigation").getByRole("button", { name }).click();
   await page.setViewportSize({ width: 1140, height: 760 });

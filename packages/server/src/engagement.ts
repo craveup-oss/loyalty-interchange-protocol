@@ -79,6 +79,8 @@ export interface ConnectorDelivery {
 
 export interface MessagingConnectorAdapter {
   type: string;
+  /** False when the credential is a connection the adapter keeps itself, such as an OAuth sign-in. */
+  requiresSecret?: boolean;
   deliver(input: {
     connector: MessagingConnector;
     configuration: Record<string, unknown>;
@@ -292,7 +294,7 @@ export class EngagementService {
     const existing = input.connector_id
       ? this.state.connectors.find(({ connector_id }) => connector_id === input.connector_id)
       : undefined;
-    if (!existing && !input.secret) {
+    if (!existing && !input.secret && this.adapters.get(input.type)?.requiresSecret !== false) {
       throw new EngineError("validation_failed", "A secret is required for a new connector", 422);
     }
     const now = timestamp();

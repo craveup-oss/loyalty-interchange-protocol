@@ -1,3 +1,4 @@
+export * from "./about-section.js";
 export * from "./demo.js";
 export * from "./access-control.js";
 export * from "./campaigns.js";
@@ -13,6 +14,8 @@ export * from "./platform.js";
 export * from "./program-management.js";
 export * from "./secrets.js";
 export * from "./server.js";
+export * from "./settings-routes.js";
+export * from "./settings-sections.js";
 export * from "./settings-status.js";
 export * from "./settings.js";
 export * from "./telemetry.js";
@@ -21,3 +24,4 @@ export * from "./webhook-history.js";
 export * from "./webhook-subscriptions.js";
 export * from "./webhooks.js";
 export * from "./backups/index.js";
+export * from "./version.js";

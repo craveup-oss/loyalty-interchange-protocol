@@ -169,6 +169,10 @@ export class SettingsService {
     return Object.keys(this.section(sectionId).actions ?? {});
   }
 
+  public currentRevision(): number {
+    return this.revision;
+  }
+
   /** The section's current values, as last loaded or saved by this server. */
   public read<T extends object>(sectionId: string): T {
     const section = this.section(sectionId);

@@ -1,0 +1,86 @@
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { startMockServer } from "@loyalty-interchange/cli";
+import { createDemoPlatform, productVersion } from "@loyalty-interchange/server";
+import { makeProgram } from "../fixtures.js";
+
+describe("settings on the SQLite platform", () => {
+  const cleanups: Array<() => Promise<void> | void> = [];
+  const databasePath = (): string => {
+    const directory = mkdtempSync(join(tmpdir(), "lip-settings-platform-"));
+    cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
+    return join(directory, "reference.db");
+  };
+
+  afterEach(async () => {
+    while (cleanups.length > 0) await cleanups.pop()?.();
+  });
+
+  it("offers About with the installed version, the database and telemetry", async () => {
+    const path = databasePath();
+    const platform = await createDemoPlatform({ databasePath: path, seed: false, program: makeProgram() });
+    cleanups.push(() => platform.close());
+
+    const view = await platform.settings.view();
+
+    expect(Object.keys(view.sections)).toEqual(["about"]);
+    expect(view.sections["about"]).toMatchObject({
+      status: { tone: "on", main: `OpenRegulars ${productVersion()}`, quiet: "Not checked for updates yet" },
+      info: {
+        version: productVersion(),
+        database: { driver: "sqlite", persistent: true, size_bytes: expect.any(Number) },
+        telemetry: { enabled: false }
+      }
+    });
+    expect((view.sections["about"]!.info!["database"] as { size_bytes: number }).size_bytes).toBeGreaterThan(0);
+    expect(JSON.stringify(view)).not.toContain(path);
+  });
+
+  it("keeps its secret key in a file beside the database, made only when a secret is saved", async () => {
+    const path = databasePath();
+    const platform = await createDemoPlatform({ databasePath: path, seed: false, program: makeProgram() });
+    cleanups.push(() => platform.close());
+
+    expect((await platform.settings.view()).secret_storage).toEqual({ available: true, source: "key_file" });
+    expect(existsSync(`${path}.secret-key`)).toBe(false);
+  });
+
+  it("uses the configured secret key instead of a key file", async () => {
+    const platform = await createDemoPlatform({
+      databasePath: databasePath(),
+      seed: false,
+      program: makeProgram(),
+      secretKey: "example-master-key-for-unit-tests-0001"
+    });
+    cleanups.push(() => platform.close());
+
+    expect((await platform.settings.view()).secret_storage).toEqual({ available: true, source: "environment" });
+  });
+
+  it("refuses to start with a secret key too short to protect anything", async () => {
+    await expect(createDemoPlatform({
+      databasePath: databasePath(),
+      seed: false,
+      program: makeProgram(),
+      secretKey: "too-short"
+    })).rejects.toThrowError(/LIP_SECRET_KEY must contain at least 32 characters/);
+  });
+
+  it("is served by the server that npm start runs", async () => {
+    const running = await startMockServer({ host: "127.0.0.1", port: 0, apiKey: "settings-mock-key", seed: false });
+    cleanups.push(() => running.close());
+    const headers = { authorization: "Bearer settings-mock-key" };
+
+    const settings = await fetch(`${running.url}/admin/api/v1/settings`, { headers });
+    const snapshot = await fetch(`${running.url}/admin/api/v1/snapshot`, { headers });
+
+    expect(settings.status).toBe(200);
+    expect(await settings.json()).toMatchObject({
+      secret_storage: { available: true, source: "memory" },
+      sections: { about: { info: { version: productVersion(), database: { driver: "sqlite", persistent: false } } } }
+    });
+    expect(await snapshot.json()).toMatchObject({ settings_available: true });
+  });
+});

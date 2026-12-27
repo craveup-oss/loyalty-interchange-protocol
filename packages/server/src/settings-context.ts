@@ -62,14 +62,17 @@ export function resolvePrivateAiAddresses(env: Record<string, string | undefined
 }
 
 /**
- * Both switches as a server that people run for themselves reads them: private AI addresses
- * are allowed unless LIP_AI_PRIVATE_ADDRESSES=false. Spread the result into the platform's
- * options. Hosted products must not call this.
+ * Both switches as a server started from its environment reads them. Spread the result
+ * into the platform's options. `privateAiByDefault` is true only for a server on its own
+ * SQLite file, which the people using it also run. Hosted products must not call this.
  */
-export function selfHostedSettingsOptions(env: Record<string, string | undefined>): { publicUrl?: string; allowPrivateAiAddresses?: true } {
+export function settingsOptionsFromEnv(
+  env: Record<string, string | undefined>,
+  { privateAiByDefault }: { privateAiByDefault: boolean }
+): { publicUrl?: string; allowPrivateAiAddresses?: true } {
   const publicUrl = resolvePublicUrl(env);
   return {
     ...(publicUrl !== undefined ? { publicUrl } : {}),
-    ...(resolvePrivateAiAddresses(env, true) ? { allowPrivateAiAddresses: true as const } : {})
+    ...(resolvePrivateAiAddresses(env, privateAiByDefault) ? { allowPrivateAiAddresses: true as const } : {})
   };
 }

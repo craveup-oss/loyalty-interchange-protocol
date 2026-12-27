@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import {
   createDemoPlatform,
   resolvePrivateAiAddresses,
   resolvePublicUrl,
-  selfHostedSettingsOptions,
+  settingsOptionsFromEnv,
   settingsSections,
   type AiUsageState,
   type SettingsSectionContext
@@ -101,12 +101,17 @@ describe("what the platform hands every Settings section", () => {
   });
 
   it("is never switched on by the hosted product, which creates platforms for strangers", () => {
-    for (const file of ["data-plane-provisioner.ts", "managed-data-plane.ts"]) {
-      const source = readFileSync(new URL(`../../apps/cloud/src/${file}`, import.meta.url), "utf8");
-      expect(source).toMatch(/create(Demo|PostgresProtocol)Platform\(/);
-      expect(source).not.toContain("allowPrivateAiAddresses");
-      expect(source).not.toContain("LIP_AI_PRIVATE_ADDRESSES");
+    const folder = new URL("../../apps/cloud/src/", import.meta.url);
+    const sources = readdirSync(folder, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+      .map((file) => readFileSync(new URL(file, folder), "utf8"));
+
+    expect(sources.filter((source) => /create(Demo|PostgresProtocol)Platform\(/.test(source))).toHaveLength(2);
+    for (const source of sources) {
+      expect(source).not.toMatch(/allowPrivateAiAddresses|settingsOptionsFromEnv|resolvePrivateAiAddresses|LIP_AI_PRIVATE_ADDRESSES/);
     }
+    expect(readFileSync(new URL("../../deploy/acme-sandbox/start-loyalty.sh", import.meta.url), "utf8"))
+      .toContain('LIP_AI_PRIVATE_ADDRESSES="${LIP_AI_PRIVATE_ADDRESSES:-false}"');
   });
 
   it("keeps sections that do not exist yet out of Settings", () => {
@@ -140,9 +145,11 @@ describe("the switches for whoever runs the server", () => {
       .toThrowError('LIP_AI_PRIVATE_ADDRESSES must be true or false, not "yes"');
   });
 
-  it("allows private AI addresses on a server people run for themselves, unless they say no", () => {
-    expect(selfHostedSettingsOptions({})).toEqual({ allowPrivateAiAddresses: true });
-    expect(selfHostedSettingsOptions({ LIP_AI_PRIVATE_ADDRESSES: "false", LIP_PUBLIC_URL: "https://rewards.example.test" }))
+  it("allows private AI addresses only where the server that asks would, unless told otherwise", () => {
+    expect(settingsOptionsFromEnv({}, { privateAiByDefault: true })).toEqual({ allowPrivateAiAddresses: true });
+    expect(settingsOptionsFromEnv({}, { privateAiByDefault: false })).toEqual({});
+    expect(settingsOptionsFromEnv({ LIP_AI_PRIVATE_ADDRESSES: "true" }, { privateAiByDefault: false })).toEqual({ allowPrivateAiAddresses: true });
+    expect(settingsOptionsFromEnv({ LIP_AI_PRIVATE_ADDRESSES: "false", LIP_PUBLIC_URL: "https://rewards.example.test" }, { privateAiByDefault: true }))
       .toEqual({ publicUrl: "https://rewards.example.test" });
   });
 });

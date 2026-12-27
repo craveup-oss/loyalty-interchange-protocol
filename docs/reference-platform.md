@@ -191,9 +191,10 @@ it from starting with a message that names the variable.
   because a request can claim any address.
 - **`LIP_AI_PRIVATE_ADDRESSES`** decides whether an AI provider may be reached
   at a private address, such as a model running on your own computer or
-  network. `lip` and the container allow it, because the people using the
-  server also run it. Set it to `false` when you run the server for other
-  people, so that nobody can point it at your internal network.
+  network. A server on its own SQLite file allows it, because the people using
+  that server also run it. Set it to `false` when you run such a server for
+  other people, so that nobody can point it at your internal network. A server
+  on Postgres does not allow it until you set `true`.
 
 ## Operational guards
 

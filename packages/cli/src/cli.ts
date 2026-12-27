@@ -2,7 +2,7 @@
 
 import { resolve } from "node:path";
 import { Command, InvalidArgumentError } from "commander";
-import { selfHostedSettingsOptions } from "@loyalty-interchange/server";
+import { settingsOptionsFromEnv } from "@loyalty-interchange/server";
 import {
   runBackupList,
   runBackupNow,
@@ -156,7 +156,7 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
         ...(process.env.LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS === "true"
           ? { allowPrivateWebhookNetworks: true }
           : {}),
-        ...selfHostedSettingsOptions(process.env),
+        ...settingsOptionsFromEnv(process.env, { privateAiByDefault: true }),
         rateLimit: {
           maxRequests: options.rateLimit,
           windowMs: options.rateWindowMs

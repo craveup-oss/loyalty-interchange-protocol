@@ -16,35 +16,34 @@ export function plainText(value: string | undefined): string {
     .trim();
 }
 
-/** Every address in an email field, to compare. A field can hold several. */
+/** Every address in an email field, to compare. Anything an address cannot hold ends it. */
 export function addressesIn(email: string | undefined): string[] {
   return plainText(email).toLowerCase()
-    .split(/[\s,;:<>()[\]"'|/\\]+/)
-    .map((part) => part.replace(/^\.+|\.+$/g, ""))
+    .split(/[^\p{L}\p{M}\p{N}@.'!#$%*+^_~-]+/u)
+    .map((part) => part.replace(/^[.'*]+|[.'*]+$/g, ""))
     .filter((part) => part.includes("@"));
 }
-
-const LOCAL_DIGITS = 7;
-/** No phone number is longer, so more digits than this are several numbers in a row. */
-const LONGEST_NUMBER = 15;
 
 /** Arabic and Persian digits as 0-9. Other lookalikes are plain by now. */
 const westernDigits = (value: string) => value.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) & 15));
 
 export const digitsOf = (phone: string | undefined): string => westernDigits(plainText(phone)).replace(/\D/g, "");
 
+const LOCAL_DIGITS = 7;
+/** Longer than this is more likely two local numbers in a row than one with a country code. */
+const LONGEST_NUMBER = 13;
+const ONE_NUMBER = /^[\d\s().+\p{Pd}]*$/u;
+
 /**
- * The end of every number in a phone field, to compare. Only the last seven
- * digits count, because the same number is written with and without its country
- * or area code. Two different numbers can match, which holds back too much
- * rather than too little: use this only to honour a no, never to find a guest.
+ * What to compare a phone field by. One plain number counts by its last seven
+ * digits, because it is written with and without a country or area code. Any
+ * other field may hold an extension or several numbers, so every seven digits
+ * in a row count. Different numbers can match, which holds back too much rather
+ * than too little: use this only to honour a no, never to find a guest.
  */
 export function numbersIn(phone: string | undefined): string[] {
-  return westernDigits(plainText(phone))
-    .split(/[^\d\s().+-]+/)
-    .map(digitsOf)
-    .filter((digits) => digits.length >= LOCAL_DIGITS)
-    .flatMap((digits) => digits.length <= LONGEST_NUMBER
-      ? [digits.slice(-LOCAL_DIGITS)]
-      : Array.from({ length: digits.length - LOCAL_DIGITS + 1 }, (_, start) => digits.slice(start, start + LOCAL_DIGITS)));
+  const digits = digitsOf(phone);
+  if (digits.length <= LOCAL_DIGITS) return digits ? [digits] : [];
+  if (digits.length <= LONGEST_NUMBER && ONE_NUMBER.test(westernDigits(plainText(phone)))) return [digits.slice(-LOCAL_DIGITS)];
+  return Array.from({ length: digits.length - LOCAL_DIGITS + 1 }, (_, start) => digits.slice(start, start + LOCAL_DIGITS));
 }

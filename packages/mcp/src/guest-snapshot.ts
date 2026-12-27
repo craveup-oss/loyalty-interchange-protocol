@@ -28,6 +28,7 @@ const snapshotSchema = z.object({
       attributes: z.object({
         name: z.unknown().optional(),
         email: z.unknown().optional(),
+        phone: z.unknown().optional(),
         marketing_consent: z.unknown().optional()
       }).optional()
     }),
@@ -77,7 +78,7 @@ export function parseGuestSnapshot(raw: unknown, keepContactDetails: boolean): G
     ...parsed.data,
     refused_contacts: refusedContacts(parsed.data),
     members: parsed.data.members.map(({ member, balance }) => ({
-      member: { ...member, ...(member.attributes ? { attributes: { ...member.attributes, email: undefined } } : {}) },
+      member: { ...member, ...(member.attributes ? { attributes: { ...member.attributes, email: undefined, phone: undefined } } : {}) },
       balance
     })),
     customer_data: {

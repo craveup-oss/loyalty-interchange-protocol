@@ -38,7 +38,7 @@ export interface GuestSnapshot {
       status: string;
       joined_at: string;
       identities?: Array<{ issuer?: string | undefined }> | undefined;
-      attributes?: { name?: unknown; email?: unknown; marketing_consent?: unknown } | undefined;
+      attributes?: { name?: unknown; email?: unknown; phone?: unknown; marketing_consent?: unknown } | undefined;
     };
     balance: { unit: string; available: number };
   }>;
@@ -184,7 +184,7 @@ function consentOf(profile: Profile | undefined, recorded: unknown): boolean | u
 const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
 const contactOf = ({ member }: Member, profile: Profile | undefined) => ({
   email: profile?.email ?? text(member.attributes?.email),
-  phone: profile?.phone,
+  phone: profile?.phone ?? text(member.attributes?.phone),
   consent: consentOf(profile, member.attributes?.marketing_consent)
 });
 

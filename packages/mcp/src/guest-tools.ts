@@ -4,7 +4,7 @@ import {
   amountOf, attentionKinds, calendarDays, guestAdvice, kindLabels,
   type AttentionKind, type GuestFacts, type GuestSummary
 } from "./guest-rules.js";
-import { digitsOf, plainText } from "./plain-text.js";
+import { addressesIn, digitsOf, plainText } from "./plain-text.js";
 import { GUEST_TEXT_NOTICE, firstNameOf, guestText, inert, isGuestRef, type GuestRefs } from "./guest-text.js";
 
 const WHERE_RESULTS_GO = "Results go to the AI app you use and to whoever runs it.";
@@ -66,10 +66,10 @@ export function worthALook(summary: GuestSummary, options: GuestToolOptions, kin
   ].join("\n");
 }
 
-/** The same number with or without a country code. Shorter numbers must match in full. */
+/** The same last ten digits, so a US number is found with or without its country code. Shorter numbers must match in full. */
 const sameNumber = (left: string, right: string) => left !== "" && left.slice(-10) === right.slice(-10);
-/** As in Admin: a comma or bracket could add a second person to an email. */
-const ONE_ADDRESS = /^[^\s,;:<>()"@]+@[^\s,;:<>()"@]+$/;
+/** Anything beside the address could add a second person to an email. */
+const isOneAddress = (email: string) => email.split("@").length === 2 && addressesIn(email)[0] === email.toLowerCase();
 
 /** Why a guest's contact details stay out of a result, if they do. */
 function heldBack(guest: GuestFacts): string | undefined {
@@ -87,7 +87,7 @@ function contactLines(guest: GuestFacts, { shareContactDetails }: GuestToolOptio
   const written = (value: string | undefined) => value ? guestText(value) : "none on record";
   return [
     `Full name: ${written(guest.name)}`,
-    `Email: ${email && !ONE_ADDRESS.test(email) ? "not one plain address. The owner can see it in Admin." : written(email)}`,
+    `Email: ${email && !isOneAddress(email) ? "not one plain address. The owner can see it in Admin." : written(email)}`,
     `Phone: ${written(guest.phone)}`,
     `Birth date: ${guest.birthDate && /^\d{4}-\d{2}-\d{2}$/.test(guest.birthDate) ? guest.birthDate : written(guest.birthDate)}`
   ];

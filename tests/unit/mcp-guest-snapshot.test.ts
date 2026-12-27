@@ -12,7 +12,7 @@ const answer = {
   members: [{
     member: {
       member_id: "ana", status: "active", joined_at: "2026-10-01T09:00:00-07:00",
-      attributes: { name: "Ana Lopez", email: "ana@example.test", favorite_location: "West Market", marketing_consent: true }
+      attributes: { name: "Ana Lopez", email: "ana@example.test", phone: "+1 555 010 0199", favorite_location: "West Market", marketing_consent: true }
     },
     balance: { unit: "stamps", available: 7, amount: 7, account_id: "stamps:ana" }
   }],

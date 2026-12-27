@@ -351,11 +351,12 @@ its model.
   between questions. Your AI app does keep what it was told in its own
   conversation history, which OpenRegulars cannot reach: erasing a guest in
   Admin does not remove them from past conversations.
-- **Marketing.** The list and each guest's details show the marketing answer. As on
-  Admin's Marketing page, it reads no when someone else with the same email
-  address said no. When someone else with the same phone number said no, it reads
-  by email only, or no if the guest has no email address. Send offers only to guests marked yes, and only by email to
-  those marked by email only. No tool here sends anything.
+- **Marketing.** The list and each guest's details show the marketing answer.
+  As on Admin's Marketing page, it reads no when someone else with the same
+  email address said no. When someone else with the same phone number said no,
+  it reads by email only, or no if the guest has no email address. Send offers
+  only to guests marked yes, and only by email to those marked by email only.
+  No tool here sends anything.
 
 ### Read-only mode and which key to use
 

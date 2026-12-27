@@ -118,6 +118,9 @@ describe("a no at the same contact, typed another way", () => {
     ["555 010 0141", "555 010 0141 x12"], ["555 010 0141", "555.010.0141 ext. 2"], ["010-0141", "(555) 010-0141"],
     ["555 010 0141", "555 010 0141 / 555 010 0199"], ["555 010 0141", "555 010 0141 555 010 0199"],
     ["555 010 0141", "\uFF15\uFF15\uFF15 \uFF10\uFF11\uFF10 \uFF10\uFF11\uFF14\uFF11"],
+    ...["\u2013", "\u2014", "\u2011", "\u2010", "\u2212", "\u00B7", "\u2022", "/", "_", "*", "~", ", "].map((mark) => ["+1 555 010 0141", ["555", "010", "0141"].join(mark)]),
+    ["+49 30 123456", "030/123456"], ["010-0141", "010-0141 010-0199"], ["010-0141", "010-0141 / 010-0199"], ["555 010 0141 / 555 010 0199", "555 010 0141 / 555 010 0122"],
+    ["0141", "0141"],
     ["050 123 4567", "\u0660\u0665\u0660 \u0661\u0662\u0663 \u0664\u0665\u0666\u0667"]
   ])("counts for %s and %s", (kim, lee) => {
     for (const [mine, theirs] of [[kim, lee], [lee, kim]]) {
@@ -131,7 +134,9 @@ describe("a no at the same contact, typed another way", () => {
 
   it.each([
     ["fam@example.test", "Fam\u200B@example.test"], ["fam@example.test", "\uFF26am@example.test"],
-    ["fam@example.test", "fam@example.test/x@example.test"], ["fam@example.test", "Lee <fam@example.test>"], ["fam@example.test", "fam@example.test."]
+    ["fam@example.test", "fam@example.test/x@example.test"], ["fam@example.test", "Lee <fam@example.test>"], ["fam@example.test", "fam@example.test."],
+    ...["\u3001", "\u060C", "\u061B", "&", "?subject=", " \u2022 "].map((mark) => ["fam@example.test", `fam@example.test${mark}x@y.test`]),
+    ["fam@example.test", "{fam@example.test}"], ["fam@example.test", "*fam@example.test*"], ["fam@example.test", "\u201Cfam@example.test\u201D"], ["fam@example.test", "'fam@example.test'"]
   ])("counts for %s and %j", (kim, lee) => {
     for (const [mine, theirs] of [[kim, lee], [lee, kim]]) {
       for (const shared of [false, true]) {
@@ -146,6 +151,31 @@ describe("a no at the same contact, typed another way", () => {
     const text = besideARefusal({ email: "kim@example.test", phone: "555 010 0141" }, { email: "lee@example.test", phone: "555 010 0142" }, true);
     expect(text).toContain("Marketing messages: yes.");
     expect(text).toContain("Email: <guest_text>kim@example.test</guest_text>");
+  });
+
+  it("still shares an address with an apostrophe or a plus sign", () => {
+    for (const email of ["kim.o'sei@example.test", "kim+rewards@example.test"]) {
+      expect(besideARefusal({ email }, {}, true)).toContain(`Email: <guest_text>${email}</guest_text>`);
+    }
+  });
+
+  it.each([false, true])("counts when the number is only on the member record, with contact details %s", (shared) => {
+    const summary = summarizeGuests(parseGuestSnapshot({
+      generated_at: "2026-12-26T18:00:00.000Z",
+      program: { name: "Corner Rewards", earning: { rate: { unit: "stamps" } }, rewards: [] },
+      members: [["Kim", true], ["Lee", false]].map(([id, marketing_consent]) => ({
+        member: {
+          member_id: id, status: "active", joined_at: "2026-10-01T16:00:00.000Z",
+          attributes: { name: id, phone: "555 010 0141", ...(id === "Kim" ? { email: "kim@example.test" } : {}), marketing_consent }
+        },
+        balance: { unit: "stamps", available: 0 }
+      })),
+      ledger: [], issued_rewards: [], customer_data: { profiles: [] }
+    }, shared));
+    const text = oneGuest(summary, "Kim", { shareContactDetails: shared, refs });
+    expect(text).toContain("Marketing messages: by email only.");
+    expect(JSON.stringify(text)).not.toMatch(/555|example\.test/);
+    if (!shared) expect(JSON.stringify(summary)).not.toMatch(/555|example\.test/);
   });
 
   it("is a no when the guest has no email address to use instead", () => {

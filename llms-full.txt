@@ -20,7 +20,7 @@ to OpenRegulars operations.
 
 Read `spec/core.md`, `spec/lifecycle.md`, and
 `spec/profiles/foodservice.md` before changing behavior. When prose differs,
-`spec/` is authoritative. Package release `0.3.2` contains protocol working
+`spec/` is authoritative. Package release `0.4.0` contains protocol working
 draft `0.1.0`; these versions are intentionally independent.
 
 ## Safe checkout model
@@ -62,7 +62,9 @@ secrets. CSV import is bounded to 1 MiB/1,000 rows with strict headers.
 
 Self-host telemetry is disabled unless both an explicit enable flag and HTTPS
 endpoint are configured. Its exact fixed heartbeat is documented in
-`docs/telemetry.md`. The landing PostHog token is empty by default and, when
+`docs/telemetry.md`. Separately, a daily update check (on by default, with its
+own switch in Settings > About) asks GitHub for the latest release and sends
+nothing about the install; the same page documents it. The landing PostHog token is empty by default and, when
 configured, runs cookieless with no person profiles, autocapture, replay, or
 free-form properties.
 

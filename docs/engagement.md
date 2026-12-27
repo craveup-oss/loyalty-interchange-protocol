@@ -63,16 +63,37 @@ content object, and purpose. Marketing jobs skip members unless
 `member.attributes.marketing_consent === true`; transactional jobs do not use
 marketing consent. Consent is checked again just before each delivery, so a
 guest who opts out after a job is queued, or while it is running, is skipped.
-Closed accounts get no marketing. Delivery state, attempts, bounded exponential
+Closed accounts get no marketing. An adapter that waits before it sends asks
+again right before the message leaves. Delivery state, attempts, bounded exponential
 backoff, and the most recent error are persisted across restarts.
 
 Nothing new is sent to an erased member, for either purpose. Deliveries that
 were waiting are marked skipped with `member_erased`. A request already handed
 to the connector when the erasure arrives completes and is recorded as
-delivered. [Erasure](customer-identity.md#deletion) removes what the job stored
+delivered, unless the adapter was still waiting to send it. [Erasure](customer-identity.md#deletion) removes what the job stored
 about them. With more than one server on one database, a server that has not
 restarted can still send to them.
 
 Custom providers implement `MessagingConnectorAdapter` and are registered when
 constructing `EngagementService`. This keeps provider-specific SDKs and
-credentials out of the protocol and reference engine.
+credentials out of the protocol and reference engine. Besides the message,
+`deliver` receives:
+
+- `recheck()`: returns the guest as they are now, or throws `DeliveryStopped`
+  when the message must not go to them any more. An adapter that queues, waits
+  or retries calls it immediately before the message leaves and lets the error
+  pass. The job then records why, and it does not count as an attempt.
+- `recipients`: how many guests the job goes to, without skipped ones.
+- `queued_at`: when the job was queued.
+
+An adapter can also implement `addressFor(member)`. Marketing jobs then send one
+copy per address, ignoring letter case, and skip the other guests with
+`address_already_in_job`. A guest who shares an address with someone who said no
+to marketing is skipped with `address_opted_out`. Someone who was never asked
+does not count as a no. Versions before consent sources were recorded stored an
+unanswered question as a no, and those records do count. The bundled webhook
+adapter does not implement `addressFor`: its receiver decides where a message
+goes.
+
+An adapter whose credential is its own connection sets `requiresSecret: false`.
+Changing a connector to a type that needs a secret is refused until it has one.

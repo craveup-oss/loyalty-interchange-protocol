@@ -119,6 +119,65 @@ per-location report to a franchisee's own locations. The Postgres protocol
 runtime coordinates engine writes across instances, and the Admin extension
 services persist on tenant-scoped Postgres state rows.
 
+## Settings
+
+Admin has a Settings page at the bottom of the sidebar. Its overview shows one
+card per section with a status, and lists anything that needs fixing together
+with the one thing to do about it. `/admin/?section=about` opens Settings on a
+section.
+
+The first section is About. It lists the OpenRegulars version, the server
+address, the database kind and size, how sign-in is set up and the number of
+guests, links to the setup guide, and shows whether usage reports are sent.
+That last switch cannot be changed in Settings, because the server's
+environment decides it.
+
+About also checks for a newer version. **Check for updates daily** is on by
+default: at most once a day, on a day when Admin is used, the server asks
+GitHub for the latest release of `craveup-oss/openregulars`. The request
+carries nothing about the owner or the install. On a new install it cannot run
+until 24 hours after an owner or admin first opens Settings, so it can be
+switched off before it has ever run. **Check for updates** asks straight away,
+unless GitHub was asked less than a minute ago. When a newer version is out,
+the sidebar says so until someone presses **Not now**. [Privacy and optional telemetry](telemetry.md#update-check) has
+the exact request.
+
+Settings are read with `GET /admin/api/v1/settings` and saved one section at a
+time with `PUT /admin/api/v1/settings/<section>`. A section's buttons are
+`POST /admin/api/v1/settings/<section>/<action>`. Reading needs an Admin
+sign-in that covers the whole workspace. Changing also needs the owner or admin
+role and the same CSRF token as other Admin writes; other roles see Settings
+but cannot change it. People limited to some locations cannot open Settings.
+When several servers share one database, a server can keep using older settings
+until it reloads them, which happens when Settings is read or saved through
+that server, or until it restarts.
+
+### Saved passwords and keys
+
+A section can save secrets, such as a provider's API key. A secret is encrypted
+with AES-256-GCM before it is stored, under a key of its own, and is never sent
+back to the browser. Admin shows only that it is saved and its last four
+characters, and people who cannot change Settings see only that it is saved.
+
+The key that protects saved secrets lives in one of two places:
+
+- **`LIP_SECRET_KEY`**, when it is set. Use at least 32 random characters, for
+  example the output of `openssl rand -base64 32`, generated once and kept with
+  your other server secrets. Use a different key for each install. Postgres
+  servers need it, because every server on
+  the database must share one key. Without it Settings still works, but saving
+  a secret is refused with a message that says why.
+- **A key file next to the SQLite database**, otherwise. It is named after the
+  database, for example `reference.db.secret-key` beside `reference.db`, and
+  only the account that runs the server can read it. It is created the first
+  time a secret is saved. Back it up together with the database.
+
+If the key is lost or changed, the saved secrets can no longer be read. Guests,
+points and the program are not affected. Settings shows which connections need
+their password or key entered again. If the key file is still there but the
+server cannot read it, Settings says so, and nothing can be saved until the
+file or the permission to read it is restored, or `LIP_SECRET_KEY` is set.
+
 ## Operational guards
 
 The reference HTTP server enables a fixed-window, per-remote-client limit of
@@ -224,12 +283,14 @@ deliveries enforce `member.attributes.marketing_consent`; transactional
 deliveries are explicit. The bundled webhook adapter signs each message,
 retains delivery attempts and errors, and retries with bounded exponential
 backoff. Provider SDKs plug in through `MessagingConnectorAdapter` without
-changing protocol routes.
+changing protocol routes. An adapter that knows a guest's address sends one
+marketing copy per address, and none to an address whose holder said no (see
+[messaging connectors](engagement.md#messaging-connectors)).
 
 Nothing new is sent to an erased member, for either purpose. Deliveries that
 were waiting are marked skipped with `member_erased`. A request already handed
 to the connector when the erasure arrives completes and is recorded as
-delivered. Erasure removes what the job stored about them (see
+delivered, unless the adapter was still waiting to send it. Erasure removes what the job stored about them (see
 [customer identity](customer-identity.md#deletion)). With more than one server
 on one database, a server that has not restarted can still send to them.
 

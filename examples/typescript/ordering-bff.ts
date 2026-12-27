@@ -120,7 +120,7 @@ const usd = (amount: number) => ({ amount, currency: "USD" as const });
 
 export const demoOrderingAdapter: FoodserviceOrderingAdapter<DemoOrder, DemoAdjustment> = {
   name: "example-ordering-bff",
-  version: "0.3.2",
+  version: "0.4.0",
   capabilities: ["duplicate_delivery", "partial_refunds"],
   mapOrder(source): FoodserviceOrder {
     const occurredAt = "2026-08-15T18:00:00.000Z";

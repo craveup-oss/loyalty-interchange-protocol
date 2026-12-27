@@ -35,9 +35,14 @@ export interface AiSectionValues {
   key_scope?: string;
   /** Kept by the server: counts every time the key was saved or removed. */
   key_changes: number;
+  /**
+   * Never stored. It travels with a key from the owner's screen to the end of that one save:
+   * the provider and address the owner was looking at when they typed the key.
+   */
+  key_for?: { provider: string; address: string };
 }
 
-const OWNER_FIELDS = new Set(["enabled", "provider", "address", "model", "thinking", "timeout_seconds", "creativity", "only_promise_from_facts", "monthly_request_limit", "guidance"]);
+const OWNER_FIELDS = new Set(["key_for", "enabled", "provider", "address", "model", "thinking", "timeout_seconds", "creativity", "only_promise_from_facts", "monthly_request_limit", "guidance"]);
 const LONGEST_ADDRESS = 2048;
 const LONGEST_MODEL = 200;
 const LARGEST_LIMIT = 1_000_000;
@@ -105,6 +110,13 @@ function address(provider: AiProviderKind, value: unknown, allowPrivate: boolean
   return typed;
 }
 
+/** What the owner's screen showed when a key was typed. Only its shape is checked here: it is compared, never used. */
+function keyFor(value: unknown): { provider: string; address: string } {
+  const { provider, address = "" } = (typeof value === "object" && value !== null ? value : {}) as { provider?: unknown; address?: unknown };
+  if (typeof provider !== "string" || typeof address !== "string" || address.length > LONGEST_ADDRESS) throw new SettingsError("That cannot be changed here.");
+  return { provider, address };
+}
+
 /** One optional field: left alone when not sent, removed when emptied, otherwise read. */
 function optional<K extends keyof AiSectionValues>(input: SettingsValues, name: K, read: (value: unknown) => NonNullable<AiSectionValues[K]>): Partial<AiSectionValues> | "removed" | undefined {
   if (!Object.hasOwn(input, name)) return undefined;
@@ -143,6 +155,7 @@ export function validateAiValues(input: SettingsValues, current: AiSectionValues
   });
   return {
     ...next,
+    ...(Object.hasOwn(input, "key_for") ? { key_for: keyFor(input["key_for"]) } : {}),
     enabled: Object.hasOwn(input, "enabled") ? flag(input["enabled"]) : current.enabled,
     only_promise_from_facts: Object.hasOwn(input, "only_promise_from_facts") ? flag(input["only_promise_from_facts"]) : current.only_promise_from_facts
   };
@@ -154,6 +167,16 @@ export function aiKeyScopeOf(values: AiSectionValues): string | undefined {
     return aiKeyScope(values);
   } catch {
     return undefined;
+  }
+}
+
+/** Whether a key typed for `seen` belongs to the provider and host of the record being saved. */
+function keyIsFor(seen: AiSectionValues["key_for"], scope: string): boolean {
+  if (seen === undefined || !AI_PROVIDER_KINDS.includes(seen.provider as AiProviderKind)) return false;
+  try {
+    return aiKeyScope({ provider: seen.provider as AiProviderKind, address: seen.address }) === scope;
+  } catch {
+    return false;
   }
 }
 
@@ -203,13 +226,28 @@ export function aiMissingWords(missing: AiMissing[]): string {
  * switching on is refused while something is missing.
  */
 export function afterAiSave(
-  { before, after, secrets }: { before: AiSectionValues; after: AiSectionValues; secrets: Record<string, "set" | "removed"> },
+  { before, after: sent, secrets }: { before: AiSectionValues; after: AiSectionValues; secrets: Record<string, "set" | "removed"> },
   allowPrivate: boolean
 ): SettingsSectionEdit<AiSectionValues> | undefined {
+  const seen = sent.key_for;
+  const after = without(sent, "key_for") as AiSectionValues;
   const scope = aiKeyScopeOf(after);
   const touched = secrets["api_key"];
-  if (touched === "set" && AI_PROVIDER_TRAITS[after.provider].key === "none") throw new SettingsError("The local model needs no key, so none is saved.");
-  if (touched === "set" && scope === undefined) throw new SettingsError("Add the address first, then the key.");
+  if (touched === "set") {
+    if (AI_PROVIDER_TRAITS[after.provider].key === "none") throw new SettingsError("The local model needs no key, so none is saved.");
+    if (scope === undefined) throw new SettingsError("Add the address first, then the key.");
+    // Checked against the record this very save commits, so it holds on every retry after another save got in first.
+    if (seen === undefined) {
+      throw new SettingsError("The API key was not saved, because it did not say which service it is for. Reload this page and enter it again.", "ai_key_unbound", 409);
+    }
+    if (!keyIsFor(seen, scope)) {
+      throw new SettingsError(
+        "The API key was not saved, because the service or address on this screen is no longer the one that is saved. Check the server address, then enter the key again.",
+        "ai_key_scope_changed",
+        409
+      );
+    }
+  }
   const orphaned = touched === undefined && before.key_scope !== undefined && before.key_scope !== scope;
   const keyChanged = touched !== undefined || orphaned;
   const hasKey = touched === "set" || (!keyChanged && before.key_scope !== undefined);
@@ -218,10 +256,10 @@ export function afterAiSave(
     if (missing.length > 0) throw new SettingsError(`AI cannot be switched on yet. ${aiMissingWords(missing)} first.`, "ai_not_ready");
   }
   const dropTest = after.last_test !== undefined && (keyChanged || tested(before) !== tested(after));
-  if (!keyChanged && !dropTest) return undefined;
-  const kept = dropTest ? without(after, "last_test") : after;
+  if (!keyChanged && !dropTest && seen === undefined) return undefined;
+  const kept = dropTest ? (without(after, "last_test") as AiSectionValues) : after;
   const values: AiSectionValues = !keyChanged
-    ? (kept as AiSectionValues)
+    ? kept
     : { ...(without(kept, "key_scope") as AiSectionValues), ...(touched === "set" && scope !== undefined ? { key_scope: scope } : {}), key_changes: before.key_changes + 1 };
   return { values, ...(orphaned ? { secrets: { api_key: null } } : {}) };
 }

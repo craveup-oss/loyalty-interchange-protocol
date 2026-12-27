@@ -26,7 +26,7 @@ import {
   type AiValues
 } from "./ai.js";
 import "./ai.css";
-import { AiSaves, createSaveQueue, pendingProvider } from "./saves.js";
+import { AiSaves, createSaveQueue, pendingProvider, saveKeyFor } from "./saves.js";
 
 const CREATIVITY: Array<Choice<AiCreativity>> = [
   { value: "precise", name: "Close to the facts", kind: "Plain", sentence: "Short, direct sentences and nothing decorative." },
@@ -37,12 +37,13 @@ const DOCKER_HINT = "If OpenRegulars runs in Docker, “localhost” means the c
 
 type Save = (change: SectionChange) => Promise<unknown>;
 
-function ConnectionCard({ values, info, provider, section, canEdit, secretStorage, run, save, keyDropped }: Pick<SectionProps, "section" | "canEdit" | "secretStorage" | "run"> & {
+function ConnectionCard({ values, info, provider, section, canEdit, secretStorage, run, save, saveKey, keyDropped }: Pick<SectionProps, "section" | "canEdit" | "secretStorage" | "run"> & {
   values: AiValues;
   info: AiInfo;
   /** The card shown as chosen, which may be a click the server has not confirmed yet. */
   provider: AiProviderKind;
   save: Save;
+  saveKey: (value: string | null) => Promise<unknown>;
   keyDropped: boolean;
 }) {
   const card = info.cards[provider];
@@ -75,7 +76,7 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
         onSave={saveValue("model")}
         run={run}
       />
-      <KeyField onSave={(value) => save({ secrets: { api_key: value } })} state={keyState(card, key, secretStorage, canEdit)} />
+      <KeyField onSave={saveKey} state={keyState(card, key, secretStorage, canEdit)} />
       {keyDropped && card.key !== "none" ? <p className="ai-dropped" role="status">{KEY_DROPPED_NOTE}</p> : null}
       {card.thinking ? (
         <>
@@ -168,6 +169,11 @@ export function AiSection(props: SectionProps) {
     return after;
   })()), [queue, upstream]);
 
+  const saveKey = useCallback((value: string | null) => saveKeyFor(queue, () => {
+    const seen = shown.current.values as unknown as AiValues;
+    return { provider: seen.provider, address: seen.address };
+  }, save, value), [queue, save]);
+
   const enabled = useAutosave<{ enabled: boolean }>({ enabled: values.enabled }, useCallback((patch) => save({ values: patch }), [save]));
   const chosen = useAutosave<{ provider: AiProviderKind }>({ provider: values.provider }, useCallback(async (patch) => {
     pendingProvider.set(patch.provider);
@@ -203,7 +209,7 @@ export function AiSection(props: SectionProps) {
         <p className="ai-lead">Choosing another service starts again from its own address, with no model chosen and no saved key.</p>
         <SaveNote state={chosen.state} />
       </SettingsCard>
-      <ConnectionCard canEdit={canEdit} info={info} keyDropped={keyDropped} provider={provider} run={run} save={save} secretStorage={secretStorage} section={section} values={values} />
+      <ConnectionCard canEdit={canEdit} info={info} keyDropped={keyDropped} provider={provider} run={run} save={save} saveKey={saveKey} secretStorage={secretStorage} section={section} values={values} />
       <WritingCard info={info} save={save} values={values} />
       <TryIt canEdit={canEdit} enabled={values.enabled} info={info} run={run} />
       <UsageCard usage={info.usage} />

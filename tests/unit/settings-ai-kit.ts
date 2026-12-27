@@ -96,7 +96,15 @@ export async function aiHarness(options: { allowPrivate?: boolean; transport?: A
     ledger,
     ai: settings.section<AiSectionValues>("ai"),
     beforeSend,
-    save: async (values, secrets) => (await settings.update("ai", { ...(Object.keys(values).length > 0 ? { values } : {}), ...(secrets ? { secrets } : {}) })).section.values,
+    // A key save says which provider and address it is for. Tests that are not about that say what is saved.
+    save: async (values, secrets) => {
+      const stored = await settings.section<AiSectionValues>("ai").values();
+      const seen = { provider: stored.provider, address: stored.provider === (values["provider"] ?? stored.provider) ? stored.address ?? "" : "", ...values };
+      const claimed = typeof secrets?.["api_key"] === "string" && !Object.hasOwn(values, "key_for")
+        ? { ...values, key_for: { provider: seen.provider, address: seen.address } }
+        : values;
+      return (await settings.update("ai", { ...(Object.keys(claimed).length > 0 ? { values: claimed } : {}), ...(secrets ? { secrets } : {}) })).section.values;
+    },
     run: async (action, input) => (await settings.run("ai", action, input, "owner")).result,
     view: async () => (await settings.view()).sections["ai"] as never
   };

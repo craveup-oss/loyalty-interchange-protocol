@@ -44,6 +44,7 @@ export function AddressField({ value, placeholder, helper, onSave }: {
       saver.cancel();
       if (live.current.typing) live.current.report("typed");
       live.current.typing = false;
+      latestProblem.current = wrong;
       setProblem(wrong);
       return;
     }
@@ -53,7 +54,17 @@ export function AddressField({ value, placeholder, helper, onSave }: {
 
   const latestText = useRef(text);
   latestText.current = text;
-  useEffect(() => queue.onFlush(() => { if (live.current.typing) leave(latestText.current); }), [queue]);
+  const latestProblem = useRef(problem);
+  latestProblem.current = problem;
+  useEffect(() => queue.register({
+    flush: () => { if (live.current.typing) leave(latestText.current); },
+    // Text that was refused, or is not an address, stays in the field: the screen then shows what is not saved.
+    blocked: () => live.current.typing
+      ? "The server address is still being typed."
+      : latestProblem.current !== "" && latestText.current.trim() !== live.current.value.trim()
+        ? "The server address on this screen is not saved. Correct it first."
+        : undefined
+  }), [queue]);
   useEffect(() => { if (!live.current.typing) setText(value); }, [value]);
   useEffect(() => () => saver.flush(), [saver]);
 

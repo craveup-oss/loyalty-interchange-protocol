@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { messageOf } from "../../admin-api.js";
 import { SaveNote } from "../SaveNote.js";
@@ -7,6 +7,7 @@ import { useAutosave } from "../autosave.js";
 import { Field } from "../controls.js";
 import type { SectionProps } from "../types.js";
 import { modelOptions } from "./ai.js";
+import { AiSaves } from "./saves.js";
 
 type Listed =
   | { phase: "idle" }
@@ -36,21 +37,29 @@ export function ModelField({ model, auto, canEdit, listFor, run, onSave }: {
   const asked = useRef(0);
   const choice = useAutosave<{ model: string }>({ model: model ?? "" }, useCallback((patch) => onSave(patch.model ?? ""), [onSave]));
 
-  const fetchList = useCallback(async () => {
+  const queue = useContext(AiSaves);
+  const fetchList = useCallback(async (clicked: boolean) => {
     const mine = ++asked.current;
     setListed({ phase: "loading" });
     try {
+      // The list is for what is saved, so it is not asked for while the screen shows something else.
+      const why = clicked ? await queue.settle() : await queue.quiet();
+      if (mine !== asked.current) return;
+      if (why) {
+        setListed({ phase: "failed", message: `${why} The list was not fetched.` });
+        return;
+      }
       const { models } = await run("models") as { models: Array<{ id: string; name: string }> };
       if (mine === asked.current) setListed({ phase: "loaded", models });
     } catch (cause) {
       if (mine === asked.current) setListed({ phase: "failed", message: messageOf(cause, "Could not list the models. Try again.") });
     }
-  }, [run]);
+  }, [run, queue]);
 
   useEffect(() => {
     asked.current += 1;
     setTyping(false);
-    if (auto) void fetchList();
+    if (auto) void fetchList(false);
     else setListed({ phase: "idle" });
   }, [auto, listFor, fetchList]);
 
@@ -95,7 +104,7 @@ export function ModelField({ model, auto, canEdit, listFor, run, onSave }: {
       <div className="ai-list-state">
         {listed.phase === "failed" ? <p className="settings-save failed" role="alert">{listed.message}{saved ? ` ${saved} stays chosen.` : ""}</p> : null}
         {canEdit ? (
-          <button className="home-link" disabled={listed.phase === "loading"} onClick={() => void fetchList()} type="button">
+          <button className="home-link" disabled={listed.phase === "loading"} onClick={() => void fetchList(true)} type="button">
             <RefreshCw aria-hidden="true" className={listed.phase === "loading" ? "spin" : ""} size={14} />
             {listed.phase === "loading" ? "Getting the list…" : listed.phase === "idle" ? "Get the list of models" : "Get the list again"}
           </button>

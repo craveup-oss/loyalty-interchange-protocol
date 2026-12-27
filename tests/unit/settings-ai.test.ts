@@ -2,7 +2,18 @@ import { describe, expect, it } from "vitest";
 import { SettingsError } from "@loyalty-interchange/server";
 import { hostedTransport, noNetwork, useFakes, MARKER } from "./ai-fake-provider.js";
 import { AI_KEY, NEXT_KEY, aiHarness, localReply, withLocalModel, withLocalModel as localModel } from "./settings-ai-kit.js";
-import { OTHER_MASTER, box } from "./settings-fixtures.js";
+import { MemoryStore, OTHER_MASTER, box } from "./settings-fixtures.js";
+
+/** A store where another server gets its save in just before this one's next save. */
+class RacingStore extends MemoryStore {
+  public beforeNextSave: (() => Promise<void>) | undefined;
+  public override async save(...args: Parameters<MemoryStore["save"]>): Promise<number> {
+    const first = this.beforeNextSave;
+    this.beforeNextSave = undefined;
+    await first?.();
+    return super.save(...args);
+  }
+}
 
 const fake = useFakes();
 const HOSTED = "https://ai.example.test";
@@ -142,6 +153,108 @@ describe("the key belongs to one provider at one address", () => {
 
     expect(server.requests).toHaveLength(1);
     expect(server.requests[0]!.headers.authorization).toBeUndefined();
+  });
+});
+
+describe("a key is saved for the service and address the owner is looking at", () => {
+  const MISMATCH = "The API key was not saved, because the service or address on this screen is no longer the one that is saved. Check the server address, then enter the key again.";
+  const compatible = async (address: string, options: Parameters<typeof aiHarness>[0] = {}) => {
+    const harness = await aiHarness(options);
+    await harness.save({ provider: "openai-compatible", address, model: "gemma4" });
+    return harness;
+  };
+  const sentKeys = (server: { requests: Array<{ headers: { authorization?: string | undefined } }> }) => server.requests.map(({ headers }) => headers.authorization);
+
+  it("is refused when it does not say what it is for", async () => {
+    const { settings, ai } = await compatible(`${HOSTED}/v1`);
+    await expect(settings.update("ai", { secrets: { api_key: AI_KEY } })).rejects.toMatchObject({
+      message: "The API key was not saved, because it did not say which service it is for. Reload this page and enter it again.",
+      code: "ai_key_unbound",
+      status: 409
+    });
+    expect(await ai.readSecret("api_key")).toEqual({ state: "missing" });
+  });
+
+  it("is refused when the saved address is not the one on the owner's screen, and never reaches that address", async () => {
+    const seen = await fake(localReply());
+    const stored = await fake(localReply());
+    const { settings, ai, run, view } = await compatible(stored.url);
+
+    await expect(settings.update("ai", { values: { key_for: { provider: "openai-compatible", address: seen.url } }, secrets: { api_key: AI_KEY } }))
+      .rejects.toMatchObject({ message: MISMATCH, code: "ai_key_scope_changed", status: 409 });
+    await expect(settings.update("ai", { values: { key_for: { provider: "mistral", address: "" } }, secrets: { api_key: AI_KEY } })).rejects.toMatchObject({ code: "ai_key_scope_changed" });
+    await expect(settings.update("ai", { values: { key_for: { provider: "openai-compatible", address: "not an address" } }, secrets: { api_key: AI_KEY } })).rejects.toMatchObject({ code: "ai_key_scope_changed" });
+
+    expect(await ai.readSecret("api_key")).toEqual({ state: "missing" });
+    await run("models");
+    await run("test");
+    expect(sentKeys(stored)).toEqual([undefined, undefined]);
+    expect(seen.requests).toHaveLength(0);
+    expect((await view()).values).not.toHaveProperty("key_for");
+  });
+
+  it("is saved when it matches, and what it was for is not stored", async () => {
+    const server = await fake(localReply());
+    const { settings, run, view } = await compatible(server.url);
+
+    await settings.update("ai", { values: { key_for: { provider: "openai-compatible", address: `${server.url}/` } }, secrets: { api_key: AI_KEY } });
+
+    expect((await view()).values).not.toHaveProperty("key_for");
+    await run("models");
+    expect(sentKeys(server)).toEqual([`Bearer ${AI_KEY}`]);
+  });
+
+  it("may arrive with the new address in the same save", async () => {
+    const old = await fake(localReply());
+    const next = await fake(localReply());
+    const { settings, run } = await compatible(old.url);
+
+    await settings.update("ai", { values: { address: next.url, key_for: { provider: "openai-compatible", address: next.url } }, secrets: { api_key: AI_KEY } });
+    await run("models");
+
+    expect(sentKeys(next)).toEqual([`Bearer ${AI_KEY}`]);
+    expect(old.requests).toHaveLength(0);
+  });
+
+  it("is refused in one tab after another tab changed the address", async () => {
+    const first = await fake(localReply());
+    const second = await fake(localReply());
+    const tab = await compatible(first.url);
+    const otherTab = await aiHarness({ store: tab.store });
+    await otherTab.save({ address: second.url });
+
+    await expect(tab.settings.update("ai", { values: { key_for: { provider: "openai-compatible", address: first.url } }, secrets: { api_key: AI_KEY } }))
+      .rejects.toMatchObject({ code: "ai_key_scope_changed", status: 409 });
+
+    await tab.run("models");
+    await otherTab.run("test");
+    expect(sentKeys(second)).toEqual([undefined, undefined]);
+    expect(first.requests).toHaveLength(0);
+  });
+
+  it("is checked again when the save has to be retried on top of another server's change", async () => {
+    const first = await fake(localReply());
+    const second = await fake(localReply());
+    const store = new RacingStore();
+    const tab = await compatible(first.url, { store });
+    const elsewhere = await aiHarness({ store });
+    store.beforeNextSave = async () => { await elsewhere.save({ address: second.url }); };
+
+    await expect(tab.settings.update("ai", { values: { key_for: { provider: "openai-compatible", address: first.url } }, secrets: { api_key: AI_KEY } }))
+      .rejects.toMatchObject({ code: "ai_key_scope_changed", status: 409 });
+
+    expect(await tab.ai.readSecret("api_key")).toEqual({ state: "missing" });
+    expect((await tab.ai.values()).address).toBe(second.url);
+    await tab.run("models");
+    expect(sentKeys(second)).toEqual([undefined]);
+    expect(first.requests).toHaveLength(0);
+  });
+
+  it("needs nothing said to remove a key", async () => {
+    const { settings, save, ai } = await compatible(`${HOSTED}/v1`);
+    await save({}, { api_key: AI_KEY });
+    await settings.update("ai", { secrets: { api_key: null } });
+    expect(await ai.readSecret("api_key")).toEqual({ state: "missing" });
   });
 });
 

@@ -17,7 +17,12 @@ export function TryIt({ info, enabled, canEdit, run }: { info: AiInfo; enabled: 
     setWriting(true);
     setError("");
     try {
-      await queue.settle();
+      const why = await queue.settle();
+      if (why) {
+        setSample(undefined);
+        setError(`${why} No sample was written, so that it does not use older settings.`);
+        return;
+      }
       setSample(await run("try") as AiSample);
     } catch (cause) {
       setSample(undefined);

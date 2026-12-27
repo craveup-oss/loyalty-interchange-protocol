@@ -37,7 +37,11 @@ export function TestConnection({ info, canEdit, run }: { info: AiInfo; canEdit: 
     setError("");
     setUnkept(undefined);
     try {
-      await queue.settle();
+      const why = await queue.settle();
+      if (why) {
+        setError(`${why} The test was not run, so that it does not test older settings.`);
+        return;
+      }
       const answer = await run("test") as Answer;
       if (!answer.kept) setUnkept(unkeptLine(answer));
     } catch (cause) {

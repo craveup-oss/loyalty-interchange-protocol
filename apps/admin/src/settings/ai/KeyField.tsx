@@ -34,9 +34,15 @@ export function KeyField({ state, onSave }: { state: KeyState; onSave: (value: s
 
   const typed = useRef(field.text);
   typed.current = entering ? field.text : "";
-  useEffect(() => queue.onFlush(() => {
-    const value = secretToSave(typed.current);
-    if (value) void commit(value);
+  const failed = useRef(false);
+  failed.current = field.saving.phase === "failed";
+  useEffect(() => queue.register({
+    late: true,
+    flush: () => {
+      const value = secretToSave(typed.current);
+      if (value) void commit(value);
+    },
+    blocked: () => (failed.current && secretToSave(typed.current) ? "The API key in the field is not saved." : undefined)
   }), [queue]);
 
   // Focus follows the owner into the empty field, and back to Replace when they are done.

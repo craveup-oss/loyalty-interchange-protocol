@@ -28,7 +28,17 @@ describe("the AI section over the Admin API", () => {
   it("lets a viewer look, without the key's ending, and never start a request to a provider", async () => {
     const server = await fake(localReply());
     const { url, platform } = await start();
-    expect((await put(url, { values: { provider: "openai-compatible", address: "https://ai.example.test/v1", model: "gemma4" }, secrets: { api_key: AI_KEY } })).status).toBe(200);
+    const hosted = { provider: "openai-compatible", address: "https://ai.example.test/v1" };
+    const unbound = await put(url, { values: { ...hosted, model: "gemma4" }, secrets: { api_key: AI_KEY } });
+    expect(unbound.status).toBe(409);
+    expect(await unbound.json()).toMatchObject({ code: "ai_key_unbound" });
+    expect((await put(url, { values: { ...hosted, model: "gemma4", key_for: hosted }, secrets: { api_key: AI_KEY } })).status).toBe(200);
+    const elsewhere = await put(url, { values: { key_for: { ...hosted, address: "https://other.example.test/v1" } }, secrets: { api_key: AI_KEY } });
+    expect(elsewhere.status).toBe(409);
+    expect(await elsewhere.json()).toMatchObject({
+      code: "ai_key_scope_changed",
+      detail: "The API key was not saved, because the service or address on this screen is no longer the one that is saved. Check the server address, then enter the key again."
+    });
     expect((await put(url, { values: { provider: "local", address: server.url, model: "gemma4" } })).status).toBe(200);
     const viewer = json({ authorization: `Bearer ${(await platform.access.createApiKey({ name: "viewer key", role: "viewer" }, platform.access.rootPrincipal())).secret}` });
 

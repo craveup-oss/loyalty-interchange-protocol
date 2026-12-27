@@ -361,6 +361,36 @@ describe("AI service", () => {
     expect(await withUsage(forgetful, failing).draftGuestMessage(guest)).toMatchObject({ ok: false, reason: "rate_limited" });
   });
 
+  it("does not lose or hold up a draft when the usage store hangs or throws, or when telling the server throws", async () => {
+    const server = await startFakeAi(() => chat(draftText));
+    open.push(server);
+    const hanging: AiUsageSink = { reserve: async () => "r1", settle: () => new Promise<void>(() => undefined) };
+    const throwing: AiUsageSink = {
+      reserve: async () => "r1",
+      settle: () => {
+        throw new Error("sync: Marisol");
+      }
+    };
+    const rejecting: AiUsageSink = { reserve: async () => "r1", settle: () => Promise.reject(new Error("busy")) };
+    const loud = (): void => {
+      throw new Error("logger down");
+    };
+    for (const sink of [hanging, throwing, rejecting]) {
+      expect(await withUsage(sink, server, loud).draftGuestMessage(guest)).toMatchObject({ ok: true, value: { subject: draftText.subject } });
+    }
+  });
+
+  it("does not count a request that was cancelled before it was sent", async () => {
+    const { service, server, usage } = await setup(() => chat(draftText), { monthlyRequestLimit: 1 });
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(await service.draftGuestMessage(guest, { signal: stopped.signal })).toMatchObject({ ok: false, reason: "cancelled" });
+    expect(server.requests).toHaveLength(0);
+    expect(usage.entries).toHaveLength(0);
+    expect(usage.open).toBe(0);
+    expect((await service.draftGuestMessage(guest)).ok).toBe(true);
+  });
+
   it("leaves absurd token counts out of the record", async () => {
     const { service, usage } = await setup(() => chat(draftText, { prompt_tokens: 9e15, completion_tokens: 10_000_001 }));
     expect((await service.draftGuestMessage(guest)).ok).toBe(true);

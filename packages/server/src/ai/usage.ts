@@ -82,7 +82,21 @@ export interface AiUsageRecording {
  */
 export function recordAiUsage(provider: AiProvider, { task, sink, now, monthlyLimit, onSettleFailed }: AiUsageRecording): AiProvider {
   const limited = monthlyLimit !== undefined && Number.isFinite(monthlyLimit) && monthlyLimit >= 0;
-  const settle = (reservation: string, outcome: AiUsageOutcome | "not_sent"): Promise<void> => sink.settle(reservation, outcome).catch(() => onSettleFailed?.());
+  const settleFailed = (): void => {
+    try {
+      onSettleFailed?.();
+    } catch {
+      // Whoever listens failed too. The draft matters more than either.
+    }
+  };
+  /** Never waited for and never allowed to throw: the answer goes back whatever the store does. */
+  const settle = (reservation: string, outcome: AiUsageOutcome | "not_sent"): void => {
+    try {
+      sink.settle(reservation, outcome).catch(settleFailed);
+    } catch {
+      settleFailed();
+    }
+  };
   return {
     kind: provider.kind,
     model: provider.model,
@@ -90,6 +104,7 @@ export function recordAiUsage(provider: AiProvider, { task, sink, now, monthlyLi
     timeoutMs: provider.timeoutMs,
     listModels: (options) => provider.listModels(options),
     async generate(request) {
+      if (request.signal?.aborted === true) throw new AiError("cancelled");
       const started = now();
       const cap = limited ? { since: aiMonthStart(started), limit: Math.floor(monthlyLimit) } : undefined;
       const asked = { at: started.toISOString(), task, provider: provider.kind, model: provider.model ?? "unknown" };
@@ -107,10 +122,10 @@ export function recordAiUsage(provider: AiProvider, { task, sink, now, monthlyLi
       try {
         answer = await provider.generate(request);
       } catch (error) {
-        await settle(reservation, error instanceof AiError && NEVER_SENT.has(error.kind) ? "not_sent" : outcome("not_reported", "not_reported", false));
+        settle(reservation, error instanceof AiError && NEVER_SENT.has(error.kind) ? "not_sent" : outcome("not_reported", "not_reported", false));
         throw error;
       }
-      await settle(reservation, outcome(answer.inputTokens, answer.outputTokens, true));
+      settle(reservation, outcome(answer.inputTokens, answer.outputTokens, true));
       return answer;
     }
   };
@@ -123,6 +138,8 @@ export interface AiUsageSummaryRow {
   task: AiTask;
   requests: number;
   failed: number;
+  /** Requests that were reserved and never settled: counted, with nothing known about how they went. */
+  unsettled: number;
   /** The total the provider reported, or "not_reported" when it reported none. Never zero as a stand-in. */
   inputTokens: AiTokenCount;
   outputTokens: AiTokenCount;
@@ -133,15 +150,16 @@ export interface AiUsageSummaryRow {
 const addTokens = (total: AiTokenCount, more: AiTokenCount): AiTokenCount => (more === "not_reported" ? total : total === "not_reported" ? more : total + more);
 
 /** AI use by task and month, newest month first. It is built from usage records only, so it holds no content. */
-export function summarizeAiUsage(entries: readonly AiUsageEntry[]): AiUsageSummaryRow[] {
+export function summarizeAiUsage(entries: ReadonlyArray<AiUsageRequest & Partial<AiUsageOutcome>>): AiUsageSummaryRow[] {
   const rows = new Map<string, AiUsageSummaryRow>();
-  for (const { at, task, ok, inputTokens, outputTokens } of entries) {
+  for (const { at, task, ok, inputTokens = "not_reported", outputTokens = "not_reported" } of entries) {
     const period = at.slice(0, 7);
-    const row = rows.get(`${period}|${task}`) ?? { period, task, requests: 0, failed: 0, inputTokens: "not_reported", outputTokens: "not_reported", unreportedRequests: 0 };
+    const row = rows.get(`${period}|${task}`) ?? { period, task, requests: 0, failed: 0, unsettled: 0, inputTokens: "not_reported", outputTokens: "not_reported", unreportedRequests: 0 };
     rows.set(`${period}|${task}`, {
       ...row,
       requests: row.requests + 1,
-      failed: row.failed + (ok ? 0 : 1),
+      failed: row.failed + (ok === false ? 1 : 0),
+      unsettled: row.unsettled + (ok === undefined ? 1 : 0),
       inputTokens: addTokens(row.inputTokens, inputTokens),
       outputTokens: addTokens(row.outputTokens, outputTokens),
       unreportedRequests: row.unreportedRequests + (inputTokens === "not_reported" || outputTokens === "not_reported" ? 1 : 0)

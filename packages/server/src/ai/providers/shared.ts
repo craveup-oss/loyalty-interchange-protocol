@@ -43,13 +43,13 @@ export function someModels(models: AiModelOption[]): AiModelOption[] {
   return models;
 }
 
-const MODEL_ID = /^[\p{L}\p{N}._:/@+-]{1,200}$/u;
+const MODEL_ID = /^[A-Za-z0-9._:/@+-]{1,200}$/;
 const LONGEST_MODEL_NAME = 120;
 const MOST_MODELS = 500;
 
 /**
  * At most 500 models. An id is sent back to the provider and shown to the owner, so only a
- * plain one is kept: letters, digits and . _ : / @ + - with no spaces or hidden characters.
+ * plain one is kept: unaccented letters, digits and . _ : / @ + - with no spaces, blank or hidden characters.
  * A name is only shown; it is cleaned to one line, and the id stands in for one that is missing or too long.
  */
 export function modelOptions(entries: unknown[], idField: string, nameField?: string): AiModelOption[] {

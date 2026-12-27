@@ -51,7 +51,8 @@ function textOf(content: unknown): string | undefined {
 function withoutThinking(text: string): string {
   const answer = text.trimStart();
   if (answer.slice(0, 7).toLowerCase() !== "<think>") return text;
-  const end = answer.toLowerCase().indexOf("</think>");
+  // Searched as written: changing case first can change the length of the text ("İ") and shift the cut.
+  const end = answer.search(/<\/think>/i);
   return end === -1 ? text : answer.slice(end + 8).trimStart();
 }
 

@@ -286,6 +286,9 @@ describe("Mistral client", () => {
           { id: "evil\u202Emodel" },
           { id: "two\nlines" },
           { id: "has space" },
+          { id: "\u3164" },
+          { id: "모델" },
+          { id: "blank-name", name: "\u3164\u2800" },
           { id: "x".repeat(201) },
           { id: 42 }
         ]
@@ -293,6 +296,7 @@ describe("Mistral client", () => {
     }));
     expect(await mistral(odd).listModels()).toEqual({
       models: [
+        { id: "blank-name", name: "blank-name" },
         { id: "long-name", name: "long-name" },
         { id: "plain-model", name: "Plain Model v2" }
       ]

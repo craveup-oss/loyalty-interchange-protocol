@@ -66,6 +66,8 @@ describe("hostile answers of the largest allowed size", () => {
   it("drops a local model's thinking, and gives up quickly on thinking that never ends", async () => {
     const thought = await model('  <think>Let me see.\n</think>\n{"subject":"Hello Dana","body":"Hi Dana, come by soon."}');
     expect((await draftGuestMessage(thought.provider, input)).subject).toBe("Hello Dana");
+    const dotted = await model('<think>\u0130\u0130\u0130 hmm</think>{"subject":"Hello Dana","body":"Hi Dana, come by soon."}');
+    expect((await draftGuestMessage(dotted.provider, input)).subject).toBe("Hello Dana");
     const endless = await model(`${" ".repeat(900_000)}<THINK>${"<think> ".repeat(120_000)}`);
     const { kind, ms } = await timed(draftGuestMessage(endless.provider, input));
     expect(kind).toBe("malformed");

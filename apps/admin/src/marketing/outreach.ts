@@ -1,9 +1,11 @@
 import type { GuestOverview } from "../guests/guest-overview.js";
-import { kindLabels, visitsFrom, type AttentionKind } from "../home/home-summary.js";
+import { groupByMember, kindLabels, visitsFrom, type AttentionKind } from "../home/home-summary.js";
 import type { AdminSnapshot } from "../types.js";
 
 /** Longer mailto links are cut off or ignored by some mail apps. */
 const LONGEST_LINK = 1800;
+/** One plain address. A comma or bracket could add a second person to the email. */
+const ONE_ADDRESS = /^[^\s,;:<>()"@]+@[^\s,;:<>()"@]+$/;
 
 export interface OutreachGroup {
   kind: AttentionKind;
@@ -18,13 +20,15 @@ export interface Message {
   body: string;
 }
 
+export const isAddress = (email: string | undefined): email is string => email !== undefined && ONE_ADDRESS.test(email);
+
 export function outreachGroups(guests: GuestOverview[]): OutreachGroup[] {
   // Someone who said no may share an address with someone who said yes.
   const refused = new Set(guests.filter(({ marketingConsent }) => marketingConsent === false).map(({ email }) => email?.toLowerCase()));
   return (Object.keys(kindLabels) as AttentionKind[]).flatMap((kind) => {
     const inGroup = guests.filter(({ attention }) => attention?.kind === kind);
     if (inGroup.length === 0) return [];
-    const reachable = inGroup.filter(({ email, marketingConsent }) => email && marketingConsent === true && !refused.has(email.toLowerCase()));
+    const reachable = inGroup.filter(({ email, marketingConsent }) => isAddress(email) && marketingConsent === true && !refused.has(email.toLowerCase()));
     return [{ kind, guests: inGroup, reachable, emails: [...new Set(reachable.map(({ email }) => email!.toLowerCase()))] }];
   });
 }
@@ -63,6 +67,11 @@ export function mailtoFor(emails: string[], { subject, body }: Message): string 
   return link.length <= LONGEST_LINK ? link : undefined;
 }
 
+/** The server gives one reward per guest and id, so repeating a gift from another tab or after an error cannot double up. */
+export function giftId(rewardId: string, at: Date): string {
+  return `gift-${at.toISOString().slice(0, 10)}-${rewardId}`;
+}
+
 export function canReceiveGift({ member, ready }: GuestOverview): boolean {
   return member.member.status === "active" && ready.length === 0;
 }
@@ -86,7 +95,7 @@ export interface CampaignResult {
 }
 
 export function campaignResults(snapshot: AdminSnapshot): CampaignResult[] {
-  const visits = visitsFrom(snapshot.ledger, snapshot.program.earning.rate.unit);
+  const visits = groupByMember(visitsFrom(snapshot.ledger, snapshot.program.earning.rate.unit), ({ memberId }) => memberId);
   return snapshot.campaigns.campaigns.map((campaign) => {
     const { campaign_id: id } = campaign;
     const outcomes = snapshot.campaigns.runs.filter(({ campaign_id }) => campaign_id === id).flatMap(({ outcomes: all }) => all);
@@ -99,7 +108,7 @@ export function campaignResults(snapshot: AdminSnapshot): CampaignResult[] {
       got: given.length,
       used: given.filter(({ status }) => status === "redeemed").length,
       waiting: given.filter(({ status, expires_at }) => status === "issued" && (!expires_at || Date.parse(expires_at) > Date.parse(snapshot.generated_at))).length,
-      back: given.filter(({ member_id, issued_at }) => visits.some(({ memberId, at }) => memberId === member_id && at > Date.parse(issued_at))).length,
+      back: given.filter(({ member_id, issued_at }) => (visits.get(member_id)?.at(-1)?.at ?? 0) > Date.parse(issued_at)).length,
       heldBack: new Set(outcomes.filter(({ cohort }) => cohort === "holdout").map(({ member_id }) => member_id)).size,
       conversions: events.length,
       value: events.reduce((total, { value_minor_units }) => total + (value_minor_units ?? 0), 0),

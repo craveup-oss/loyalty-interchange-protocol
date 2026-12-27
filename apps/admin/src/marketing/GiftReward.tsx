@@ -4,11 +4,10 @@ import { adminWrite } from "../admin-api.js";
 import { formatDate } from "../format.js";
 import { formatMoney } from "../setup/program-form.js";
 import type { AdminSnapshot, RewardDefinition } from "../types.js";
-import { canReceiveGift, type CampaignRun, type OutreachGroup } from "./outreach.js";
+import { canReceiveGift, giftId, type CampaignRun, type OutreachGroup } from "./outreach.js";
 import type { RunWrite } from "./run-write.js";
 
 const DAY_SECONDS = 86_400;
-const newId = () => `gift-${Date.now().toString(36)}`;
 
 function worth({ effect }: RewardDefinition): string | undefined {
   const limit = (effect.max_value ?? effect.amount) as { amount?: unknown; currency?: unknown } | undefined;
@@ -25,23 +24,20 @@ export function GiftReward({ group, snapshot, busy, runWrite }: {
   const [rewardId, setRewardId] = useState(rewards[0]!.reward_id);
   const [days, setDays] = useState(30);
   const [asking, setAsking] = useState(false);
-  // The server gives one reward per guest and id, so a retry with the same id cannot double up.
-  const [id, setId] = useState(newId);
   const reward = rewards.find(({ reward_id }) => reward_id === rewardId) ?? rewards[0]!;
   const guests = group.guests.filter(canReceiveGift);
   const value = worth(reward);
   const count = `${guests.length} ${guests.length === 1 ? "guest" : "guests"}`;
 
   async function give() {
+    const id = giftId(reward.reward_id, new Date());
     const worked = await runWrite(async () => {
       await adminWrite("/admin/api/v1/segments", "PUT", { segment_id: id, name: `Quiet guests, ${formatDate(snapshot.generated_at)}`, member_ids: guests.map(({ member }) => member.member.member_id) });
       await adminWrite("/admin/api/v1/campaigns", "PUT", { campaign_id: id, name: `${reward.name} for quiet guests`, segment_id: id, reward_id: reward.reward_id, issued_reward_ttl_seconds: days * DAY_SECONDS });
       const { failed } = await adminWrite<CampaignRun>("/admin/api/v1/campaigns/run", "POST", { campaign_id: id });
       if (failed > 0) throw new Error(`${failed} of ${count} did not get the reward. Try again to reach the rest.`);
     }, `${count} now ${guests.length === 1 ? "has" : "have"} a reward waiting: ${reward.name}. Tell them about it, because no message was sent.`);
-    if (!worked) return;
-    setAsking(false);
-    setId(newId());
+    if (worked) setAsking(false);
   }
 
   return (

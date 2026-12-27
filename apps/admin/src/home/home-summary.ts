@@ -47,16 +47,22 @@ export interface Visit {
 /** Orders that earned something and were not fully taken back, oldest first. */
 export function visitsFrom(ledger: LedgerEntry[], unit: string): Visit[] {
   const inUnit = ledger.filter((entry) => (entry.unit ?? unit) === unit);
-  const takenBack = inUnit.filter(({ operation, amount }) => operation !== "accrual" && operation !== "redemption" && amount < 0);
+  const earning = new Set(inUnit.filter(({ operation }) => operation === "accrual").map(({ entry_id }) => entry_id));
+  // Expired stamps were still earned on a real visit, so they are not taken back.
+  const takenBack = new Map<string, number>();
+  for (const { operation, amount, related_entry_id: entryId, order_id: orderId } of inUnit) {
+    if (amount >= 0 || ["accrual", "redemption", "expiration"].includes(operation)) continue;
+    const key = entryId !== undefined && earning.has(entryId) ? `entry:${entryId}` : `order:${orderId}`;
+    takenBack.set(key, (takenBack.get(key) ?? 0) + amount);
+  }
   const seen = new Set<string>();
   return inUnit
     .filter(({ operation, amount }) => operation === "accrual" && amount > 0)
     .map((entry) => ({
       memberId: entry.member_id,
       at: Date.parse(entry.occurred_at),
-      earned: entry.amount + takenBack
-        .filter((other) => other.related_entry_id === entry.entry_id || (entry.order_id !== undefined && other.order_id === entry.order_id))
-        .reduce((sum, { amount }) => sum + amount, 0)
+      earned: entry.amount + (takenBack.get(`entry:${entry.entry_id}`) ?? 0)
+        + (entry.order_id === undefined ? 0 : takenBack.get(`order:${entry.order_id}`) ?? 0)
     }))
     .filter(({ earned }) => earned > 0)
     .sort((left, right) => left.at - right.at)
@@ -67,10 +73,34 @@ export function visitsFrom(ledger: LedgerEntry[], unit: string): Visit[] {
     });
 }
 
-/** Imported guests keep their name on the customer profile, not the member record. */
-export function guestName({ member_id: memberId, attributes }: AdminMember["member"], snapshot: AdminSnapshot): string {
-  const profile = snapshot.customer_data.profiles.find((candidate) => candidate.member_id === memberId);
-  return memberName(attributes, profile?.display_name ?? memberId);
+export function groupByMember<T>(items: T[], memberOf: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const group = groups.get(memberOf(item));
+    if (group) group.push(item);
+    else groups.set(memberOf(item), [item]);
+  }
+  return groups;
+}
+
+type Profile = AdminSnapshot["customer_data"]["profiles"][number];
+const profileIndexes = new WeakMap<Profile[], Map<string, Profile>>();
+
+/** The customer profile, which holds newer details than the member record. Erased guests have none to show. */
+export function profileOf({ member_id: memberId, identities }: AdminMember["member"], { customer_data: { profiles } }: AdminSnapshot): Profile | undefined {
+  if (identities?.some(({ issuer }) => issuer === "lip-erasure")) return undefined;
+  const index = profileIndexes.get(profiles) ?? new Map(profiles.map((profile) => [profile.member_id, profile]));
+  profileIndexes.set(profiles, index);
+  return index.get(memberId);
+}
+
+export function guestName(member: AdminMember["member"], snapshot: AdminSnapshot): string {
+  return profileOf(member, snapshot)?.display_name ?? memberName(member.attributes, member.member_id);
+}
+
+export function calendarDays(from: Date, to: Date): number {
+  const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  return Math.round((midnight(to) - midnight(from)) / DAY);
 }
 
 /** Rewards already issued to a guest that can still be used. */
@@ -89,7 +119,7 @@ export function nextReward({ balance }: AdminMember, snapshot: AdminSnapshot): R
 export function attentionFor(guest: AdminMember, visits: Visit[], snapshot: AdminSnapshot, now: number): Attention | undefined {
   if (guest.member.status !== "active") return undefined;
   const last = visits.at(-1);
-  const quietDays = last ? Math.floor((now - last.at) / DAY) : 0;
+  const quietDays = last ? calendarDays(new Date(last.at), new Date(now)) : 0;
   if (visits.length >= REGULAR_VISITS && quietDays >= QUIET_AFTER_DAYS) {
     return { kind: "quiet", reason: `${visits.length} visits, then nothing for ${quietDays} days` };
   }
@@ -113,11 +143,11 @@ export function summarizeHome(snapshot: AdminSnapshot, at: Date): HomeSummary {
   const visits = visitsFrom(snapshot.ledger, snapshot.program.earning.rate.unit);
   const between = (from: number, until: number) => visits.filter((visit) => visit.at > from && visit.at <= until);
   const thisWeek = between(now - WEEK, now);
+  const byGuest = groupByMember(visits, ({ memberId }) => memberId);
 
   const attention = snapshot.members
     .flatMap((guest) => {
-      const own = visits.filter(({ memberId }) => memberId === guest.member.member_id);
-      const found = attentionFor(guest, own, snapshot, now);
+      const found = attentionFor(guest, byGuest.get(guest.member.member_id) ?? [], snapshot, now);
       return found ? [{ memberId: guest.member.member_id, name: guestName(guest.member, snapshot), ...found }] : [];
     })
     .sort((left, right) => priority.indexOf(left.kind) - priority.indexOf(right.kind));

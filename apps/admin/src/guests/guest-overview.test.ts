@@ -54,6 +54,23 @@ describe("overviewGuests", () => {
     expect(only(snapshot([guest("ana", 1, { attributes: { marketing_consent: true } })], [], consent(false))).marketingConsent).toBe(false);
   });
 
+  it("treats a guest nobody asked as unasked, and lets either no win", () => {
+    const profile = (marketing: boolean, source: string) => ({ customer_data: { profiles: [{ member_id: "ana", consent: { marketing, source, updated_at: daysAgo(1) }, updated_at: daysAgo(1) }] } });
+    expect(only(snapshot([guest("ana", 1)], [], profile(false, "not_asked"))).marketingConsent).toBeUndefined();
+    expect(only(snapshot([guest("ana", 1, { attributes: { marketing_consent: false } })], [], profile(true, "api"))).marketingConsent).toBe(false);
+  });
+
+  it("uses the newest contact details, and none for an erased guest", () => {
+    const profiles = [{ member_id: "ana", display_name: "Ana New", email: "new@example.test", consent: { marketing: true, source: "api", updated_at: daysAgo(1) }, updated_at: daysAgo(1) }];
+    expect(only(snapshot([guest("ana", 1)], [], { customer_data: { profiles } }))).toMatchObject({ name: "Ana New", email: "new@example.test" });
+
+    const { attributes: _gone, ...erased } = guest("ana", 1, { status: "closed", identities: [{ type: "loyalty_id", value: "ana", issuer: "lip-erasure" }] }).member;
+    const overview = only(snapshot([{ ...guest("ana", 1), member: erased }], [], { customer_data: { profiles } }));
+    expect(overview.name).toBe("ana");
+    expect(overview.email).toBeUndefined();
+    expect(overview.marketingConsent).toBeUndefined();
+  });
+
   it("uses the imported name when the member record has none, here and on the home screen", () => {
     const profiles = [{ member_id: "m1", display_name: "Ina Park", email: "ina@example.test", consent: { marketing: true, source: "import", updated_at: daysAgo(1) }, updated_at: daysAgo(1) }];
     const data = snapshot([guest("m1", 7, { attributes: {} })], [visit("m1", 1)], { customer_data: { profiles } });
@@ -69,6 +86,19 @@ describe("overviewGuests", () => {
 });
 
 describe("guestAdvice", () => {
+  it("gives the same reason and day count as the home screen", () => {
+    const morning = new Date(2026, 11, 26, 9);
+    const evening = (days: number) => ({ ...visit("q", days), occurred_at: new Date(2026, 11, 26 - days, 20).toISOString() });
+    const quiet = overviewGuests(snapshot([guest("q", 3)], [evening(22), evening(30), evening(38)]), morning)[0]!;
+    expect(quiet.attention?.reason).toContain("22 days");
+    expect(guestAdvice(quiet, morning).title).toContain("22 days");
+
+    const rewards = [{ reward_id: "s", name: "Free soup", cost: { amount: 4, unit: "stamps" } }, { reward_id: "r", name: "Free roll", cost: { amount: 8, unit: "stamps" } }];
+    const close = only(snapshot([guest("c", 7)], [visit("c", 2)], { program: { earning: { rate: { unit: "stamps" } }, tiers: [], rewards } }));
+    expect(close.attention?.kind).toBe("one-away");
+    expect(guestAdvice(close, now)).toMatchObject({ title: "One visit away from: Free roll", detail: expect.stringContaining("Free soup") });
+  });
+
   const advice = (member: AdminMember, ledger: LedgerEntry[], changes = {}) => guestAdvice(only(snapshot([member], ledger, changes)), now);
 
   it("says what to do for each kind of guest", () => {

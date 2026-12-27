@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GuestOverview } from "../guests/guest-overview.js";
 import type { AdminSnapshot, LedgerEntry } from "../types.js";
-import { campaignResults, canReceiveGift, mailtoFor, outreachGroups, suggestedMessage } from "./outreach.js";
+import { campaignResults, canReceiveGift, giftId, mailtoFor, outreachGroups, suggestedMessage } from "./outreach.js";
 
 const now = new Date(2026, 11, 26, 18);
 const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
@@ -33,6 +33,10 @@ describe("outreachGroups", () => {
 
   it("respects a no from anyone sharing the address", () => {
     expect(outreachGroups([guest("a", "quiet"), guest("b", undefined, { email: "A@example.test", marketingConsent: false })])[0]!.emails).toEqual([]);
+  });
+
+  it("leaves out an address that could add someone else", () => {
+    expect(outreachGroups([guest("a", "quiet", { email: "a@example.test, other@example.test" }), guest("b", "quiet", { email: "nonsense" })])[0]!.emails).toEqual([]);
   });
 
   it("leaves out groups with nobody in them", () => {
@@ -68,6 +72,14 @@ describe("suggestedMessage", () => {
     const { body } = emailed([guest("a", "quiet")]);
     expect(body).toContain("Banjul Gimbap");
     expect(body).toMatch(/rather not/);
+  });
+});
+
+describe("giftId", () => {
+  it("is the same for the same reward on the same day, so a repeat cannot give twice", () => {
+    expect(giftId("roll", new Date("2026-12-26T10:00:00Z"))).toBe(giftId("roll", new Date("2026-12-26T18:00:00Z")));
+    expect(giftId("roll", now)).not.toBe(giftId("soup", now));
+    expect(giftId("roll", now)).not.toBe(giftId("roll", new Date(now.getTime() + 86_400_000)));
   });
 });
 

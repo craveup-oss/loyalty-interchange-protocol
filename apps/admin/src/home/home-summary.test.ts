@@ -47,6 +47,19 @@ describe("summarizeHome", () => {
     expect(summary.week.visits).toBe(1);
   });
 
+  it("still counts a visit after its stamps expire", () => {
+    const expired: LedgerEntry = { entry_id: "x", member_id: "Ana", operation: "expiration", amount: -1, unit: "stamps", occurred_at: daysAgo(0), related_entry_id: "e-Ana-1" };
+    expect(summarizeHome(snapshot({ members: [guest("Ana", 0)], ledger: [visit("Ana", 1), expired] }), now).week.visits).toBe(1);
+  });
+
+  it("stays quick with thousands of guests", () => {
+    const ids = Array.from({ length: 5_000 }, (_, index) => `guest-${index}`);
+    const data = snapshot({ members: ids.map((id) => guest(id, 3)), ledger: ids.flatMap((id) => Array.from({ length: 10 }, (_, day) => visit(id, day * 3))) });
+    const started = performance.now();
+    summarizeHome(data, now);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it("matches a refund to its order by order id", () => {
     const refund: LedgerEntry = { entry_id: "r", member_id: "Ana", operation: "reversal", amount: -1, unit: "stamps", occurred_at: daysAgo(1), order_id: "Ana-1" };
     expect(summarizeHome(snapshot({ members: [guest("Ana", 0)], ledger: [visit("Ana", 1), refund] }), now).week.visits).toBe(0);

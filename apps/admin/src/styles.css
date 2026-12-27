@@ -348,15 +348,14 @@ td code { display: block; margin-top: 3px; max-width: 260px; overflow: hidden; t
 .ui-badge-warning { background: var(--amber-soft); color: var(--amber); }
 .ui-badge-error { background: var(--red-soft); color: var(--red); }
 .ui-badge-muted { background: #f5f5f5; color: var(--muted); }
-.operation-accrual, .status-active { background: var(--green-soft); color: var(--green); }
+.operation-accrual { background: var(--green-soft); color: var(--green); }
 .operation-redemption, .operation-expiration { background: var(--red-soft); color: var(--red); }
 .operation-adjustment, .operation-manual { background: var(--amber-soft); color: var(--amber); }
 .operation-reversal { background: var(--blue-soft); color: var(--blue); }
 .tier-starter { background: #f5f5f5; color: #525252; }
 .tier-regular { background: var(--blue-soft); color: var(--blue); }
 .tier-vip { background: var(--amber-soft); color: var(--amber); }
-.tier-none, .status-closed { background: #f5f5f5; color: var(--muted); }
-.status-suspended { background: var(--red-soft); color: var(--red); }
+.tier-none { background: #f5f5f5; color: var(--muted); }
 .empty-state { color: var(--muted); font-size: 12px; padding: 36px 17px; text-align: center; }
 
 .toolbar { align-items: center; display: flex; gap: 10px; min-height: 58px; padding: 10px 14px; }

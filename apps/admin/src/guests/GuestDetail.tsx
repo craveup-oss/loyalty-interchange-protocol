@@ -10,7 +10,8 @@ import { amountOf, describeEntry } from "./ledger-words.js";
 
 const ENTRIES_SHOWN = 6;
 
-function consentNote({ marketingConsent }: GuestOverview): string {
+function consentNote({ marketingConsent, member }: GuestOverview): string {
+  if (member.member.status === "closed") return "Closed accounts get no marketing messages.";
   if (marketingConsent === undefined) return "No marketing permission on record. Ask before sending offers.";
   return marketingConsent ? "Agreed to marketing messages." : "No permission for marketing messages.";
 }

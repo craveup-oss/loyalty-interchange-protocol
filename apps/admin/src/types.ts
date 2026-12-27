@@ -40,6 +40,7 @@ export interface Member {
   status: MemberStatus;
   joined_at: string;
   tier_id?: string;
+  identities?: Array<{ type: string; value: string; issuer?: string }>;
   attributes?: Record<string, unknown>;
 }
 

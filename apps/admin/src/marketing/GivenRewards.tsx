@@ -41,8 +41,9 @@ export function GivenRewards({ snapshot, busy, runWrite }: { snapshot: AdminSnap
   async function remove({ campaign }: CampaignResult) {
     if (!window.confirm(`Remove ${campaign.name}? Its results disappear from this page. Rewards guests already used do not change.`)) return "Nothing was removed.";
     await adminWrite("/admin/api/v1/campaigns/delete", "POST", { campaign_id: campaign.campaign_id });
-    // A gift makes its own audience under the same id.
-    if (campaign.segment_id === campaign.campaign_id) await adminWrite("/admin/api/v1/segments/delete", "POST", { segment_id: campaign.segment_id });
+    // A gift makes its own audience under the same id. Another campaign may have picked it since.
+    const shared = results.some(({ campaign: other }) => other.campaign_id !== campaign.campaign_id && other.segment_id === campaign.segment_id);
+    if (campaign.segment_id === campaign.campaign_id && !shared) await adminWrite("/admin/api/v1/segments/delete", "POST", { segment_id: campaign.segment_id });
     return `${campaign.name} removed.`;
   }
 

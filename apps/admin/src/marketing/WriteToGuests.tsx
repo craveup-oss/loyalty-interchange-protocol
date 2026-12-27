@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Copy, Mail } from "lucide-react";
 import type { GuestOverview } from "../guests/guest-overview.js";
 import type { AttentionKind } from "../home/home-summary.js";
-import { mailtoFor, suggestedMessage, type Message, type OutreachGroup } from "./outreach.js";
+import { isAddress, mailtoFor, suggestedMessage, type Message, type OutreachGroup } from "./outreach.js";
 
 const why: Record<AttentionKind, string> = {
   "one-away": "One more visit and they earn a reward. A reminder is usually enough.",
@@ -13,6 +13,7 @@ const why: Record<AttentionKind, string> = {
 function permission({ email, marketingConsent }: GuestOverview, canEmail: boolean): string {
   if (canEmail) return "OK to email";
   if (!email) return "No email";
+  if (!isAddress(email)) return "Email looks wrong";
   if (marketingConsent === undefined) return "No permission on record";
   return marketingConsent ? "Address opted out" : "No permission";
 }
@@ -58,7 +59,7 @@ export function WriteToGuests({ group, restaurant, onOpenGuest, children }: {
             })}
           </ul>
           {reachable.length > 0 ? <p className="home-note">If someone asks you to stop, open their name and press Stop marketing.</p> : null}
-        {reachable.length < guests.length ? <p className="home-note">Guests without permission are left out of the email. You can still say hello when they visit.</p> : null}
+          {reachable.length < guests.length ? <p className="home-note">Guests without permission are left out of the email. You can still say hello when they visit.</p> : null}
         </section>
         {children}
       </div>
@@ -73,7 +74,7 @@ export function WriteToGuests({ group, restaurant, onOpenGuest, children }: {
           <button className="home-secondary" onClick={() => void copy(message.body, "Message copied.")} type="button"><Copy aria-hidden="true" size={16} />Copy message</button>
         </div>
         <p className="home-note" role="status">{copied || (emails.length > 0
-          ? "Marketing emails in the US must include your street address. Add it before you send."
+          ? `${link ? "" : "There are too many addresses to open at once, so copy them instead. "}Marketing emails in the US must include your street address. Add it before you send.`
           : "Nobody here has agreed to emails, so there is no one to send this to yet.")}</p>
       </section>
     </div>

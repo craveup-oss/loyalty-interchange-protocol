@@ -48,6 +48,8 @@ export function Marketing({ snapshot, restaurant, onChanged, onOpenGuest }: {
       return true;
     } catch (cause) {
       setError(messageOf(cause, "That did not work. Try again."));
+      // Part of the change may have gone through, so show what is true now.
+      await onChanged().catch(() => undefined);
       return false;
     } finally {
       setBusy(false);

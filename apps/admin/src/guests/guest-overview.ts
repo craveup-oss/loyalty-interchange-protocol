@@ -1,4 +1,4 @@
-import { attentionFor, guestName, nextReward, unusedRewards, visitsFrom, type Attention, type AttentionKind, type Visit } from "../home/home-summary.js";
+import { attentionFor, calendarDays, groupByMember, guestName, nextReward, profileOf, unusedRewards, visitsFrom, type Attention, type AttentionKind, type Visit } from "../home/home-summary.js";
 import type { AdminMember, AdminSnapshot } from "../types.js";
 import { amountOf } from "./ledger-words.js";
 
@@ -20,9 +20,16 @@ export interface GuestOverview {
   ready: string[];
 }
 
+/** A no in either place wins, and a guest nobody asked has not said no. */
+function consentOf(profile: ReturnType<typeof profileOf>, recorded: unknown): boolean | undefined {
+  const answers = [profile?.consent.source === "not_asked" ? undefined : profile?.consent.marketing, recorded]
+    .filter((answer) => typeof answer === "boolean");
+  return answers.length > 0 ? answers.every(Boolean) : undefined;
+}
+
 function overviewOf(member: AdminMember, visits: Visit[], snapshot: AdminSnapshot, now: number): GuestOverview {
   const { member_id: memberId, attributes } = member.member;
-  const profile = snapshot.customer_data.profiles.find((candidate) => candidate.member_id === memberId);
+  const profile = profileOf(member.member, snapshot);
   const first = visits[0];
   const last = visits.at(-1);
   const next = nextReward(member, snapshot);
@@ -30,13 +37,13 @@ function overviewOf(member: AdminMember, visits: Visit[], snapshot: AdminSnapsho
   const affordable = snapshot.program.rewards
     .filter(({ cost }) => cost.unit === member.balance.unit && cost.amount <= member.balance.available)
     .map(({ name }) => name);
-  const consent = profile?.consent.marketing ?? attributes?.marketing_consent;
-  const email = typeof attributes?.email === "string" ? attributes.email : profile?.email;
+  const consent = consentOf(profile, attributes?.marketing_consent);
+  const email = profile?.email ?? (typeof attributes?.email === "string" ? attributes.email : undefined);
   return {
     member,
     name: guestName(member.member, snapshot),
     ...(email ? { email } : {}),
-    ...(typeof consent === "boolean" ? { marketingConsent: consent } : {}),
+    ...(consent === undefined ? {} : { marketingConsent: consent }),
     visits: visits.length,
     ...(first && last ? { firstVisitAt: new Date(first.at).toISOString(), lastVisitAt: new Date(last.at).toISOString() } : {}),
     ...(first && last && visits.length > 1 ? { usualGapDays: Math.max(1, Math.round((last.at - first.at) / DAY / (visits.length - 1))) } : {}),
@@ -47,9 +54,8 @@ function overviewOf(member: AdminMember, visits: Visit[], snapshot: AdminSnapsho
 }
 
 export function overviewGuests(snapshot: AdminSnapshot, at: Date): GuestOverview[] {
-  const visits = visitsFrom(snapshot.ledger, snapshot.program.earning.rate.unit);
-  return snapshot.members.map((member) =>
-    overviewOf(member, visits.filter(({ memberId }) => memberId === member.member.member_id), snapshot, at.getTime()));
+  const visits = groupByMember(visitsFrom(snapshot.ledger, snapshot.program.earning.rate.unit), ({ memberId }) => memberId);
+  return snapshot.members.map((member) => overviewOf(member, visits.get(member.member.member_id) ?? [], snapshot, at.getTime()));
 }
 
 export function matchesGuest({ name, email, member }: GuestOverview, query: string): boolean {
@@ -57,13 +63,8 @@ export function matchesGuest({ name, email, member }: GuestOverview, query: stri
   return [name, email, member.member.member_id].some((value) => value?.toLowerCase().includes(wanted));
 }
 
-function calendarDays(value: string, at: Date): number {
-  const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  return Math.round((midnight(at) - midnight(new Date(value))) / DAY);
-}
-
 export function daysSince(value: string, at: Date): string {
-  const days = calendarDays(value, at);
+  const days = calendarDays(new Date(value), at);
   if (days <= 0) return "Today";
   return days === 1 ? "Yesterday" : `${days} days ago`;
 }
@@ -75,18 +76,19 @@ export function guestAdvice(guest: GuestOverview, at: Date): { title: string; de
   if (status !== "active") return { title: `This account is ${status}`, detail: "It cannot earn or use rewards." };
   if (attention?.kind === "quiet" && lastVisitAt) {
     return {
-      title: `Hasn't been in for ${calendarDays(lastVisitAt, at)} days`,
+      title: `Hasn't been in for ${calendarDays(new Date(lastVisitAt), at)} days`,
       detail: `Used to come about every ${usualGapDays === 1 ? "day" : `${usualGapDays} days`}. A good time to say hello.`,
       tone: "quiet"
     };
+  }
+  if (attention?.kind === "one-away" && next) {
+    const also = ready.length > 0 ? ` They can already use: ${ready.join(" or ")}.` : "";
+    return { title: `One visit away from: ${next.name}`, detail: `Let them know. It is an easy reason to come back.${also}`, tone: "one-away" };
   }
   if (ready.length > 0) {
     return { title: `Has a reward to use: ${ready.join(" or ")}`, detail: "Mention it next time they order.", tone: "reward-ready" };
   }
   if (!lastVisitAt) return { title: "Hasn't visited yet", detail: "Their first order starts their card." };
-  if (attention?.kind === "one-away" && next) {
-    return { title: `One visit away from: ${next.name}`, detail: "Let them know. It is an easy reason to come back.", tone: "one-away" };
-  }
   if (next) {
     return { title: `${amountOf(next.need - next.have, member.balance.unit).replace(/^(\S+)/, "$1 more")} for: ${next.name}`, detail: "On track. Nothing to do right now." };
   }

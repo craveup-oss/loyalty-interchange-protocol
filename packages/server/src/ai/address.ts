@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import {
   assertSafeOutboundDestination,
@@ -208,13 +209,18 @@ export function aiKeyScope(settings: AiAddressSettings): string {
   return `${settings.provider}|${addressUrl(settings).origin}`;
 }
 
-/** Provider and full address in one line, for telling two configurations apart. Never shown or sent. */
+/**
+ * Provider and full address, for telling two configurations apart. An address can carry a
+ * password or a key, so only its SHA-256 is ever returned.
+ */
 export function aiAddressFingerprint(settings: AiAddressSettings): string {
+  let address: string;
   try {
-    return `${settings.provider}|${addressUrl(settings).href.replace(/\/+$/, "")}`;
+    address = addressUrl(settings).href.replace(/\/+$/, "");
   } catch {
-    return `${settings.provider}|?${settings.address?.trim() ?? ""}`;
+    address = `?${settings.address?.trim() ?? ""}`;
   }
+  return createHash("sha256").update(JSON.stringify([settings.provider, address])).digest("hex");
 }
 
 /** True when a saved key must be thrown away because it was entered for somewhere else. */

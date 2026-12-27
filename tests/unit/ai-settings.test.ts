@@ -86,14 +86,14 @@ describe("last connection test", () => {
     expect(JSON.stringify([passed, failed])).not.toContain("anything");
   });
 
-  it("is shown while provider, address and model are unchanged", () => {
+  it("is shown while nothing that shapes the request has changed", () => {
     const lastTest = aiTestToSave(settings, { ok: true, value: { model: "house-model-1", responseMs: 420 } }, at);
     expect(aiCurrentTest({ ...settings, lastTest })).toEqual(lastTest);
     expect(aiCurrentTest({ ...settings, address: " https://ai.example.test/v1/ ", lastTest })).toEqual(lastTest);
-    expect(aiCurrentTest({ ...settings, thinking: "off", timeoutSeconds: 30, creativity: "expressive", lastTest })).toEqual(lastTest);
+    expect(aiCurrentTest({ ...settings, thinking: "automatic", timeoutSeconds: 30, creativity: "balanced", lastTest })).toEqual(lastTest);
   });
 
-  it("is ignored once the provider, the address or the model changes", () => {
+  it("is ignored once the provider, the address, the model, thinking or creativity changes", () => {
     const lastTest = aiTestToSave(settings, { ok: true, value: { model: "house-model-1", responseMs: 420 } }, at);
     expect(aiCurrentTest(settings)).toBeUndefined();
     expect(aiCurrentTest({ ...settings, provider: "lm-studio", lastTest })).toBeUndefined();
@@ -102,6 +102,8 @@ describe("last connection test", () => {
     expect(aiCurrentTest({ ...settings, model: "house-model-2", lastTest })).toBeUndefined();
     expect(aiCurrentTest({ ...settings, model: undefined, lastTest })).toBeUndefined();
     expect(aiCurrentTest({ ...settings, address: "nonsense", lastTest })).toBeUndefined();
+    expect(aiCurrentTest({ ...settings, thinking: "off", lastTest })).toBeUndefined();
+    expect(aiCurrentTest({ ...settings, creativity: "expressive", lastTest })).toBeUndefined();
   });
 
   it("does not depend on an address the fixed providers ignore, and holds no key", () => {

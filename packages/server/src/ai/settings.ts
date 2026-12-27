@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { aiAddressFingerprint, aiStaysOnOwnNetwork } from "./address.js";
 import { AiError, type AiResult } from "./errors.js";
 import { AI_PROVIDER_TRAITS } from "./traits.js";
@@ -30,14 +31,16 @@ export function aiTemperature(provider: AiProviderKind, creativity: AiCreativity
   return steps === undefined || creativity === undefined || creativity === "balanced" ? undefined : steps[creativity];
 }
 
-type TestedSettings = Pick<AiSettings, "provider" | "address" | "model">;
+type TestedSettings = Pick<AiSettings, "provider" | "address" | "model" | "thinking" | "creativity">;
 
 /**
- * What a connection test was run against: provider, address and model. The API key is
- * deliberately not part of it, so saving a new key must clear the saved test itself.
+ * What a connection test was run against: everything that shapes the request, as a SHA-256
+ * so that no address is kept in readable form. The API key is deliberately not part of it,
+ * so saving a new key must clear the saved test itself.
  */
 export function aiConnectionFingerprint(settings: TestedSettings): string {
-  return `${aiAddressFingerprint(settings)}|${settings.model?.trim() ?? ""}`;
+  const shape = [aiAddressFingerprint(settings), settings.model?.trim() ?? "", settings.thinking ?? "automatic", settings.creativity ?? "balanced"];
+  return createHash("sha256").update(JSON.stringify(shape)).digest("hex");
 }
 
 /** The record to keep after "Test connection". It has no room for anything the provider said. */
@@ -46,7 +49,7 @@ export function aiTestToSave(settings: TestedSettings, result: AiResult<{ model:
   return result.ok ? { ...tested, ok: true, model: result.value.model, responseMs: result.value.responseMs } : { ...tested, ok: false, reason: result.reason };
 }
 
-/** The saved test, unless provider, address or model changed since: then there is none to show. */
+/** The saved test, unless provider, address, model, thinking or creativity changed since: then there is none to show. */
 export function aiCurrentTest(settings: Pick<AiSettings, "provider"> & Partial<AiSettings>): AiSavedTest | undefined {
   const saved = settings.lastTest;
   return saved !== undefined && saved.fingerprint === aiConnectionFingerprint(settings) ? saved : undefined;

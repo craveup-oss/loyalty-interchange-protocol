@@ -1,3 +1,4 @@
+import { Type } from "@sinclair/typebox";
 import { aiBaseAddress } from "./address.js";
 import { AiError, aiFailure, type AiResult } from "./errors.js";
 import { createAnthropicProvider } from "./providers/anthropic.js";
@@ -59,9 +60,11 @@ export interface AiConnectionTest {
   responseMs: number;
 }
 
+const TestSchema = Type.Object({ reply: Type.String() }, { additionalProperties: false });
+
 /**
- * One tiny request, sent exactly as a real draft would be: same model, thinking, creativity
- * and timeout, so a setting the provider refuses shows up here. Any answer the provider
+ * One tiny request, sent exactly as a real draft would be: same model, thinking, creativity,
+ * timeout and required JSON shape, so anything the provider refuses shows up here. Any answer the provider
  * accepted counts, even a cut-off one: the address, key and model have all been proven.
  */
 export async function testAiConnection(
@@ -72,7 +75,8 @@ export async function testAiConnection(
   try {
     await provider.generate({
       system: "This is a connection test.",
-      prompt: "Reply with the single word OK.",
+      prompt: 'Answer with JSON only, in the form {"reply": "OK"}.',
+      format: { name: "connection_test", schema: TestSchema },
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       ...(signal ? { signal } : {})
     });

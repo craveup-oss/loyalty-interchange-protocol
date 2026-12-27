@@ -15,7 +15,7 @@ export type AiCreativity = (typeof AI_CREATIVITY_STEPS)[number];
 
 /** The outcome of the last "Test connection", kept with what was tested. It holds nothing a provider said: the model is the one asked for. */
 export interface AiSavedTest {
-  /** Provider, address and model at the time. See aiCurrentTest. */
+  /** A SHA-256 of what was tested. See aiConnectionFingerprint and aiCurrentTest. */
   fingerprint: string;
   at: string;
   ok: boolean;

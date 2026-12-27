@@ -345,7 +345,22 @@ describe("AI service", () => {
     expect(typed.toSave?.fingerprint).toBe(aiConnectionFingerprint(candidate));
     expect(server.requests[1]?.headers.authorization).toBe("Bearer typed-key-not-saved");
     expect(server.bodies()[1]).toMatchObject({ model: "other-model", reasoning_effort: "none", temperature: 0.2 });
+    for (const sentBody of server.bodies()) expect(sentBody["response_format"]).toMatchObject({ type: "json_schema", json_schema: { strict: true } });
     expect(keys.asked).toHaveLength(1);
+  });
+
+  it("stores nothing for an address it refused, and never an address in readable form", async () => {
+    const { service } = await setup(() => chat("OK"));
+    for (const address of ["http://owner:hunter2@ai.example.test/v1", "ftp://ai.example.test/v1?key=hunter2", "not an address ?key=hunter2", "https://10.0.0.8/v1?key=hunter2"]) {
+      const refused = await service.testConnection({ settings: { provider: "openai-compatible", address, model: "house-model-1" } });
+      expect(refused).toMatchObject({ ok: false });
+      expect(refused).not.toHaveProperty("toSave");
+      expect(JSON.stringify(refused)).not.toContain("hunter2");
+    }
+    for (const address of ["https://ai.example.test/v1?key=hunter2", "nonsense ?key=hunter2", undefined]) {
+      const fingerprint = aiConnectionFingerprint({ provider: "openai-compatible", address, model: "house-model-1" });
+      expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    }
   });
 
   it("gives a plain reason, and a result to remember, when the connection test fails", async () => {
@@ -357,7 +372,8 @@ describe("AI service", () => {
     expect(aiCurrentTest({ enabled: true, provider: "openai-compatible", address: `${HOSTED}/v1`, model: "another", lastTest: failed.toSave })).toBeUndefined();
 
     const refused = await service.testConnection({ settings: { provider: "lm-studio" } });
-    expect(refused).toMatchObject({ ok: false, reason: "local_off", toSave: { ok: false, reason: "local_off" } });
+    expect(refused).toMatchObject({ ok: false, reason: "local_off" });
+    expect(refused).not.toHaveProperty("toSave");
 
     set(undefined);
     expect(await service.testConnection()).toEqual({ ok: false, reason: "off", message: AI_ERROR_MESSAGES.off });

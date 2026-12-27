@@ -46,6 +46,8 @@ export interface DailyNote {
 
 export type AiTestOutcome = AiResult<AiConnectionTest> & { toSave?: AiSavedTest };
 
+const ADDRESS_REFUSED: ReadonlySet<AiErrorKind> = new Set(["address_not_allowed", "local_off", "no_address"]);
+
 export const AI_MODEL_LIST_FAILED = "Could not list the models.";
 
 export interface AiService {
@@ -61,7 +63,7 @@ export interface AiService {
   dailyNote(request: DailyNoteRequest, options?: AiCallOptions): Promise<DailyNote>;
   /**
    * `toSave` is the record to keep as the last test result when the saved settings were
-   * tested. It is absent when there was nothing to test.
+   * tested. It is absent when there was nothing to test, and when the address was refused.
    */
   testConnection(candidate?: AiConnectionCandidate, options?: AiCallOptions): Promise<AiTestOutcome>;
   /** The live list to choose from. A failure's message starts with AI_MODEL_LIST_FAILED and then says why. */
@@ -126,7 +128,8 @@ export function createAiService({ settings: source, keys, usage, allowPrivateNet
       } catch (error) {
         result = aiFailure(error);
       }
-      return { ...result, toSave: aiTestToSave(settings, result, started) };
+      // A refused address is never stored, in any form: it may be a typing mistake holding a password or a key.
+      return !result.ok && ADDRESS_REFUSED.has(result.reason) ? result : { ...result, toSave: aiTestToSave(settings, result, started) };
     },
     async listModels(candidate = {}, options = {}) {
       try {

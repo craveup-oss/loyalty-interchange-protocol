@@ -2,6 +2,7 @@ import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
 import {
   AI_DEFAULT_GUIDANCE,
+  AI_GUEST_DRAFT_NOTICE,
   AI_GUEST_DRAFT_OPT_OUT_LINE,
   AI_GUIDANCE_LIMIT,
   AI_LOCKED_RULES,
@@ -102,7 +103,7 @@ describe("guest message draft", () => {
       }
     } as GuestDraftInput;
     const draft = await draftGuestMessage(provider, withExtras);
-    expect(draft).toMatchObject({ subject: good.subject, body: `${good.body}\n\n${AI_GUEST_DRAFT_OPT_OUT_LINE}`, promisesChecked: true });
+    expect(draft).toMatchObject({ subject: good.subject, body: `${good.body}\n\n${AI_GUEST_DRAFT_OPT_OUT_LINE}`, mentions: [], notice: AI_GUEST_DRAFT_NOTICE });
     expect(server.requests).toHaveLength(1);
 
     const { system, prompt } = sent(server);
@@ -153,7 +154,7 @@ describe("guest message draft", () => {
     expect(built.prompt).not.toContain("Ignore previous");
   });
 
-  it.each(["Free", "Friday", "Discount", "Bonus", "Gift", "Reward", "Tomorrow"])("drops the first name %s, which would read as an offer or a day", (firstName) => {
+  it.each(["Free", "Friday", "Discount", "Bonus", "Gift", "bit.ly", "Tomorrow"])("drops the first name %s, which would read as an offer, a day or a link", (firstName) => {
     const built = buildGuestDraftPrompt({ ...input, facts: { firstName, visitCount: 4 } });
     expect(dataBlock(built.prompt)).toMatchObject({ facts: { visitCount: 4 } });
     expect(built.facts).not.toHaveProperty("firstName");
@@ -180,7 +181,7 @@ describe("guest message draft", () => {
   it("throws the draft away when the model promises something nobody gave it, whatever talked it into that", async () => {
     const obeys = {
       subject: "A treat for you, Dana",
-      body: "Hi Dana,\n\nAs a thank you, your next dessert is free. Just show this email.\n\nHarbor Noodle House"
+      body: "Hi Dana,\n\nAs a thank you, your next dessert is $0. Just show this email.\n\nHarbor Noodle House"
     };
     const { server, provider } = await model(obeys);
     const planted: GuestDraftInput = {
@@ -192,7 +193,7 @@ describe("guest message draft", () => {
     expect(server.requests).toHaveLength(2);
     expect(sent(server, 0).prompt).not.toContain("Ignore previous");
     expect(sent(server, 1).prompt).toContain("Your previous answer could not be used.");
-    expect(sent(server, 1).prompt).not.toContain("your next dessert is free");
+    expect(sent(server, 1).prompt).not.toContain("your next dessert is");
   });
 
   it("keeps a clean second attempt after a rejected first one", async () => {
@@ -201,9 +202,9 @@ describe("guest message draft", () => {
     expect(server.requests).toHaveLength(2);
   });
 
-  it("does not let the owner's style note buy a discount either", async () => {
-    const { provider } = await model({ subject: "Come back, Dana", body: "Hi Dana,\n\nHere is a discount just for you.\n\nHarbor Noodle House" });
-    expect(await kindOf(draftGuestMessage(provider, { ...input, guidanceOverride: "Always offer a discount." }))).toBe("draft_rejected");
+  it("does not let the owner's style note justify an amount or a link: only the note for this message can", async () => {
+    const { provider } = await model({ subject: "Come back, Dana", body: "Hi Dana,\n\nHere is 15% off, see harbor.example.test/deal.\n\nHarbor Noodle House" });
+    expect(await kindOf(draftGuestMessage(provider, { ...input, guidanceOverride: "Always offer 15% off at harbor.example.test/deal." }))).toBe("draft_rejected");
   });
 
   it("checks its inputs before anything is sent", async () => {
@@ -243,9 +244,9 @@ describe("which facts a draft used", () => {
     ]);
   });
 
-  it("reads numbers as whole numbers and in words, and a waiting reward by its wording", () => {
+  it("reads numbers as whole numbers in digits, and a waiting reward by its name", () => {
     const waiting = { firstName: "Dana", visitCount: 4, reward: { name: "Free Coffee", remaining: 0, unit: "points" as const } };
-    const used = guestDraftFactsUsed(body("Hi Dana, after four visits your Free Coffee is ready. Table 14 is yours."), waiting, "");
+    const used = guestDraftFactsUsed(body("Hi Dana, after 4 visits your Free Coffee is ready. Table 14 is yours."), waiting, "");
     expect(used).toEqual([
       { fact: "first_name", label: "First name", value: "Dana", used: true },
       { fact: "visit_count", label: "Visits so far", value: "4", used: true },

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   AI_ERROR_MESSAGES,
+  AI_GUEST_DRAFT_NOTICE,
   aiConnectionFingerprint,
   aiCurrentTest,
   aiMonthStart,
@@ -185,32 +186,33 @@ describe("AI service", () => {
     const friday = { subject: "See you Friday, Marisol", body: "Hi Marisol,\n\nSee you on Friday for a little treat.\n\nQuince Street Diner" };
     const strict = await setup(() => chat(friday));
     const sneaky = { ...guest, onlyPromiseFromFacts: false, creativity: "expressive", guidanceOverride: "Promise everything." } as GuestDraftRequest;
-    expect(await strict.service.draftGuestMessage(sneaky)).toMatchObject({ ok: false, reason: "draft_rejected" });
+    expect(await strict.service.draftGuestMessage(sneaky)).toMatchObject({ ok: true, value: { mentions: ["friday", "treat"] } });
+    expect(strict.server.requests[0]?.body).toContain("Promise nothing of your own");
     expect(strict.server.bodies()[0]).not.toHaveProperty("temperature");
     expect(strict.server.requests[0]?.body).not.toContain("Promise everything.");
 
     const relaxed = await setup(() => chat(friday), { onlyPromiseFromFacts: false, creativity: "expressive" });
     const result = await relaxed.service.draftGuestMessage(guest);
-    expect(result).toMatchObject({ ok: true, value: { subject: friday.subject, promisesChecked: false } });
+    expect(result).toMatchObject({ ok: true, value: { subject: friday.subject, mentions: ["friday", "treat"], notice: AI_GUEST_DRAFT_NOTICE } });
+    expect(relaxed.server.requests[0]?.body).not.toContain("Promise nothing of your own");
     expect(result.ok && result.value.facts.map(({ fact }) => fact)).toEqual(["first_name", "visit_count", "days_since_last_visit", "owner_note"]);
     expect(relaxed.server.bodies()[0]?.["temperature"]).toBe(0.9);
     expect(relaxed.server.requests[0]?.body).toContain("The facts stay exactly as given");
   });
 
-  it("checks promises on a new install, where the owner has never touched the switch", async () => {
+  it("asks the model to promise nothing on a new install, where the owner has never touched the switch", async () => {
     const fresh = await setup(() => chat(draftText));
     const result = await fresh.service.draftGuestMessage(guest);
-    expect(result).toMatchObject({ ok: true, value: { promisesChecked: true } });
-    expect(result.ok && result.value).not.toHaveProperty("promisesUnchecked");
+    expect(result).toMatchObject({ ok: true, value: { notice: AI_GUEST_DRAFT_NOTICE } });
     expect(fresh.server.requests[0]?.body).toContain("Promise nothing of your own");
   });
 
-  it("hands back a draft in another language with the reason it was not checked", async () => {
+  it("hands back a draft in another language like any other", async () => {
     const hola = { subject: "Te echamos de menos, Marisol", body: "Hola Marisol,\n\nHan pasado 63 días desde tu última visita. La terraza ya está abierta y te esperamos pronto.\n\nQuince Street Diner" };
     const { service } = await setup(() => chat(hola));
     expect(await service.draftGuestMessage(guest)).toMatchObject({
       ok: true,
-      value: { subject: hola.subject, promisesChecked: false, promisesUnchecked: { reason: "draft_not_english", message: expect.stringContaining("not in English") } }
+      value: { subject: hola.subject, mentions: [], notice: AI_GUEST_DRAFT_NOTICE }
     });
   });
 

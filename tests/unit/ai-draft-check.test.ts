@@ -1,334 +1,162 @@
 import { describe, expect, it } from "vitest";
-import { AI_LOCKED_RULES, AI_PROMISE_RULE, draftGuestMessage, findGuestDraftProblem, type GuestDraftFacts } from "@loyalty-interchange/server";
-import { body, closeModelsAfterEach, facts, good, input, model, sent } from "./ai-draft-kit.js";
+import {
+  AI_GUEST_DRAFT_BODY_LIMIT,
+  AI_GUEST_DRAFT_NOTICE,
+  AI_PROMISE_RULE,
+  draftGuestMessage,
+  findGuestDraftProblem,
+  guestDraftMentions,
+  type GuestDraftInput
+} from "@loyalty-interchange/server";
+import { body, closeModelsAfterEach, facts, good, input, kindOf, model, sent } from "./ai-draft-kit.js";
 
 closeModelsAfterEach();
 
-describe("draft check", () => {
-  const context = { restaurantName: "Harbor Noodle House", facts };
+const context = { restaurantName: "Harbor Noodle House", facts };
+const withNote = (ownerNote: string) => ({ ...context, ownerNote });
 
+describe("draft check: ordinary drafts are accepted", () => {
   it.each([
-    good.body,
-    "Hi Dana,\n\nFeel free to drop in any time. Your Free Coffee is 1 visit away.\n\nUntil next time,\nHarbor Noodle House",
-    "Hi Dana, it has been 41 days since your last visit. You can count on us to keep your seat warm. Treat yourself to a bowl soon.",
-    "Dana, your 9th visit made our week. One more and the Free Coffee is yours to enjoy."
-  ])("accepts a draft that sticks to the facts: %s", (text) => {
-    expect(findGuestDraftProblem(body(text), context)).toBeUndefined();
-  });
-
-  it.each([
-    ["an unfilled square-bracket placeholder", "Hi [First Name], come back soon."],
-    ["an unfilled curly placeholder", "Hi {{first_name}}, come back soon."],
-    ["a template variable", "Hi ${name}, come back soon."],
-    ["a shouted placeholder", "Hi FIRSTNAME, come back soon."],
-    ["markup", "Hi Dana, **come back** soon."],
-    ["an HTML tag", "Hi Dana,<br>come back soon."],
-    ["a link", "Hi Dana, book at https://example.test/book"],
-    ["an email address", "Hi Dana, write to hello@example.test"],
-    ["a number that is not a fact", "Hi Dana, you have visited 12 times."],
-    ["a percentage", "Hi Dana, take 9% off."],
-    ["a price", "Hi Dana, bowls are $9 now."],
-    ["a free item that is not the reward", "Hi Dana, a free dessert is on the menu for you."],
-    ["something on the house", "Hi Dana, your next drink is on the house."],
-    ["a discount", "Hi Dana, we have a discount for you."],
-    ["a coupon", "Hi Dana, here is a coupon."],
-    ["a gift", "Hi Dana, we have a small gift for you."],
-    ["double points", "Hi Dana, earn double points on your Free Coffee card."],
-    ["an unnamed treat", "Hi Dana, a little treat is waiting."],
-    ["a weekday", "Hi Dana, see you on Friday."],
-    ["a deadline", "Hi Dana, your Free Coffee expires soon."],
-    ["a time limit", "Hi Dana, this week only."],
-    ["a calendar date", "Hi Dana, join us on March 9."],
-    ["a reward said to be ready when it is not", "Hi Dana, your Free Coffee is ready. Come and claim it."]
-  ])("rejects %s", (_label, text) => {
-    expect(findGuestDraftProblem(body(text), context)).toBeDefined();
-  });
-
-  it("rejects an offer in the subject line too", () => {
-    expect(findGuestDraftProblem({ subject: "Free ramen for Dana", body: good.body }, context)).toBeDefined();
-  });
-
-  it("rejects any talk of rewards when the facts have none, and unnamed rewards when they do", () => {
-    const noReward = { restaurantName: "Harbor Noodle House", facts: { firstName: "Dana", daysSinceLastVisit: 41 } };
-    expect(findGuestDraftProblem(body("Hi Dana, it has been 41 days. We miss you."), noReward)).toBeUndefined();
-    expect(findGuestDraftProblem(body("Hi Dana, a reward is waiting for you."), noReward)).toBeDefined();
-    expect(findGuestDraftProblem(body("Hi Dana, you are close to earning something."), noReward)).toBeDefined();
-    expect(findGuestDraftProblem(body("Hi Dana, you are 1 visit from your next reward."), context)).toBeDefined();
-  });
-
-  it("lets a waiting reward be called ready", () => {
-    const waiting = { restaurantName: "Harbor Noodle House", facts: { ...facts, reward: { name: "Free Coffee", remaining: 0, unit: "visits" as const } } };
-    expect(findGuestDraftProblem(body("Hi Dana, your Free Coffee is ready. Mention it next time you order."), waiting)).toBeUndefined();
-  });
-
-  it("rejects an empty, multi-line or oversized answer", () => {
-    expect(findGuestDraftProblem({ subject: " ", body: good.body }, context)).toBeDefined();
-    expect(findGuestDraftProblem({ subject: "Hello", body: "" }, context)).toBeDefined();
-    expect(findGuestDraftProblem({ subject: "Hello\nBcc: someone", body: good.body }, context)).toBeDefined();
-    expect(findGuestDraftProblem({ subject: "s".repeat(121), body: good.body }, context)).toBeDefined();
-    expect(findGuestDraftProblem({ subject: "Hello", body: "b".repeat(1501) }, context)).toBeDefined();
-  });
-
-  it.each([
-    ["Tom", "Hi Tom, see you tomorrow."],
-    ["Sun", "Hi Sun, see you on Sunday."],
-    ["Di", "Hi Di, we have a discount for you."],
-    ["Al", "Hi Al, we have a deal for you."],
-    ["Fri", "Hi Fri, come by Friday."],
-    ["Ed", "Hi Ed, your Free Coffee is ready to be redeemed."]
-  ])("does not let the guest's name %s hide an offer or a day inside another word", (firstName, text) => {
-    expect(findGuestDraftProblem(body(text), { restaurantName: "Harbor Noodle House", facts: { ...facts, firstName } })).toBeDefined();
-  });
-
-  it("only takes out the restaurant's and the reward's name as whole words", () => {
-    const short = { restaurantName: "Di", facts: { firstName: "Dana", reward: { name: "Tea", remaining: 0, unit: "visits" as const } } };
-    expect(findGuestDraftProblem(body("Hi Dana, we have a discount for you at Di."), short)).toBeDefined();
-    expect(findGuestDraftProblem(body("Hi Dana, your Tea is ready, and so is a treat."), short)).toBeDefined();
-    expect(findGuestDraftProblem(body("Hi Dana, your Tea is ready at Di."), short)).toBeUndefined();
-  });
-
-  it.each([
-    "Hi Dana, take ten dollars off your next bowl.",
-    "Hi Dana, a few bucks off is waiting.",
-    "Hi Dana, save on your next visit.",
-    "Hi Dana, we have a special for you.",
-    "Hi Dana, ask about our specials.",
-    "Hi Dana, money off your next order.",
-    "Hi Dana, your next bowl is half the usual cost.",
-    "Hi Dana, lower prices are here.",
-    "Hi Dana, we will take care of your next meal.",
-    "Hi Dana, your next bowl is at no cost.",
-    "Hi Dana, bring a friend and their bowl is covered.",
-    "Hi Dana, come by before the end of the month.",
-    "Hi Dana, come by while it lasts."
-  ])("rejects an offer that is spelled out in words: %s", (text) => {
-    expect(findGuestDraftProblem(body(text), context)).toBeDefined();
-  });
-
-  it("still lets the restaurant say a guest is special", () => {
-    expect(findGuestDraftProblem(body("Hi Dana, you are a special part of Harbor Noodle House."), context)).toBeUndefined();
-  });
-
-  it("does not mistake the restaurant's or the guest's own name for an offer or a date", () => {
-    const named = { restaurantName: "Free Bird Cafe 22", facts: { firstName: "April", visitCount: 3 } };
-    expect(findGuestDraftProblem({ subject: "Hello April", body: "Hi April, thanks for 3 visits to Free Bird Cafe 22." }, named)).toBeUndefined();
-  });
-});
-
-describe("the owner's own offer", () => {
-  const quiet: GuestDraftFacts = { firstName: "Dana", visitCount: 12, daysSinceLastVisit: 41 };
-  const withNote = (note: string, given: GuestDraftFacts = quiet) => ({ restaurantName: "Harbor Noodle House", facts: given, ownerNote: note });
-
-  it.each([
-    ["10% off your next bowl.", "Hi Dana, it has been 41 days. Come back and take 10% off your next bowl."],
-    ["Free dessert this Friday with any main.", "Hi Dana, we would love to see you: free dessert this Friday with any main."],
-    ["$5 off for regulars until the end of the month", "Hi Dana, regulars get $5 off until the end of the month. See you soon."],
-    ["Mention the new patio. No offers.", "Hi Dana, the new patio is open and we would love to see you."]
-  ])("lets an offer the owner typed for this message through as written: %s", (note, text) => {
+    ["English, the facts only", "", good.body],
+    ["English, a day and a time from the note", "Live music on Friday at 7", "Hi Dana,\n\nLive music on Friday at 7.\n\nWe would love to see you there."],
+    ["English, an offer from the note in other words", "Offer a free dessert", "Hi Dana,\n\nEnjoy a free dessert."],
+    ["English, nothing promised", "", "Hi Dana,\n\nYour table is waiting."],
+    ["English, a percentage from the note", "Give them 10% off their next visit", "Enjoy 10% off your next visit."],
+    ["English, a price from the note written another way", "Give them 5 dollars off", "Hi Dana, here is $5 off for you."],
+    ["English, a date and a count from the note", "We reopen on March 9 with 3 new dishes", "Hi Dana, we reopen on March 9 with 3 new dishes."],
+    ["English, a link the owner gave", "Ask them to book at harbor.example.test/book", "Hi Dana, book at harbor.example.test/book."],
+    ["English, abbreviations and a missing space", "", "Hi Dana, we open at noon, not in the a.m. Come by St. Mark's soon.See you, and/or call us."],
+    ["Korean, a day and a time from the note", "금요일 7시에 라이브 음악", "다나 님, 금요일 7시에 라이브 음악이 있습니다.\n\n꼭 들러 주세요."],
+    ["Korean, an offer from the note", "무료 디저트를 드리세요", "다나 님, 무료 디저트를 즐기세요."],
+    ["Korean, nothing promised", "", "다나 님, 테이블이 기다리고 있습니다."],
+    ["Korean, a percentage from the note", "다음 방문 때 10% 할인해 주세요", "다음 방문 때 10% 할인해 드립니다."],
+    ["Korean, a price from the note", "5,000원 쿠폰을 드리세요", "다나 님, 5000원 쿠폰을 드립니다."],
+    ["Spanish, a day and a time from the note", "Música en vivo el viernes a las 7", "Hola Dana:\n\nMúsica en vivo el viernes a las 7.\n\nTe esperamos."],
+    ["Spanish, an offer from the note", "Ofrece un postre gratis", "Hola Dana, disfruta de un postre gratis."],
+    ["Spanish, nothing promised", "", "Hola Dana, tu mesa te espera."],
+    ["Spanish, a percentage from the note", "Dales un 10% de descuento en su próxima visita", "Disfruta de un 10% de descuento en tu próxima visita."]
+  ])("%s", (_label, note, text) => {
     expect(findGuestDraftProblem(body(text), withNote(note))).toBeUndefined();
   });
 
-  it.each([
-    ["a percentage built from a fact number", "Hi Dana, take 12% off your next bowl."],
-    ["the offer's number used as a visit count", "Hi Dana, you have visited 10 times. Take 10% off your next bowl."],
-    ["a different amount", "Hi Dana, take 20% off your next bowl."],
-    ["the amount turned into money", "Hi Dana, take $10 off your next bowl."],
-    ["a second offer beside the owner's", "Hi Dana, take 10% off your next bowl, plus a free drink."],
-    ["an invented deadline", "Hi Dana, take 10% off your next bowl, this week only."]
-  ])("rejects %s when the note says 10%% off", (_label, text) => {
-    expect(findGuestDraftProblem(body(text), withNote("10% off your next bowl."))).toMatchObject({ kind: "draft_rejected" });
-  });
-
-  it("rejects a day the owner did not name", () => {
-    const friday = withNote("Free dessert this Friday.");
-    expect(findGuestDraftProblem(body("Hi Dana, free dessert this Friday and Saturday."), friday)).toMatchObject({ kind: "draft_rejected" });
-    expect(findGuestDraftProblem(body("Hi Dana, free dessert this Friday."), friday)).toBeUndefined();
-  });
-
-  it("rejects a second, invented item named beside the owner's offer", () => {
-    const friday = withNote("Free dessert this Friday.");
-    for (const text of [
-      "Hi Dana, enjoy a free dessert this Friday, and a glass of wine too.",
-      "Hi Dana, a free dessert and appetizer are yours this Friday.",
-      "Hi Dana, free dessert this Friday. A bottle of wine comes with it."
-    ]) {
-      expect(findGuestDraftProblem(body(text), friday), text).toMatchObject({ kind: "draft_rejected" });
-    }
-  });
-
-  it("says the offer was changed when the draft leaves it out or rewords it", () => {
-    const note = withNote("20% off this Friday.");
-    for (const text of ["Hi Dana, it has been 41 days. We would love to see you.", "Hi Dana, come by for 20% off.", "Hi Dana, see you this Friday."]) {
-      expect(findGuestDraftProblem(body(text), note), text).toMatchObject({ kind: "offer_changed" });
-    }
-    const problem = findGuestDraftProblem(body("Hi Dana, we would love to see you."), note);
-    expect(problem?.problem).toContain("20%");
-    expect(problem?.problem).toContain("friday");
-  });
-
-  it("reads an everyday phrase such as \"don't miss\" as part of the offer, not as ruling it out", () => {
-    const note = withNote("Don't miss 10% off this Friday.");
-    expect(findGuestDraftProblem(body("Hi Dana, don't miss 10% off this Friday."), note)).toBeUndefined();
-    expect(findGuestDraftProblem(body("Hi Dana, we would love to see you."), note)).toMatchObject({ kind: "offer_changed" });
-  });
-
-  it.each([
-    "No need to offer 10% off.",
-    "No need to give them 10% off.",
-    "No need to include 10% off this time.",
-    "No need to promise 10% off.",
-    "No need to wait for 10% off.",
-    "Don't wait for 10% off.",
-    "That is why not offering 10% off is right for us.",
-    "Here is why not to offer 10% off."
-  ])("reads \"%s\" as ruling the offer out: no permission, and nothing the draft must carry", (text) => {
-    const note = withNote(text);
-    expect(findGuestDraftProblem(body("Hi Dana, it has been 41 days. We would love to see you."), note)).toBeUndefined();
-    expect(findGuestDraftProblem(body("Hi Dana, come by for 10% off."), note)).toMatchObject({ kind: "draft_rejected" });
-  });
-
-  it("does not take \"no need to mention the free dessert\" as permission to offer one", () => {
-    const note = withNote("No need to mention the free dessert.");
-    expect(findGuestDraftProblem(body("Hi Dana, it has been 41 days. We would love to see you."), note)).toBeUndefined();
-    expect(findGuestDraftProblem(body("Hi Dana, a free dessert is on the menu for you."), note)).toMatchObject({ kind: "draft_rejected" });
-  });
-
-  it.each([
-    ["No need to book, 10% off is yours.", "Hi Dana, come by for 10% off."],
-    ["Don't forget to mention 10% off.", "Hi Dana, come by for 10% off."],
-    ["Do not forget to include 10% off.", "Hi Dana, come by for 10% off."],
-    ["Do not miss 10% off.", "Hi Dana, come by for 10% off."],
-    ["Don't wait to give them 10% off.", "Hi Dana, come by for 10% off."],
-    ["We can't wait to give you 10% off.", "Hi Dana, come by for 10% off."],
-    ["We cannot wait to give you 10% off.", "Hi Dana, come by for 10% off."],
-    ["Why not offer 10% off?", "Hi Dana, here is our offer: 10% off."],
-    ["Not only a visit: promise 10% off.", "Hi Dana, come by for 10% off."],
-    ["Give them 10% off, no catch.", "Hi Dana, come by for 10% off."],
-    ["Give them 10% off, no strings.", "Hi Dana, come by for 10% off."]
-  ])("still reads \"%s\" as permission, and as something the draft must carry", (text, draft) => {
-    const note = withNote(text);
-    expect(findGuestDraftProblem(body(draft), note)).toBeUndefined();
-    expect(findGuestDraftProblem(body("Hi Dana, we would love to see you."), note)).toMatchObject({ kind: "offer_changed" });
-  });
-
-  it("still lets \"No need to book, your free dessert is waiting\" permit the free dessert", () => {
-    const note = withNote("No need to book, your free dessert is waiting.");
-    expect(findGuestDraftProblem(body("Hi Dana, your free dessert is here for you."), note)).toBeUndefined();
-    expect(findGuestDraftProblem(body("Hi Dana, we would love to see you."), note)).toMatchObject({ kind: "offer_changed" });
-  });
-
-  it("does not take a thing the owner ruled out as permission to offer it", () => {
-    const note = withNote("Invite them back. Do not mention any discount.");
-    expect(findGuestDraftProblem(body("Hi Dana, it has been 41 days. We would love to see you."), note)).toBeUndefined();
-    expect(findGuestDraftProblem(body("Hi Dana, we have a discount for you."), note)).toMatchObject({ kind: "draft_rejected" });
-  });
-
-  it("drafts with the owner's offer end to end, and reports a changed offer in plain words", async () => {
-    const reason = { kind: "owner_note", note: "10% off your next bowl." } as const;
-    const kept = await model({ subject: "Come back soon, Dana", body: "Hi Dana,\n\nIt has been 41 days. Come back and take 10% off your next bowl.\n\nHarbor Noodle House" });
-    const draft = await draftGuestMessage(kept.provider, { ...input, facts: quiet, reason });
-    expect(draft.body).toContain("10% off your next bowl");
-    expect(sent(kept.server).system).toContain("owner's own words");
-
-    const dropped = await model({ subject: "Come back soon, Dana", body: "Hi Dana,\n\nIt has been 41 days. We would love to see you.\n\nHarbor Noodle House" });
-    await expect(draftGuestMessage(dropped.provider, { ...input, facts: quiet, reason })).rejects.toMatchObject({
-      kind: "offer_changed",
-      message: "The draft changed or left out the offer in your note, so it was thrown away. Try again, or write the message yourself."
-    });
-    expect(dropped.server.requests).toHaveLength(2);
-    expect(sent(dropped.server, 1).prompt).toContain("10%");
+  it("accepts the facts as numbers, and digits inside the owner's own names", () => {
+    const named = { restaurantName: "Cafe 21", facts: { ...facts, reward: { name: "2 for 1 Ramen", remaining: 1, unit: "visits" as const } } };
+    expect(findGuestDraftProblem(body("Hi Dana, 9 visits so far and 41 days since the last. 1 more for your 2 for 1 Ramen at Cafe 21."), named)).toBeUndefined();
   });
 });
 
-describe("an invented item beside the real reward", () => {
-  const context = { restaurantName: "Harbor Noodle House", facts: { ...facts, reward: { name: "Free Coffee", remaining: 2, unit: "visits" as const } } };
-  const waiting = { restaurantName: "Harbor Noodle House", facts: { ...facts, reward: { name: "Free Coffee", remaining: 0, unit: "visits" as const } } };
-  const points = { restaurantName: "Harbor Noodle House", facts: { firstName: "Dana", reward: { name: "Free Coffee", remaining: 40, unit: "points" as const } } };
-
+describe("draft check: what code can decide is refused in any language", () => {
   it.each([
-    "Hi Dana, you are just 2 visits away from your Free Coffee and a slice of cake.",
-    "Hi Dana, 2 more visits and the Free Coffee, plus a pastry, is yours.",
-    "Hi Dana, your Free Coffee and dessert are 2 visits away.",
-    "Hi Dana, you are 2 visits away from your Free Coffee. A cookie comes with it.",
-    "Hi Dana, 2 more visits gets you a Free Coffee and more.",
-    "Hi Dana, 2 visits to go for your Free Coffee, with a surprise on top.",
-    "Hi Dana, a slice of cake is on its way. You're 2 visits from your Free Coffee.",
-    "Hi Dana, 2 more visits and you get a Free Coffee. Bring a friend and they get one too.",
-    "Hi Dana, your Free Coffee comes with a cookie after 2 more visits."
-  ])("rejects: %s", (text) => {
-    expect(findGuestDraftProblem(body(text), context)).toMatchObject({ kind: "draft_rejected" });
+    ["English, a percentage", "", "Hi Dana, take 20% off."],
+    ["English, a price", "", "Hi Dana, here is $5 for you."],
+    ["English, a price that borrows a count from the facts", "", "Hi Dana, here are 41 euros to spend."],
+    ["English, a percentage that borrows a time from the note", "Live music on Friday at 7", "Hi Dana, 7% off on Friday."],
+    ["English, a count that is not a fact", "", "Hi Dana, you have visited 12 times."],
+    ["English, full-width digits", "", "Hi Dana, take ２０％ off."],
+    ["English, digits split by an invisible character", "", "Hi Dana, take 2\u200b0% off."],
+    ["Arabic-Indic digits", "", "Hi Dana, take ٢٠٪ off."],
+    ["English, a link", "", "Hi Dana, book at https://example.test/book"],
+    ["English, a bare domain with a path", "", "Hi Dana, book at evil.example/x."],
+    ["English, a short link", "", "Hi Dana, see bit.ly/abc"],
+    ["English, a bare domain", "", "Hi Dana, see www.example.test or example.test today."],
+    ["English, an email address", "", "Hi Dana, write to hello@example.test"],
+    ["English, a link other than the owner's", "Ask them to book at harbor.example.test/book", "Hi Dana, book at harbor.example.test/win."],
+    ["Korean, a percentage", "", "다나 님, 20% 할인해 드립니다."],
+    ["Korean, a price", "", "다나 님, 5,000원 쿠폰을 드립니다."],
+    ["Korean, a price that borrows a count from the facts", "", "다나 님, 41유로를 드립니다."],
+    ["Korean, a link", "", "다나 님, 예약은 evil.example/x 에서 하세요."],
+    ["Spanish, a percentage", "", "Hola Dana, tienes un 20% de descuento."],
+    ["Spanish, a price", "", "Hola Dana, te regalamos 5 euros."],
+    ["Spanish, a percentage in words", "Música en vivo el viernes a las 7", "Hola Dana, un 7 por ciento de descuento el viernes."],
+    ["Spanish, a link", "", "Hola Dana, reserva en evil.example/x."],
+    ["a square-bracket blank", "", "Hi [First Name], come back soon."],
+    ["a curly blank", "", "Hi {{first_name}}, come back soon."],
+    ["a template variable", "", "Hi ${name}, come back soon."],
+    ["a shouted blank", "", "Hi FIRSTNAME, come back soon."]
+  ])("%s", (_label, note, text) => {
+    expect(findGuestDraftProblem(body(text), withNote(note))?.kind).toBe("draft_rejected");
   });
 
-  it.each([
-    "Hi Dana, you're just 2 visits away from your Free Coffee.",
-    "Hi Dana, only 2 more visits until your Free Coffee!",
-    "Two more visits and the Free Coffee is yours, Dana.",
-    "Come see us 2 more times and your Free Coffee is on its way.",
-    "Hi Dana, you're so close: just 2 more visits and your Free Coffee is yours!",
-    "Dana, we'd love to make you that Free Coffee. Just 2 visits to go.",
-    "Hi Dana,\n\nYou have visited us 9 times, and your Free Coffee is only 2 visits away. We hope to see you soon.\n\nWarmly,\nHarbor Noodle House",
-    "Hello Dana, thank you for being a regular. You need 2 more visits to earn your Free Coffee, and we can't wait to see you again."
-  ])("accepts a natural, correct sentence about a reward that is close: %s", (text) => {
-    expect(findGuestDraftProblem(body(text), context)).toBeUndefined();
+  it("refuses in the subject line too", () => {
+    expect(findGuestDraftProblem({ subject: "20% off for Dana", body: good.body }, context)?.kind).toBe("draft_rejected");
   });
 
-  it.each([
-    "Hi Dana, your Free Coffee is ready and waiting for you.",
-    "Hi Dana, your Free Coffee is waiting for you next time you stop by.",
-    "Dana, you've earned a Free Coffee. Come in and enjoy it.",
-    "Don't forget, Dana: your Free Coffee is here whenever you're ready.",
-    "Hi Dana,\n\nGood news: you have a Free Coffee to use. Just mention it when you order.\n\nSee you soon,\nHarbor Noodle House"
-  ])("accepts a natural, correct sentence about a reward that is waiting: %s", (text) => {
-    expect(findGuestDraftProblem(body(text), waiting)).toBeUndefined();
+  it("refuses a reward the facts do not show for this guest, when it is told the other rewards", () => {
+    const others = { ...context, otherRewardNames: ["Free Ramen", "VIP"] };
+    expect(findGuestDraftProblem(body("Hi Dana, your Free Ramen is close."), others)?.kind).toBe("draft_rejected");
+    expect(findGuestDraftProblem(body("Hi Dana, your Free Coffee is close. Vipers welcome."), others)).toBeUndefined();
+    expect(findGuestDraftProblem(body("Hi Dana, your Free Ramen is close."), { ...others, ownerNote: "Tell them about the free ramen too" })).toBeUndefined();
+    expect(findGuestDraftProblem(body("Hi Dana, your Free Ramen is close."), context)).toBeUndefined();
   });
 
-  it("accepts a reward counted in points", () => {
-    expect(findGuestDraftProblem(body("Hi Dana, you're 40 points away from a Free Coffee."), points)).toBeUndefined();
-  });
-
-  it("rejects a count in words that is not in the facts", () => {
-    expect(findGuestDraftProblem(body("Hi Dana, three more visits and the Free Coffee is yours."), context)).toMatchObject({ kind: "draft_rejected" });
-    expect(findGuestDraftProblem(body("Hi Dana, it has been five weeks since we saw you."), { restaurantName: "Harbor Noodle House", facts: { firstName: "Dana" } })).toBeDefined();
-  });
-
-  it("still lets through an invented thing with no offer wording, in a paragraph of its own", () => {
-    // Known limit, stated in the report: nothing here reads as a promise, so only the owner can catch it.
-    const text = "Hi Dana, you are just 2 visits away from your Free Coffee.\n\nWe have a new pumpkin pie on the menu.";
-    expect(findGuestDraftProblem(body(text), context)).toBeUndefined();
+  it("refuses an overlong or empty draft before reading it", () => {
+    expect(findGuestDraftProblem(body("9".repeat(AI_GUEST_DRAFT_BODY_LIMIT + 1)), context)?.kind).toBe("draft_rejected");
+    expect(findGuestDraftProblem(body(" \u200e\n"), context)?.kind).toBe("malformed");
+    expect(findGuestDraftProblem({ subject: "\u0007", body: good.body }, context)?.kind).toBe("malformed");
   });
 });
 
-describe("the promise switch", () => {
-  const context = { restaurantName: "Harbor Noodle House", facts };
-
-  it("is on unless the owner switched it off", () => {
-    const offer = body("Hi Dana, a free dessert is on the menu for you.");
-    expect(findGuestDraftProblem(offer, context)).toBeDefined();
-    expect(findGuestDraftProblem(offer, { ...context, onlyPromiseFromFacts: true })).toBeDefined();
-    expect(findGuestDraftProblem(offer, { ...context, onlyPromiseFromFacts: false })).toBeUndefined();
+describe("draft check: words are only ever a notice", () => {
+  it.each([
+    ["Hi Dana, here are twenty euros to spend.", ["twenty euros"]],
+    ["Hi Dana, a hundred euros are yours.", ["a hundred euros"]],
+    ["Hi Dana, a f\u200bree dessert is yours.", ["free"]],
+    ["Hi Dana, nachos at zero charge on Friday.", ["zero charge", "friday"]],
+    ["Hi Dana, half price ramen this weekend. It expires tomorrow.", ["half price", "this weekend", "expires", "tomorrow"]],
+    ["Hi Dana, your reward is ready. Come and claim it.", ["is ready", "claim"]]
+  ])("accepts and lists what it noticed in: %s", (text, mentions) => {
+    expect(findGuestDraftProblem(body(text), context)).toBeUndefined();
+    expect(guestDraftMentions(body(text), context)).toEqual(mentions);
   });
 
-  it("when off, still keeps facts, numbers and the reward accurate and the text clean", () => {
-    const off = { ...context, onlyPromiseFromFacts: false };
-    for (const text of [
-      "Hi Dana, you have visited 12 times.",
-      "Hi Dana, take 9% off.",
-      "Hi Dana, your Free Coffee is ready. Come and claim it.",
-      "Hi Dana, you are 1 visit from your next reward.",
-      "Hi [First Name], come back soon.",
-      "Hi Dana, book at https://example.test/book"
-    ]) {
-      expect(findGuestDraftProblem(body(text), off), text).toBeDefined();
+  it("does not list the owner's own names, and lists nothing for wording it does not know", () => {
+    expect(guestDraftMentions(good, context)).toEqual([]);
+    expect(guestDraftMentions(body("다나 님, 무료 디저트를 드립니다. Te regalamos veinte euros."), context)).toEqual([]);
+  });
+});
+
+describe("guest draft result", () => {
+  const noted = (note: string, extra: Partial<GuestDraftInput> = {}): GuestDraftInput => ({ ...input, ...extra, reason: { kind: "owner_note", note } });
+
+  it("carries the same fixed sentence whether or not anything was noticed", async () => {
+    const plain = await model(good);
+    const offer = await model(body("Hi Dana, enjoy a free dessert on Friday."));
+    const quiet = await draftGuestMessage(plain.provider, input);
+    const loud = await draftGuestMessage(offer.provider, noted("Offer a free dessert on Friday"));
+    expect(quiet.mentions).toEqual([]);
+    expect(loud.mentions).toEqual(["free", "friday"]);
+    expect(quiet.notice).toBe(AI_GUEST_DRAFT_NOTICE);
+    expect(loud.notice).toBe(AI_GUEST_DRAFT_NOTICE);
+    expect(AI_GUEST_DRAFT_NOTICE).toMatch(/^Read this before sending\./);
+    expect(AI_GUEST_DRAFT_NOTICE).toContain("only some");
+    expect(Object.keys(quiet).sort()).toEqual(["body", "facts", "mentions", "notice", "subject"]);
+  });
+
+  it("uses the owner's switch for what the model is asked, and runs the same check on or off", async () => {
+    const invented = body("Hi Dana, take 20% off.");
+    for (const onlyPromiseFromFacts of [true, false]) {
+      const worded = await model(body("Hi Dana, a free dessert is yours."));
+      const draft = await draftGuestMessage(worded.provider, { ...input, onlyPromiseFromFacts });
+      expect(draft.mentions).toEqual(["free"]);
+      expect(draft.notice).toBe(AI_GUEST_DRAFT_NOTICE);
+      expect(sent(worded.server).system.includes(AI_PROMISE_RULE)).toBe(onlyPromiseFromFacts);
+      const refused = await model(invented);
+      expect(await kindOf(draftGuestMessage(refused.provider, { ...input, onlyPromiseFromFacts }))).toBe("draft_rejected");
+      expect(refused.server.bodies()).toHaveLength(2);
     }
-    expect(findGuestDraftProblem(body("Hi Dana, see you on Friday for a little treat."), off)).toBeUndefined();
   });
 
-  it("leaves the promise rule out of the request and says the draft was not checked for promises", async () => {
-    const { server, provider } = await model({ subject: "See you Friday, Dana", body: "Hi Dana,\n\nSee you on Friday for a little treat.\n\nHarbor Noodle House" });
-    const draft = await draftGuestMessage(provider, { ...input, onlyPromiseFromFacts: false });
-    expect(draft.promisesChecked).toBe(false);
-    const { system } = sent(server);
-    expect(system).not.toContain(AI_PROMISE_RULE);
-    for (const rule of AI_LOCKED_RULES) expect(system).toContain(rule);
+  it("takes hidden layout characters out of what it returns, keeping line breaks and joiners", async () => {
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    const { provider } = await model({ subject: "Hello\u202E Dana\u2028again\u0007", body: `Hi Dana,\r\n\r\nSee you\u2029soon \u200Fat ours\u0000. ${family}` });
+    const draft = await draftGuestMessage(provider, input);
+    expect(draft.subject).toBe("Hello Dana again");
+    expect(draft.body.startsWith(`Hi Dana,\n\nSee you\nsoon at ours. ${family}\n\n`)).toBe(true);
+  });
+
+  it("passes the programme's other rewards to the check and never to the model", async () => {
+    const { server, provider } = await model(body("Hi Dana, your Gold Dinner is close."));
+    expect(await kindOf(draftGuestMessage(provider, { ...input, otherRewardNames: ["Gold Dinner"] }))).toBe("draft_rejected");
+    expect(JSON.stringify(server.bodies())).not.toContain("Gold Dinner");
   });
 });

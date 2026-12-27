@@ -1,7 +1,7 @@
 import { Type } from "@sinclair/typebox";
-import { reviewGuestDraft, type GuestDraftPromiseCheck } from "./draft-check.js";
+import { AI_GUEST_DRAFT_NOTICE, carriesLinkOrOffer, findGuestDraftProblem, guestDraftMentions } from "./draft-check.js";
 import { guestDraftFactsUsed, type GuestDraftFactUse } from "./draft-facts.js";
-import { readsAsOfferOrDay } from "./draft-terms.js";
+import { shownBody, shownLine } from "./draft-text.js";
 import { AiError } from "./errors.js";
 import { AI_LOCKED_RULES, AI_PROMISE_RULE, effectiveAiGuidance } from "./guidance.js";
 import { generateAiObject } from "./structured.js";
@@ -66,7 +66,7 @@ export interface GuestDraftInput {
   facts: GuestDraftFacts;
   /** The owner's own "how we sound" note, when they have written one. */
   guidanceOverride?: string | undefined;
-  /** The owner's switch: promise nothing beyond the facts and the owner's own note. On unless set to false. */
+  /** The owner's switch: tell the model to promise nothing beyond the facts and the owner's own note. On unless set to false. */
   onlyPromiseFromFacts?: boolean | undefined;
   creativity?: AiCreativity | undefined;
 }
@@ -77,28 +77,14 @@ export interface GuestMessageDraft {
   /** Every fact that was sent for this draft, and whether the text shows it. */
   facts: GuestDraftFactUse[];
   /**
-   * True when the check for promises ran in full on this draft. It is not a judgement that the
-   * draft is safe to send: see AI_PROMISE_CHECK_LIMITS.
+   * Short phrases in the draft that look like an offer, a day or a reward being ready, from
+   * one small English word list. An empty list is not a finding: never show it as "nothing
+   * found" or as a sign that the draft is safe.
    */
-  promisesChecked: boolean;
-  /**
-   * Set when the owner's switch is on and the check still could not run, with words an owner
-   * can be shown. Absent when the draft was checked, and when the owner switched the check off.
-   */
-  promisesUnchecked?: { reason: GuestDraftUncheckedReason; message: string };
+  mentions: string[];
+  /** AI_GUEST_DRAFT_NOTICE, the same on every draft. Show it with the draft. */
+  notice: string;
 }
-
-export type GuestDraftUncheckedReason = Exclude<GuestDraftPromiseCheck, "checked" | "switched_off">;
-
-/** What to tell the owner about a draft the promise check could not read. */
-export const AI_PROMISES_UNCHECKED_MESSAGES: Record<GuestDraftUncheckedReason, string> = {
-  draft_not_english: "We could not check this draft for promises because it is not in English. Read it before sending.",
-  note_not_english: "We could not compare this draft with your note because the note is not in English. Read it before sending."
-};
-
-/** What the check does and does not do, to show wherever the check or its switch is shown. */
-export const AI_PROMISE_CHECK_LIMITS =
-  "This check catches common English offer wording, and numbers and amounts that are not in the guest's details or your note. It does not understand other languages or everyday phrasing. Read every draft before you send it.";
 
 const DraftSchema = Type.Object({ subject: Type.String(), body: Type.String() }, { additionalProperties: false });
 
@@ -133,7 +119,7 @@ export function minimalGuestFacts(given: GuestDraftFacts): GuestDraftFacts {
   const remaining = count(given.reward?.remaining);
   const unit = given.reward?.unit;
   return {
-    ...(firstName.length <= LONGEST_NAME && FIRST_NAME.test(firstName) && !readsAsOfferOrDay(firstName) ? { firstName } : {}),
+    ...(firstName.length <= LONGEST_NAME && FIRST_NAME.test(firstName) && !carriesLinkOrOffer(firstName) ? { firstName } : {}),
     ...(visitCount === undefined ? {} : { visitCount }),
     ...(daysSinceLastVisit === undefined ? {} : { daysSinceLastVisit }),
     ...(rewardName !== "" && remaining !== undefined && (unit === "visits" || unit === "points")
@@ -183,11 +169,7 @@ export function buildGuestDraftPrompt(input: GuestDraftInput): GuestDraftPrompt 
     "Rules that cannot be changed:",
     ...[...AI_LOCKED_RULES, ...(onlyPromiseFromFacts ? [AI_PROMISE_RULE] : [])].map((rule, index) => `${index + 1}. ${rule}`),
     "",
-    `Format: answer with JSON only, in the form {"subject": "...", "body": "..."}. The subject is one line under 80 characters. The body is under 900 characters. If there is no first name, greet the guest without one. Do not write anything about unsubscribing; that line is added afterwards.${
-      onlyPromiseFromFacts
-        ? " Keep the paragraph that names the reward or passes on the owner's offer to plain everyday words about how close the guest is or what the owner offered, and name nothing else in it."
-        : ""
-    }`,
+    `Format: answer with JSON only, in the form {"subject": "...", "body": "..."}. The subject is one line under 80 characters. The body is under 900 characters. If there is no first name, greet the guest without one. Do not write anything about unsubscribing; that line is added afterwards.`,
     ...(creativity === undefined ? [] : ["", creativity]),
     "",
     AI_GUEST_DRAFT_LANGUAGE_LINE,
@@ -202,26 +184,30 @@ export function buildGuestDraftPrompt(input: GuestDraftInput): GuestDraftPrompt 
 }
 
 /**
- * Drafts one message for one guest. The draft is checked in code against the facts that
- * were sent; a draft that breaks the rules gets one second attempt and is then thrown
- * away, so the caller falls back to the standard message. Nothing is stored.
+ * Drafts one message for one guest. The draft is checked in code for the few things code can
+ * decide (see findGuestDraftProblem); a draft that fails gets one second attempt and is then
+ * thrown away, so the caller falls back to the standard message. The owner's switch changes
+ * what the model is asked, not this check, which is the same either way. Nothing is stored.
  */
-export async function draftGuestMessage(provider: AiProvider, input: GuestDraftInput, options: AiCallOptions = {}): Promise<GuestMessageDraft> {
-  const { system, prompt, ...context } = buildGuestDraftPrompt(input);
-  const { facts, ownerNote } = context;
+export async function draftGuestMessage(
+  provider: AiProvider,
+  input: GuestDraftInput & { otherRewardNames?: readonly string[] | undefined },
+  options: AiCallOptions = {}
+): Promise<GuestMessageDraft> {
+  const { system, prompt, restaurantName, facts, ownerNote } = buildGuestDraftPrompt(input);
+  const context = { restaurantName, facts, ownerNote, otherRewardNames: input.otherRewardNames };
   const draft = await generateAiObject(
     provider,
     { system, prompt, ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }), ...(options.signal ? { signal: options.signal } : {}) },
     { name: "guest_message", schema: DraftSchema },
-    { check: (candidate) => reviewGuestDraft(candidate, context).problem }
+    { check: (candidate) => findGuestDraftProblem(candidate, context) }
   );
-  const written = { subject: draft.subject.trim(), body: draft.body.trim() };
-  const { promises } = reviewGuestDraft(written, context);
+  const written = { subject: shownLine(draft.subject), body: shownBody(draft.body) };
   return {
     subject: written.subject,
     body: `${written.body}\n\n${AI_GUEST_DRAFT_OPT_OUT_LINE}`,
     facts: guestDraftFactsUsed(written, facts, ownerNote),
-    promisesChecked: promises === "checked",
-    ...(promises === "checked" || promises === "switched_off" ? {} : { promisesUnchecked: { reason: promises, message: AI_PROMISES_UNCHECKED_MESSAGES[promises] } })
+    mentions: guestDraftMentions(written, context),
+    notice: AI_GUEST_DRAFT_NOTICE
   };
 }

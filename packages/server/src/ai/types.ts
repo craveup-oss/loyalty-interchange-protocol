@@ -38,7 +38,7 @@ export interface AiSettings {
   timeoutSeconds?: number | undefined;
   /** Absent means the middle step. */
   creativity?: AiCreativity | undefined;
-  /** Ask for, and check for, nothing promised beyond the guest's facts and the owner's own note. On unless set to false. */
+  /** Tell the model to promise nothing beyond the guest's facts and the owner's own note. It does not change the check in code. On unless set to false. */
   onlyPromiseFromFacts?: boolean | undefined;
   /** Whether the screen lists the facts a draft used. The library returns them either way. */
   showFactsUsed?: boolean | undefined;

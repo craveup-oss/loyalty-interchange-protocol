@@ -1,8 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { termsIn } from "./draft-offer.js";
-import { LINK, MARKUP, PLACEHOLDER, plainText } from "./draft-terms.js";
-import { looksEnglish } from "./draft-language.js";
-import { isEverydayWord } from "./draft-vocabulary.js";
+import { PLACEHOLDER, comparable, linksIn, numbersIn, shownLine } from "./draft-text.js";
 import { AiError } from "./errors.js";
 import { generateAiObject, type AiObjectProblem } from "./structured.js";
 import type { AiCallOptions, AiCreativity, AiProvider } from "./types.js";
@@ -36,13 +33,6 @@ const RISING = /\b(?:up|more|busier|rose|risen|rising|grew|grown|growing|growth|
 const FALLING = /\b(?:down|fewer|less|quieter|slower|drop\w*|fell|fall\w*|decreas\w*|declin\w*|dip\w*|lower|behind|below|worse)\b/i;
 /** A capital letter that does not open a sentence: a name, a dish or a place nobody sent. */
 const NAMED = /(?<=[\p{L}\p{N},;:]\s)(?!I\b)\p{Lu}\p{L}*/u;
-/** Ways a note may open besides an everyday word. Anything else at the start may be a name. */
-const OPENERS = new Set("visits guests steady solid busy quiet slightly things business nicely meanwhile plus another nothing nobody none".split(" "));
-
-function opensWithAName(sentence: string): boolean {
-  const first = /^[^\p{L}\p{N}]*(\p{L}+(?:'\p{L}+)*)/u.exec(sentence)?.[1];
-  return first !== undefined && !isEverydayWord(first) && !OPENERS.has(first.toLowerCase());
-}
 
 function count(value: unknown): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 10_000_000) throw new AiError("malformed");
@@ -82,26 +72,27 @@ export function buildDailyNotePrompt(given: DailyNoteNumbers, creativity?: AiCre
 const unusable = (problem: string): AiObjectProblem => ({ problem, kind: "malformed" });
 
 /**
- * Checks the note in code: one or two clean sentences, no number that was not given (the
- * 7 in "last 7 days" aside), no trend the numbers do not show, no name and no offer.
+ * Checks the note in code for what code can decide: one or two sentences on one line, no
+ * blank or link, no number in digits that was not given (the 7 in "7 days" aside), no rise
+ * or fall the numbers do not show, and no capitalised name in mid-sentence. A number written
+ * out in words, or a name that opens a sentence, is not caught.
  */
 export function findDailyNoteProblem(note: string, given: DailyNoteNumbers): AiObjectProblem | undefined {
   const { visitsLast7Days: now, visitsWeekBefore: before, guestsCloseToReward: close } = onlyTheNumbers(given);
-  const text = plainText(note.trim());
+  if (note.length > AI_DAILY_NOTE_LIMIT * 2) return unusable("Write one or two short sentences on one line.");
+  const shown = note.trim();
+  const text = comparable(shownLine(shown));
   const sentences = text.split(/(?<=[.!?])\s+/).filter((sentence) => sentence !== "");
-  if (text === "" || text.includes("\n") || text.length > AI_DAILY_NOTE_LIMIT || sentences.length > 2) return unusable("Write one or two short sentences on one line.");
-  if (PLACEHOLDER.test(text) || MARKUP.test(text) || LINK.test(text)) return unusable("It left a placeholder, formatting marks or a link in the text. Write plain finished text.");
-  if (!looksEnglish(text)) return unusable("Write the note in English.");
+  if (text === "" || shown.includes("\n") || text.length > AI_DAILY_NOTE_LIMIT || sentences.length > 2) return unusable("Write one or two short sentences on one line.");
+  if (PLACEHOLDER.test(text) || linksIn(text).length > 0) return unusable("It left a placeholder or a link in the text. Write plain finished text.");
 
-  const said = termsIn(text);
   const known = new Set([now, before, Math.abs(now - before), close].map(String));
-  const given7 = ({ value, next }: { value: string; next: string }): boolean => value === "7" && /^days?$/.test(next);
-  if (said.amounts.length > 0 || said.strayMoney || said.numbers.some((number) => !known.has(number.value) && !given7(number)) || said.numberWords.some((value) => !known.has(value))) {
+  const said = numbersIn(text.replace(/\b7[ -]days?\b/gi, " "));
+  if (said.some(({ value, kind }) => kind !== "plain" || !known.has(value))) {
     return unusable("It used a number or a percentage that was not given. Use only the three numbers and the difference between the two visit counts.");
   }
   if ((now <= before && RISING.test(text)) || (now >= before && FALLING.test(text))) return unusable("It described a rise or a fall that the numbers do not show.");
-  if (NAMED.test(text) || sentences.some(opensWithAName)) return unusable("It named a person, a dish or a place. Use only the numbers.");
-  if (said.offers.length > 0) return unusable("It talked about an offer or a price. Describe the numbers and nothing else.");
+  if (NAMED.test(text)) return unusable("It named a person, a dish or a place. Use only the numbers.");
   return undefined;
 }
 
@@ -118,5 +109,5 @@ export async function draftDailyNote(provider: AiProvider, numbers: DailyNoteNum
     { name: "daily_note", schema: NoteSchema },
     { check: ({ note }) => findDailyNoteProblem(note, numbers) }
   );
-  return answer.note.trim();
+  return shownLine(answer.note);
 }

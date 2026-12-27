@@ -1,8 +1,5 @@
-import { numberAsWord, wholeName, wordsOf } from "./draft-terms.js";
-import { contentWords } from "./draft-vocabulary.js";
+import { comparable, wholeName } from "./draft-text.js";
 import type { GuestDraftFacts } from "./guest-draft.js";
-
-const SAYS_IT_IS_WAITING = /\b(?:ready|waiting|earned|to use|redeem\w*|claim\w*)\b/i;
 
 export type GuestDraftFactKey = "first_name" | "visit_count" | "days_since_last_visit" | "reward" | "reward_progress" | "owner_note";
 
@@ -11,6 +8,7 @@ export interface GuestDraftFactUse {
   fact: GuestDraftFactKey;
   label: string;
   value: string;
+  /** Whether the value can be seen in the text as it was sent. A fact put in other words reads as not used. */
   used: boolean;
 }
 
@@ -19,10 +17,10 @@ export interface GuestDraftFactUse {
  * with whether it can be seen in the text. Nothing is listed that was not sent.
  */
 export function guestDraftFactsUsed(draft: { subject: string; body: string }, facts: GuestDraftFacts, ownerNote: string): GuestDraftFactUse[] {
-  const text = `${draft.subject}\n${draft.body}`;
-  const words = new Set(wordsOf(text));
-  const says = (name: string): boolean => wholeName(name).test(text);
-  const counts = (value: number): boolean => new RegExp(`(?<![\\d.,])${value}(?![\\d])`).test(text) || words.has(numberAsWord(value) ?? "\u0000");
+  const text = comparable(`${draft.subject}\n${draft.body}`);
+  const says = (name: string): boolean => wholeName(comparable(name)).test(text);
+  const counts = (value: number): boolean => new RegExp(`(?<![\\d.,])${value}(?!\\d)`).test(text);
+  const noteWords = comparable(ownerNote).toLowerCase().match(/\p{L}{4,}/gu) ?? [];
   const { firstName, visitCount, daysSinceLastVisit, reward } = facts;
   return [
     ...(firstName === undefined ? [] : [{ fact: "first_name" as const, label: "First name", value: firstName, used: says(firstName) }]),
@@ -38,9 +36,9 @@ export function guestDraftFactsUsed(draft: { subject: string; body: string }, fa
             fact: "reward_progress" as const,
             label: "Still to go",
             value: reward.remaining === 0 ? "Ready to use" : `${reward.remaining} ${reward.remaining === 1 ? reward.unit.replace(/s$/, "") : reward.unit}`,
-            used: reward.remaining === 0 ? SAYS_IT_IS_WAITING.test(text) : counts(reward.remaining)
+            used: reward.remaining === 0 ? says(reward.name) : counts(reward.remaining)
           }
         ]),
-    ...(ownerNote === "" ? [] : [{ fact: "owner_note" as const, label: "Your note", value: ownerNote, used: contentWords(ownerNote).some((word) => words.has(word)) }])
+    ...(ownerNote === "" ? [] : [{ fact: "owner_note" as const, label: "Your note", value: ownerNote, used: noteWords.some((word) => text.toLowerCase().includes(word)) }])
   ];
 }

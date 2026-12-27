@@ -26,7 +26,9 @@ function folderEntries(layout: BackupLayout): string[] {
   try {
     return readdirSync(layout.folder);
   } catch (error) {
-    if ((error as { code?: unknown }).code === "ENOENT") return [];
+    // No folder yet, or something else in its place: either way there are no backups.
+    const code = (error as { code?: unknown }).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return [];
     throw error;
   }
 }

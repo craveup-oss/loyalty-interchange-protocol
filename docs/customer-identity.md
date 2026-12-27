@@ -117,18 +117,28 @@ external identity and member attribute, and retains only a pseudonymous
 `loyalty_id` reference so balances and immutable ledger history remain
 auditable. It also deletes the customer profile and consent record, clears
 free-form properties on the member's events, and drops their enrollment event
-from pending webhooks and webhook history. Later profile writes, imports, events,
-and memberships for that member return `409`. Members erased by an earlier version are
-cleaned up at startup. The operation is idempotent and `inspect` reports `erased: true`
+from pending webhooks and webhook history. In message jobs, anything not yet
+sent to the member is marked skipped with `member_erased` and is never sent, the
+connector's error text and retry time are removed from their deliveries, and a
+job whose only recipients were erased loses its `content`. Later profile writes,
+imports, events, and memberships for that member return `409`. Members erased by
+an earlier version are cleaned up at startup. The operation is idempotent and `inspect` reports `erased: true`
 only when that exact minimized state is present.
 
 If the request fails, send it again until `inspect` reports `erased: true`.
 
 Some things stay. Events keep the `event_id`, `idempotency_key`, `source`, and
-`type` you sent, so never put personal details in them. SQLite can keep deleted
-text in unused parts of its file until you run `VACUUM`. If several servers share
-one Postgres database, restart the others after an erasure, because they may
-still hold the enrollment event.
+`type` you sent, so never put personal details in them. A message job keeps the
+member id, the number of attempts, and whether and when a message was delivered.
+It keeps its `content` when any other guest was a recipient, because those words
+were written for the whole segment, and it always keeps its `idempotency_key`,
+`template_id`, and `segment_id`. Segments and campaigns keep their names, the
+member id in a fixed member list, and the member's outcome in past campaign
+runs. So do not name a guest in a message for several guests, or in any of those
+ids and names. SQLite can keep deleted text in unused parts of its file until
+you run `VACUUM`. If several servers share one Postgres database, restart the
+others after an erasure, because they may still hold the enrollment event or a
+message that was waiting for the member.
 
 The application remains responsible for:
 

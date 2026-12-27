@@ -22,6 +22,12 @@
   copies of the enrollment in storage. Startup also cleans up members erased by
   earlier versions, which cannot be undone. Profile writes, imports, events,
   and memberships for an erased member now return `409`.
+- Fix member erasure leaving message jobs untouched. A transactional message
+  that was waiting for an erased member was still sent; now nothing is sent to
+  them, and their deliveries are marked skipped with `member_erased`. Erasure
+  also removes connector error text from their deliveries and the `content` of
+  a job that had no other recipient. Startup cleans up members erased by earlier
+  versions. `members/inspect` reports `erased: true` only once this is saved.
 - Show the OpenRegulars name in the Admin browser tab, sidebar, setup guide, and
   sign-in screen.
 

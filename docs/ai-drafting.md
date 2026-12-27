@@ -68,6 +68,34 @@ The check will not be extended with more wording rules. These are the gaps:
 - **The daily note** is checked for digits, links and blanks only. A number in
   words, or a name at the start of a sentence, is not caught.
 
+## Setting it up
+
+Settings > AI provider holds everything: the switch, the service, its address,
+the model, the API key, how it writes, a monthly limit and a count of requests
+by month. AI is off until an owner or admin switches it on, and it cannot be
+switched on until a model is chosen and, where the service needs one, a key is
+saved. People who can only look see the settings and can change or send nothing.
+
+The server calls the AI service from this screen in three cases only:
+
+- **The list of models.** Asked for when the screen opens with AI on, and on
+  "Get the list of models" otherwise. It sends nothing about the restaurant.
+- **Test connection.** One short fixed question, on a click.
+- **Try it.** One message for a made-up guest of a made-up restaurant, on a
+  click, with AI on. No real guest is involved and nothing is sent to anyone.
+
+Tests and samples count as requests in Usage and against the monthly limit.
+Usage keeps counts only, never what was sent or written.
+
+An API key is saved for one service at one address. Changing either removes the
+key unless a new one arrives in the same save, and a key typed for one service
+is refused if another is saved by then. A saved test is forgotten when the key
+or anything it tested changes.
+
+On a server other people share, set `LIP_AI_PRIVATE_ADDRESSES=false`. The two
+local choices are then switched off, and no address on a private network is
+accepted.
+
 ## The switch "promise nothing beyond the facts"
 
 The switch adds one rule to what the model is asked. It does not change the

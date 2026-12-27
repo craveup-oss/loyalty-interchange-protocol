@@ -49,7 +49,8 @@ The check will not be extended with more wording rules. These are the gaps:
   taken as a link, except when its ending is capitalised like the start of a
   sentence ("Thanks.See"), is not in Latin letters ("пример.рф"), or follows
   parts of one or two characters ("p.ej", "ab.ly"). So "evil.De" and "ab.ly"
-  pass, and a draft with a missing space, such as "soon.see you", is refused
+  pass when written bare. With a path, `https://`, `www.` or an `@` they are
+  refused. A draft with a missing space, such as "soon.see you", is refused
   and written again.
 - **Other rewards.** A one-word reward name such as "Coffee" is an ordinary
   word too, so it is not looked for.

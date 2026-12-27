@@ -133,8 +133,9 @@ const MONEY_WORD =
 const MONEY_AFTER = new RegExp(`^[\\s-]*(?:${MONEY_SIGN}|(?:${MONEY_WORD})(?!\\p{L})|원|유로|달러|엔)`, "iu");
 const MONEY_BEFORE = new RegExp(`(?:${MONEY_SIGN}|(?<!\\p{L})(?:${MONEY_WORD}))\\p{M}*\\s*$`, "iu");
 const PERCENT_AFTER = /^[\s-]*(?:%|(?:percent|per cent|pct|por ciento|pour cent|prozent)(?!\p{L})|퍼센트)/iu;
-const MULTIPLIER = /^(?:\s*(k)(?!\p{L})|(천)|(만)|(억))/iu;
-const TIMES = [1_000, 1_000, 10_000, 100_000_000];
+// After a space, 천, 만 and 억 are multipliers only in front of 원: "41 만 원" is money, "9 만나서" is not.
+const MULTIPLIER = /^(?:\s*(k)(?!\p{L})|(천)|(만)|(억)|\s+(천)(?=\s*원)|\s+(만)(?=\s*원)|\s+(억)(?=\s*원))/iu;
+const TIMES = [1_000, 1_000, 10_000, 100_000_000, 1_000, 10_000, 100_000_000];
 
 const TIME = /(?<![\p{L}\d.,:])(\d{1,2})(?:([:.h])(\d{2}))?(?!\d)(h(?![\p{L}\d]))?\s?(a\.?m\b\.?|p\.?m\b\.?)?/giu;
 const PHONE = /\+?\d(?:[ ().-]{0,2}\d){6,}/g;
@@ -181,7 +182,11 @@ function sharingUnits(text: string, numbers: NumberFound[]): NumberFound[] {
  * number or a date compares by its digits.
  */
 export function numbersIn(text: string): NumberFound[] {
-  const times = timesIn(text);
+  // A sign or unit decides first: "$7:00" and "7:00%" are amounts, never times.
+  const times = timesIn(text).map((time) => {
+    const amount = amountAt(text, time, time.value);
+    return amount.kind === "plain" ? time : amount;
+  });
   const rest = times.reduce(blank, text);
   const phones = [...rest.matchAll(PHONE)].map(({ 0: found, index }) => amountAt(text, { start: index, end: index + found.length }, Number(found.replace(/\D/g, ""))));
   const others = [...phones.reduce(blank, rest).matchAll(NUMBER)].map(({ 0: found, index }) =>
@@ -190,11 +195,13 @@ export function numbersIn(text: string): NumberFound[] {
   return sharingUnits(text, [...times, ...phones, ...others].sort((a, b) => a.start - b.start));
 }
 
-/** Whether a number in a draft is one the owner's note gave. Money and percentages only ever match their own kind. */
+/** Whether a number in a draft is one the owner's note gave. Money and percentages only ever match their own kind; a time matches a time or a plain number. */
 export function givenBy(number: NumberFound, noted: readonly NumberFound[]): boolean {
   if (number.kind === "money" || number.kind === "percent") return noted.some((known) => known.kind === number.kind && known.value === number.value);
   if (number.kind === "time") {
-    return noted.some((known) => (known.kind === "time" ? known.minutes?.some((minute) => number.minutes?.includes(minute)) === true : known.value === number.value));
+    return noted.some((known) =>
+      known.kind === "time" ? known.minutes?.some((minute) => number.minutes?.includes(minute)) === true : known.kind === "plain" && known.value === number.value
+    );
   }
   return noted.some((known) => known.value === number.value);
 }

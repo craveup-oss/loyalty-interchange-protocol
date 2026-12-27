@@ -78,13 +78,17 @@ export interface GuestMessageDraft {
   facts: GuestDraftFactUse[];
   /** True only when this draft was checked for offers, days and items the facts and the owner's note do not hold. */
   promisesChecked: boolean;
-  /** Why it was not checked, in words an owner can be shown. Absent when it was. */
-  promisesUnchecked?: { reason: Exclude<GuestDraftPromiseCheck, "checked">; message: string };
+  /**
+   * Set when the owner's switch is on and the check still could not run, with words an owner
+   * can be shown. Absent when the draft was checked, and when the owner switched the check off.
+   */
+  promisesUnchecked?: { reason: GuestDraftUncheckedReason; message: string };
 }
 
-/** What to tell the owner about a draft that was not checked for promises. */
-export const AI_PROMISES_UNCHECKED_MESSAGES: Record<Exclude<GuestDraftPromiseCheck, "checked">, string> = {
-  switched_off: "This draft was not checked for promises because that check is switched off in Settings. Read it before sending.",
+export type GuestDraftUncheckedReason = Exclude<GuestDraftPromiseCheck, "checked" | "switched_off">;
+
+/** What to tell the owner about a draft the promise check could not read. */
+export const AI_PROMISES_UNCHECKED_MESSAGES: Record<GuestDraftUncheckedReason, string> = {
   draft_not_english: "We could not check this draft for promises because it is not in English. Read it before sending.",
   note_not_english: "We could not check this draft for promises because your note is not in English. Read it before sending."
 };
@@ -145,7 +149,7 @@ export interface GuestDraftPrompt {
 
 /** The draft follows the owner's language. No rule asks for English. */
 const AI_GUEST_DRAFT_LANGUAGE_LINE =
-  "Language: write in the language the owner asks for in the note on how this restaurant sounds. If that note names none, use the language of the owner's note in the data. With no owner's note, use the language the note on how this restaurant sounds is written in.";
+  "Language: if the owner's note in the data asks for a language, write in it. Otherwise, if the note on how this restaurant sounds asks for one, write in that. Otherwise write in the language the owner's note is written in, or with no owner's note, the language the note on how this restaurant sounds is written in.";
 
 /** Builds what is sent. The locked rules come first and the owner's note cannot move them. */
 export function buildGuestDraftPrompt(input: GuestDraftInput): GuestDraftPrompt {
@@ -211,6 +215,6 @@ export async function draftGuestMessage(provider: AiProvider, input: GuestDraftI
     body: `${written.body}\n\n${AI_GUEST_DRAFT_OPT_OUT_LINE}`,
     facts: guestDraftFactsUsed(written, facts, ownerNote),
     promisesChecked: promises === "checked",
-    ...(promises === "checked" ? {} : { promisesUnchecked: { reason: promises, message: AI_PROMISES_UNCHECKED_MESSAGES[promises] } })
+    ...(promises === "checked" || promises === "switched_off" ? {} : { promisesUnchecked: { reason: promises, message: AI_PROMISES_UNCHECKED_MESSAGES[promises] } })
   };
 }

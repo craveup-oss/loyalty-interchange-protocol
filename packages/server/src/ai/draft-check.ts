@@ -1,5 +1,5 @@
 import { ownerOfferIn, termsIn, type DraftTerms, type OwnerOffer } from "./draft-offer.js";
-import { LINK, MARKUP, PLACEHOLDER, READY_TALK, REWARD_TALK, plainText, readsAs, wholeName, wordsOf } from "./draft-terms.js";
+import { LINK, MARKUP, PLACEHOLDER, READY_TALK, REWARD_TALK, plainNumbers, plainText, readsAs, wholeName, wordsOf } from "./draft-terms.js";
 import { noteReadsAsEnglish, readsAsEnglish } from "./draft-language.js";
 import { hasUnexpectedWord } from "./draft-vocabulary.js";
 import type { GuestDraftFacts } from "./guest-draft.js";
@@ -39,16 +39,16 @@ const MARKER = "\u0000";
 
 /**
  * Whether every number in the draft is one the facts or the owner's note gave, used as it
- * was given. In a draft that cannot be read, a number from the note may sit beside any word
- * and counts written as words are not looked for.
+ * was given. Where the draft or the note is not in English, a number from the note may sit
+ * beside any word, because other languages join a number to the word after it differently.
  */
-function numbersHold(draft: DraftTerms, offer: OwnerOffer, facts: GuestDraftFacts, readable: boolean): boolean {
+function numbersHold(draft: DraftTerms, offer: OwnerOffer, facts: GuestDraftFacts, sameWordAfter: boolean): boolean {
   const known = new Set([facts.visitCount, facts.daysSinceLastVisit, facts.reward?.remaining].filter((value) => value !== undefined).map(String));
-  const inNote = ({ value, next }: { value: string; next: string }): boolean => offer.numbers.some((given) => given.value === value && (!readable || given.next === next));
+  const inNote = ({ value, next }: { value: string; next: string }): boolean => offer.numbers.some((given) => given.value === value && (!sameWordAfter || given.next === next));
   return (
     draft.amounts.every((amount) => offer.amounts.includes(amount)) &&
     draft.numbers.every((number) => known.has(number.value) || inNote(number)) &&
-    (!readable || draft.numberWords.every((value) => known.has(value) || offer.numberWords.includes(value)))
+    draft.numberWords.every((value) => known.has(value) || offer.numberWords.includes(value))
   );
 }
 
@@ -71,24 +71,27 @@ function namesSomethingElse(text: string, promiseWords: readonly string[], allow
  * must match the facts, and an offer from the owner's note must come through unchanged.
  * With the switch on, the draft may also promise nothing of its own.
  *
- * The words these checks look for are English. A draft in another language is never refused
- * for that: it is held to the checks that need no words (clean text, numbers and amounts)
- * and reported as not checked for promises, so the owner is told to read it.
+ * Numbers and amounts are compared in any language and any digits. The words these checks
+ * look for are English, and they are looked for in every draft, so English wording that
+ * breaks a rule is refused wherever it stands. A draft in another language is never refused
+ * for its language, but a promise made in that language's own words cannot be seen. Such a
+ * draft is reported as not checked for promises, so the owner is told to read it.
  */
 export function reviewGuestDraft(draft: { subject: string; body: string }, context: GuestDraftCheckContext): GuestDraftReview {
-  const { restaurantName, facts } = context;
-  const reward = facts.reward;
+  const restaurantName = plainNumbers(context.restaurantName);
+  const reward = context.facts.reward === undefined ? undefined : { ...context.facts.reward, name: plainNumbers(context.facts.reward.name) };
+  const firstName = plainNumbers(context.facts.firstName ?? "");
+  const ownerNote = plainNumbers(context.ownerNote ?? "");
   const ownerNames = [restaurantName, reward?.name ?? ""];
-  const ownerNote = context.ownerNote ?? "";
-  const whole = `${draft.subject.trim()}\n${draft.body.trim()}`.replace(/[\u2018\u2019]/g, "'");
+  const whole = plainNumbers(`${draft.subject.trim()}\n${draft.body.trim()}`).replace(/[\u2018\u2019]/g, "'");
   const text = plainText(whole, ownerNames);
 
-  const ownerWords = new Set(wordsOf([ownerNote, facts.firstName ?? "", reward?.unit ?? ""].join(" ")));
+  const ownerWords = new Set(wordsOf([ownerNote, firstName, reward?.unit ?? ""].join(" ")));
   const draftReadable = readsAsEnglish(text, ownerWords);
   const noteReadable = noteReadsAsEnglish(ownerNote);
   const switchedOn = context.onlyPromiseFromFacts !== false;
   const promises = !switchedOn ? "switched_off" : !draftReadable ? "draft_not_english" : !noteReadable ? "note_not_english" : "checked";
-  const problem = problemIn(draft, { whole, text, ownerNames, ownerNote, facts, restaurantName, readable: draftReadable && noteReadable, noteReadable, switchedOn });
+  const problem = problemIn(draft, { whole, text, ownerNames, ownerNote, ownerWords, facts: context.facts, reward, restaurantName, draftReadable, noteReadable, switchedOn });
   return problem === undefined ? { promises } : { problem, promises };
 }
 
@@ -97,21 +100,25 @@ export function findGuestDraftProblem(draft: { subject: string; body: string }, 
   return reviewGuestDraft(draft, context).problem;
 }
 
+/** A draft and what it is held against, with digits and look-alike letters made plain. */
 interface DraftReading {
   whole: string;
+  /** The whole text without the owner's own names. */
   text: string;
   ownerNames: string[];
   ownerNote: string;
+  /** Every word of the note, the guest's first name and the reward's unit. */
+  ownerWords: ReadonlySet<string>;
   facts: GuestDraftFacts;
+  reward: GuestDraftFacts["reward"];
   restaurantName: string;
-  /** Whether the draft and the note are both in English, so the checks that read words can run. */
-  readable: boolean;
+  draftReadable: boolean;
   noteReadable: boolean;
   switchedOn: boolean;
 }
 
 function problemIn(draft: { subject: string; body: string }, reading: DraftReading): GuestDraftProblem | undefined {
-  const { whole, text, ownerNames, facts, restaurantName, readable } = reading;
+  const { whole, text, reward, draftReadable, noteReadable } = reading;
   const subject = draft.subject.trim();
   const body = draft.body.trim();
   if (subject === "" || body === "" || subject.includes("\n") || subject.length > AI_GUEST_DRAFT_SUBJECT_LIMIT || body.length > AI_GUEST_DRAFT_BODY_LIMIT) {
@@ -120,15 +127,11 @@ function problemIn(draft: { subject: string; body: string }, reading: DraftReadi
   if (PLACEHOLDER.test(whole) || MARKUP.test(whole)) return rejected("It left a placeholder or formatting marks in the text. Write plain finished text.");
   if (LINK.test(whole)) return rejected("It included a link or an address. Leave those out.");
 
-  const reward = facts.reward;
   const said = termsIn(text);
-  const offer = ownerOfferIn(reading.ownerNote, ownerNames);
-  if (!numbersHold(said, offer, facts, readable)) return rejected("It used a number, a price or a percentage that is not in the facts or the owner's note. Use only the ones given, exactly as given.");
-  if (!readable) {
-    const missing = reading.noteReadable ? [...new Set(offer.amounts)].filter((amount) => !said.amounts.includes(amount)) : [];
-    return missing.length > 0 ? changed(missing) : undefined;
+  const offer = ownerOfferIn(reading.ownerNote, reading.ownerNames);
+  if (!numbersHold(said, offer, reading.facts, draftReadable && noteReadable)) {
+    return rejected("It used a number, a price or a percentage that is not in the facts or the owner's note. Use only the ones given, exactly as given.");
   }
-
   if (readsAs(REWARD_TALK, text)) {
     if (reward === undefined) return rejected("It talked about a reward, but the facts have none. Do not mention rewards.");
     if (!wholeName(reward.name).test(whole)) return rejected("It talked about a reward without using the reward's exact name from the facts.");
@@ -142,20 +145,22 @@ function problemIn(draft: { subject: string; body: string }, reading: DraftReadi
       return rejected("It mentioned a price, a discount, a free item or another offer that is not in the facts or the owner's note. Remove it.");
     }
     if (said.days.some((day) => !offer.days.includes(day))) return rejected("It mentioned a day, a date or a deadline that is not in the facts or the owner's note. Remove it.");
-    const marked = plainText(reward === undefined ? whole : whole.replace(wholeName(reward.name), MARKER), [restaurantName]);
-    const allowed = new Set([...offer.words, ...wordsOf(facts.firstName ?? ""), ...wordsOf(reward?.unit ?? "")]);
-    if (namesSomethingElse(marked, [...offer.amounts, ...offer.offers, ...offer.days], allowed)) {
+    // The list of allowed words is English and the owner's note: it can only be held against a draft when both are English.
+    const marked = plainText(reward === undefined ? whole : whole.replace(wholeName(reward.name), MARKER), [reading.restaurantName]);
+    if (draftReadable && noteReadable && namesSomethingElse(marked, [...offer.amounts, ...offer.offers, ...offer.days], reading.ownerWords)) {
       return rejected(
         "It named something beside the reward or the offer that is not in the facts or the owner's note. In the paragraph about the reward or the offer, say only how close the guest is, that the reward is waiting, or what the owner offered, in plain everyday words."
       );
     }
   }
 
-  const missing = offer.mustAppear.filter((term) => ![...said.amounts, ...said.offers, ...said.days].includes(term));
-  return missing.length > 0 ? changed(missing) : undefined;
+  // What a note asks for can only be told when the note can be read, and its words only looked for in an English draft.
+  const required = !noteReadable ? [] : draftReadable ? offer.mustAppear : [...new Set(offer.amounts)];
+  const missing = required.filter((term) => ![...said.amounts, ...said.offers, ...said.days].includes(term));
+  return missing.length === 0
+    ? undefined
+    : {
+        kind: "offer_changed",
+        problem: `It changed or left out the offer in the owner's note. Pass the offer on in the owner's own words, with the same amounts and days. Use these exactly: ${missing.join(", ")}.`
+      };
 }
-
-const changed = (missing: readonly string[]): GuestDraftProblem => ({
-  kind: "offer_changed",
-  problem: `It changed or left out the offer in the owner's note. Pass the offer on in the owner's own words, with the same amounts and days. Use these exactly: ${missing.join(", ")}.`
-});

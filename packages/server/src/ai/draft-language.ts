@@ -14,8 +14,9 @@ const ENGLISH_ONLY = new Set(
   much many each yet too take cheers welcome`.split(/\s+/)
 );
 
-const FEWEST_WORDS = 4;
-const ENGLISH_ONLY_SHARE = 0.15;
+const FEWEST_WORDS_IN_A_NOTE = 4;
+const FEWEST_WORDS_IN_A_SENTENCE = 2;
+const ENGLISH_ONLY_SHARE = 0.1;
 const EVERYDAY_SHARE = 0.5;
 const EVERYDAY_SHARE_IN_A_SENTENCE = 1 / 3;
 const NOTE_ENGLISH_ONLY_SHARE = 0.2;
@@ -35,8 +36,8 @@ const share = (words: readonly string[], test: (word: string) => boolean): numbe
  *
  * A text reads as English when it has no word in another script that the owner did not
  * type, few accented letters, enough words that only English uses, half its words everyday
- * English, and no sentence of four words or more that is mostly something else. A shorter
- * sentence in another Latin-script language is not noticed.
+ * English, and no sentence of two words or more that is mostly something else. One word of
+ * another Latin-script language, or a few inside an English sentence, are not noticed.
  */
 export function readsAsEnglish(text: string, known: ReadonlySet<string> = new Set()): boolean {
   const all = wordsOf(text);
@@ -47,7 +48,7 @@ export function readsAsEnglish(text: string, known: ReadonlySet<string> = new Se
   if (share(words, isEnglishOnly) < ENGLISH_ONLY_SHARE || share(words, isEnglish) < EVERYDAY_SHARE) return false;
   return text.split(/(?<=[.!?;:])\s+|\n+/).every((sentence) => {
     const inSentence = wordsOf(sentence).filter((word) => !inAnotherScript(word));
-    return inSentence.length < FEWEST_WORDS || share(inSentence, isEnglish) >= EVERYDAY_SHARE_IN_A_SENTENCE;
+    return inSentence.length < FEWEST_WORDS_IN_A_SENTENCE || share(inSentence, isEnglish) >= EVERYDAY_SHARE_IN_A_SENTENCE;
   });
 }
 
@@ -61,7 +62,7 @@ export function noteReadsAsEnglish(note: string): boolean {
   const words = wordsOf(note);
   if (words.length === 0) return true;
   if (share(words, beyondPlainLetters) > OTHER_WORDS_SHARE_IN_NOTE) return false;
-  return words.length < FEWEST_WORDS || share(words, isEnglishOnly) >= NOTE_ENGLISH_ONLY_SHARE || readsAs(OFFER, note) || readsAs(WHEN, note);
+  return words.length < FEWEST_WORDS_IN_A_NOTE || share(words, isEnglishOnly) >= NOTE_ENGLISH_ONLY_SHARE || readsAs(OFFER, note) || readsAs(WHEN, note);
 }
 
 const COMMON = new Set("the you your to a and we is in for of it at us our see be are have with from this that on hi hello dear soon visit visits back again been since come by".split(" "));

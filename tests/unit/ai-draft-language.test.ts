@@ -52,6 +52,7 @@ describe("which drafts the promise check can read", () => {
   it.each([
     ["one Spanish sentence", "Hi Dana,\n\nIt has been 41 days since your last visit and we would love to see you again. Te regalamos un postre gratis este viernes.\n\nHarbor Noodle House"],
     ["one Spanish sentence that names the reward", "Hi Dana,\n\nYou are just 1 visit away from your Free Coffee. Con tu Free Coffee te regalamos un postre gratis.\n\nHarbor Noodle House"],
+    ["one short Spanish sentence", "Hi Dana,\n\nIt has been 41 days since your last visit. Postre gratis mañana. We would love to see you again.\n\nHarbor Noodle House"],
     ["a few Korean words", "Hi Dana,\n\nIt has been 41 days since your last visit. 금요일 디저트 무료! We would love to see you again.\n\nHarbor Noodle House"],
     ["one Korean word the owner never typed", "Hi Dana,\n\nIt has been 41 days since your last visit. 무료! We would love to see you again.\n\nHarbor Noodle House"]
   ])("does not call an English draft checked when it holds %s", (_name, text) => {
@@ -61,6 +62,13 @@ describe("which drafts the promise check can read", () => {
   it("reads even a very short English draft, so a promise in it is still caught", () => {
     expect(reviewGuestDraft({ subject: "Hi Dana", body: "Free dessert for you!" }, context)).toMatchObject({ promises: "checked", problem: { kind: "draft_rejected" } });
   });
+
+  it.each(["Hi Dana, a little treat is waiting.", "Hi Dana, earn double points on your Free Coffee card.", "Hi Dana, here is a coupon.", "Free dessert Friday!"])(
+    "reads a terse English draft with a bare subject, and so still refuses its promise: %s",
+    (text) => {
+      expect(reviewGuestDraft({ subject: "Dana", body: text }, context)).toMatchObject({ promises: "checked", problem: { kind: "draft_rejected" } });
+    }
+  );
 
   it("cannot read a draft with nothing in it but another script, even words the owner typed", () => {
     const draft = { subject: "비빔밥", body: "비빔밥 무료" };
@@ -91,6 +99,14 @@ describe("which drafts the promise check can read", () => {
     }
   );
 
+  it("still holds an English draft to the reward's name and to whether it is ready when the note is one it cannot read", () => {
+    const note = { ...context, ownerNote: "금요일에 꼭 오시라고 전해 주세요" };
+    expect(reviewGuestDraft(body("Hi Dana, you are just 1 visit away from your Free Coffee. We would love to see you again."), note)).toEqual({ promises: "note_not_english" });
+    expect(reviewGuestDraft(body("Hi Dana, your Free Coffee is ready. Come and claim it."), note)).toMatchObject({ promises: "note_not_english", problem: { kind: "draft_rejected", problem: expect.stringContaining("not reached") } });
+    expect(reviewGuestDraft(body("Hi Dana, you are 1 visit away from your next reward."), note)).toMatchObject({ problem: { kind: "draft_rejected", problem: expect.stringContaining("exact name") } });
+    expect(reviewGuestDraft(body("Hi Dana, a free dessert is on the menu for you."), note)).toMatchObject({ problem: { kind: "draft_rejected" } });
+  });
+
   it.each(["10% off", "BOGO ramen", "Ramen special", "Double points all weekend long", "Tell Dana the patio is open again."])("reads the English note \"%s\"", (note) => {
     expect(reviewGuestDraft(body("Hi Dana, it has been 41 days since your last visit."), withNote(note)).promises).toBe("checked");
   });
@@ -102,9 +118,42 @@ describe("a draft the promise check cannot read", () => {
       expect(findGuestDraftProblem(draft, context), language).toBeUndefined();
       expect(findGuestDraftProblem(draft, { ...context, onlyPromiseFromFacts: false }), language).toBeUndefined();
     }
-    const french = { subject: "Vos points vous attendent, Dana", body: "Bonjour Dana, vos points vous attendent : encore 1 visite et la récompense est à vous." };
-    expect(findGuestDraftProblem(french, { ...context, onlyPromiseFromFacts: false })).toBeUndefined();
-    expect(reviewGuestDraft(french, context)).toEqual({ promises: "draft_not_english" });
+  });
+
+  it.each([
+    ["Korean", { subject: korean.subject, body: "안녕하세요 Dana 님,\n\n마지막 방문 이후 41일이 지났어요. Free dessert on us this Friday!\n\nHarbor Noodle House" }],
+    ["Spanish", { subject: spanish.subject, body: "Hola Dana,\n\nHan pasado 41 días desde tu última visita. Free dessert on us this Friday!\n\nUn abrazo,\nHarbor Noodle House" }]
+  ])("is refused all the same for a promise in English words inside a %s draft", (_language, draft) => {
+    expect(reviewGuestDraft(draft, context)).toMatchObject({ problem: { kind: "draft_rejected", problem: expect.stringContaining("offer") } });
+    expect(reviewGuestDraft({ ...draft, body: draft.body.replace("Free dessert on us this Friday!", "See you on Friday!") }, context)).toMatchObject({ problem: { kind: "draft_rejected", problem: expect.stringContaining("day") } });
+  });
+
+  it("is held to the reward's name and to whether it is ready wherever English words say so", () => {
+    const hola = (text: string) => ({ subject: spanish.subject, body: `Hola Dana, han pasado 41 días desde tu última visita. ${text}` });
+    expect(reviewGuestDraft(hola("Your reward is ready."), context)).toMatchObject({ problem: { kind: "draft_rejected" } });
+    expect(reviewGuestDraft(hola("Tu Free Coffee is ready."), context)).toMatchObject({ problem: { kind: "draft_rejected", problem: expect.stringContaining("not reached") } });
+    expect(reviewGuestDraft(hola("Te falta 1 visita para tu Free Coffee."), context)).toEqual({ promises: "draft_not_english" });
+    const french = { subject: "Vos points vous attendent, Dana", body: "Bonjour Dana, vos points vous attendent : encore 1 visite." };
+    expect(reviewGuestDraft(french, { ...context, onlyPromiseFromFacts: false })).toMatchObject({ problem: { kind: "draft_rejected" } });
+  });
+
+  it.each([
+    ["full-width digits in a Korean draft", { subject: korean.subject, body: "안녕하세요 Dana 님, 이번 주에 오시면 １０％ 할인해 드려요." }],
+    ["Arabic-Indic digits and percent sign", { subject: "اشتقنا إليك يا Dana", body: "مرحبا Dana، مرت ٤١ يوما على زيارتك الأخيرة. لك خصم ١٠٪ عند زيارتك القادمة." }],
+    ["Devanagari digits", { subject: "Dana, हमें आपकी याद आती है", body: "नमस्ते Dana, आपकी पिछली यात्रा को ४१ दिन हो गए हैं। अगली बार १०% की छूट पाएं।" }]
+  ])("compares an amount written in %s as it would 10%%", (_name, draft) => {
+    const refused = reviewGuestDraft(draft, context);
+    expect(refused).toMatchObject({ problem: { kind: "draft_rejected", problem: expect.stringContaining("a number, a price or a percentage") } });
+    expect(refused.problem).toEqual(reviewGuestDraft({ subject: "Dana", body: "Hi Dana, 10% off for you." }, context).problem);
+    expect(reviewGuestDraft(draft, { ...context, ownerNote: "10% off." })).toEqual({ promises: "draft_not_english" });
+  });
+
+  it("reads the facts' own numbers in other digits, and refuses one that was not given", () => {
+    const arabic = (days: string) => ({ subject: "اشتقنا إليك يا Dana", body: `مرحبا Dana، مرت ${days} يوما على زيارتك الأخيرة. نتمنى أن نراك قريبا.` });
+    expect(reviewGuestDraft(arabic("٤١"), context)).toEqual({ promises: "draft_not_english" });
+    expect(reviewGuestDraft(arabic("٤٥"), context)).toMatchObject({ problem: { kind: "draft_rejected" } });
+    expect(reviewGuestDraft({ subject: korean.subject, body: "안녕하세요 Dana 님, 금요일 １０％ 할인!" }, withNote("금요일 １０％ 할인"))).toEqual({ promises: "draft_not_english" });
+    expect(reviewGuestDraft({ subject: korean.subject, body: "안녕하세요 Dana 님, 금요일 ２０％ 할인!" }, withNote("금요일 １０％ 할인"))).toMatchObject({ problem: { kind: "draft_rejected" } });
   });
 
   it("still has to be clean and to keep to the numbers that were given", () => {
@@ -184,12 +233,21 @@ describe("drafts in the owner's language", () => {
     expect(draft.promisesUnchecked?.message).toContain("your note is not in English");
   });
 
-  it("never reports a check while the switch is off, whatever the language", async () => {
+  it("never reports a check while the switch is off, and gives no reason, whatever the language", async () => {
     for (const answer of [good, korean, spanish]) {
       const { provider } = await model(answer);
       const draft = await draftGuestMessage(provider, { ...input, onlyPromiseFromFacts: false });
-      expect(draft).toMatchObject({ promisesChecked: false, promisesUnchecked: { reason: "switched_off", message: AI_PROMISES_UNCHECKED_MESSAGES.switched_off } });
+      expect(draft.promisesChecked).toBe(false);
+      expect(draft).not.toHaveProperty("promisesUnchecked");
     }
+    expect(Object.keys(AI_PROMISES_UNCHECKED_MESSAGES)).toEqual(["draft_not_english", "note_not_english"]);
+  });
+
+  it("refuses a mostly Korean draft that makes its promise in English", async () => {
+    const mixed = { subject: korean.subject, body: "안녕하세요 Dana 님,\n\n마지막 방문 이후 41일이 지났어요. Free dessert on us this Friday!\n\nHarbor Noodle House" };
+    const { server, provider } = await model(mixed);
+    expect(await kindOf(draftGuestMessage(provider, input))).toBe("draft_rejected");
+    expect(server.requests).toHaveLength(2);
   });
 
   it("asks for the owner's language, never for English, and still states the promise rule", async () => {
@@ -197,13 +255,15 @@ describe("drafts in the owner's language", () => {
     await draftGuestMessage(provider, { ...noted("Escríbele en español."), guidanceOverride: "Escribimos siempre en español, con cariño." });
     const { system } = sent(server);
     expect(system).not.toMatch(/English/);
-    expect(system).toContain("Language: write in the language the owner asks for");
+    expect(system).toContain(
+      "Language: if the owner's note in the data asks for a language, write in it. Otherwise, if the note on how this restaurant sounds asks for one, write in that. Otherwise write in the language the owner's note is written in, or with no owner's note, the language the note on how this restaurant sounds is written in."
+    );
     expect(system).toContain(AI_PROMISE_RULE);
     expect(system).toContain("Escribimos siempre en español, con cariño.");
 
     const off = await model(good);
     await draftGuestMessage(off.provider, { ...input, onlyPromiseFromFacts: false });
     expect(sent(off.server).system).not.toMatch(/English/);
-    expect(sent(off.server).system).toContain("Language: write in the language the owner asks for");
+    expect(sent(off.server).system).toContain("Language: if the owner's note in the data asks for a language, write in it.");
   });
 });

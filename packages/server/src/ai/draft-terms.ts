@@ -6,7 +6,7 @@ export const MARKUP = /\*\*|__|`|^#{1,6}\s|\]\(/m;
 export const LINK = /https?:\/\/|\bwww\.|\S@\S/i;
 export const MONEY = /[$€£¥₩%]/;
 /** A price or a percentage: a number together with its sign, read as one unit. */
-export const AMOUNT = /[$€£¥₩]\s?\d[\d,.]*|\d[\d,.]*\s?(?:%|percent\b|per cent\b)/gi;
+export const AMOUNT = /[$€£¥₩]\s?\d[\d,.]*|\d[\d,.]*\s?(?:[%$€£¥₩]|percent\b|per cent\b)/gi;
 /** Any other number, with the word that follows it. */
 export const NUMBER = /(\d[\d,.]*)(?:\s*(\p{L}+))?/gu;
 /** Everyday phrases that contain an offer or deadline word without meaning one. */
@@ -25,6 +25,25 @@ const NUMBER_WORDS = ["two", "three", "four", "five", "six", "seven", "eight", "
 export const NUMBER_WORD = new RegExp(`\\b(?:${NUMBER_WORDS.join("|")})\\b`, "gi");
 export const numberWordValue = (word: string): string => String(NUMBER_WORDS.indexOf(word.toLowerCase()) + 2);
 export const numberAsWord = (value: number): string | undefined => NUMBER_WORDS[value - 2];
+
+const isDigit = (codePoint: number): boolean => /^\p{Nd}$/u.test(String.fromCodePoint(codePoint));
+
+/** A digit of any script as 0 to 9. Each script's ten digits sit side by side, in order from zero. */
+function plainDigit(digit: string): string {
+  const codePoint = digit.codePointAt(0) ?? 0;
+  let below = 0;
+  while (below < 60 && isDigit(codePoint - below - 1)) below += 1;
+  return String(below % 10);
+}
+
+/**
+ * The text with every script's digits and percent signs as the plain ones, and full-width
+ * and other look-alike letters as the usual ones. A number or an amount can be compared in
+ * any language, but only once it is written one way.
+ */
+export function plainNumbers(text: string): string {
+  return text.normalize("NFKC").replace(/\p{Nd}/gu, plainDigit).replace(/\u066A/g, "%");
+}
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

@@ -6,7 +6,7 @@ export type GoogleRedirectUriCheck =
   | { ok: false; problem: string; fix: string };
 
 /** Where Google sends the owner back, under the address they use to open Admin. */
-export const GOOGLE_CALLBACK_PATH = "/admin/api/v1/google/callback";
+export const GOOGLE_CALLBACK_PATH = "/admin/api/v1/connect/google/callback";
 
 /** Endings that are never on the public suffix list, which Google requires. */
 const PRIVATE_ENDINGS = [".local", ".localdomain", ".internal", ".lan", ".home.arpa", ".localhost", ".test", ".example", ".invalid"];

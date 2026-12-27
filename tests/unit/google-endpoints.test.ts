@@ -59,11 +59,11 @@ describe("Google hosts", () => {
 describe("the address Google sends the owner back to", () => {
   it("accepts HTTPS on a domain name and loopback addresses", () => {
     for (const uri of [
-      "https://rewards.example.com/admin/api/v1/google/callback",
-      "http://localhost:8080/admin/api/v1/google/callback",
-      "http://127.0.0.1:8080/admin/api/v1/google/callback",
-      "http://[::1]:8080/admin/api/v1/google/callback",
-      "https://localhost/admin/api/v1/google/callback"
+      "https://rewards.example.com/admin/api/v1/connect/google/callback",
+      "http://localhost:8080/admin/api/v1/connect/google/callback",
+      "http://127.0.0.1:8080/admin/api/v1/connect/google/callback",
+      "http://[::1]:8080/admin/api/v1/connect/google/callback",
+      "https://localhost/admin/api/v1/connect/google/callback"
     ]) {
       expect(checkGoogleRedirectUri(uri), uri).toEqual({ ok: true, uri });
     }
@@ -71,17 +71,17 @@ describe("the address Google sends the owner back to", () => {
 
   it("explains what to fix for an address Google would refuse", () => {
     const cases: Array<[string, RegExp]> = [
-      ["http://rewards.example.com/admin/api/v1/google/callback", /https/i],
-      ["https://203.0.113.10/admin/api/v1/google/callback", /domain name/i],
-      ["http://192.168.1.20:3000/admin/api/v1/google/callback", /domain name/i],
-      ["https://[2001:db8::1]/admin/api/v1/google/callback", /domain name/i],
-      ["https://rewards.local/admin/api/v1/google/callback", /public/i],
-      ["https://rewards/admin/api/v1/google/callback", /public/i],
-      ["https://owner@rewards.example.com/admin/api/v1/google/callback", /user name/i],
-      ["https://rewards.example.com/admin/api/v1/google/callback#done", /#/],
+      ["http://rewards.example.com/admin/api/v1/connect/google/callback", /https/i],
+      ["https://203.0.113.10/admin/api/v1/connect/google/callback", /domain name/i],
+      ["http://192.168.1.20:3000/admin/api/v1/connect/google/callback", /domain name/i],
+      ["https://[2001:db8::1]/admin/api/v1/connect/google/callback", /domain name/i],
+      ["https://rewards.local/admin/api/v1/connect/google/callback", /public/i],
+      ["https://rewards/admin/api/v1/connect/google/callback", /public/i],
+      ["https://owner@rewards.example.com/admin/api/v1/connect/google/callback", /user name/i],
+      ["https://rewards.example.com/admin/api/v1/connect/google/callback#done", /#/],
       ["https://rewards.example.com/admin/../google/callback", /\.\./],
       ["https://rewards.example.com/admin/%2e%2e/callback", /\.\./],
-      ["https://*.example.com/admin/api/v1/google/callback", /\*/],
+      ["https://*.example.com/admin/api/v1/connect/google/callback", /\*/],
       ["ftp://rewards.example.com/callback", /https/i],
       ["rewards.example.com/callback", /full address/i],
       ["", /full address/i]

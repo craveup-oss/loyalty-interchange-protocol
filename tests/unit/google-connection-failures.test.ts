@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GoogleConnection, GoogleConnectorError, type GoogleConnectionStatus } from "@loyalty-interchange/server";
 import { FakeGoogle, MemorySecretStore, MemorySettingsStore } from "./google-fakes.js";
 
-const REDIRECT = "http://127.0.0.1:8080/admin/api/v1/google/callback";
+const REDIRECT = "http://127.0.0.1:8080/admin/api/v1/connect/google/callback";
 const BY_HAND = /end it yourself.*Google Account/;
 
 describe("when a Google connection cannot be saved or ended cleanly", () => {

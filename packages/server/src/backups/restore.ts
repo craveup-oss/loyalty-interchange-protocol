@@ -95,10 +95,11 @@ export async function restoreBackup(input: {
   if (!statSync(backupPath, { throwIfNoEntry: false })?.isFile()) {
     throw new BackupError(`There is no backup file at ${backupPath}.`);
   }
+  const existed = existsSync(resolve(input.databasePath));
   const release = claim(input.databasePath);
+  // The lock creates a missing database file, so the layout is read after it.
+  const layout = backupLayout(input.databasePath);
   try {
-    // The lock creates a missing database file, so the layout is read after it.
-    const layout = backupLayout(input.databasePath);
     if (realpathSync(backupPath) === layout.databasePath) {
       throw new BackupError(`${backupPath} is the database itself, not a backup of it.`);
     }
@@ -122,6 +123,12 @@ export async function restoreBackup(input: {
       ...(made ? { backup_created_at: made.createdAt.toISOString() } : {}),
       previous
     };
+  } catch (error) {
+    // A failed restore onto a new path must not leave the lock's empty file posing as a database.
+    if (!existed && statSync(layout.databasePath, { throwIfNoEntry: false })?.size === 0) {
+      rmSync(layout.databasePath, { force: true });
+    }
+    throw error;
   } finally {
     release();
   }

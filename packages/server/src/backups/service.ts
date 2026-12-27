@@ -150,14 +150,18 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
       if (!layout || !record) throw new BackupError("There is no backup with that name.");
       return { record, stream: createReadStream(join(layout.folder, record.name)) };
     },
-    status: () => unsupported() ?? describeBackups({
-      backups: listBackups(layout!),
-      settings,
-      now: now(),
-      folder: layout!.folder,
-      ...(nextRunAt ? { nextRunAt } : {}),
-      ...(lastFailure(layout!) ? { lastFailure: lastFailure(layout!)! } : {})
-    }),
+    status: () => {
+      if (!layout) return unsupported()!;
+      const failure = lastFailure(layout);
+      return describeBackups({
+        backups: listBackups(layout),
+        settings,
+        now: now(),
+        folder: layout.folder,
+        ...(nextRunAt ? { nextRunAt } : {}),
+        ...(failure ? { lastFailure: failure } : {})
+      });
+    },
     settings: () => ({ ...settings }),
     updateSettings: (change) => {
       settings = backupSettings(change, settings);

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, renameSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { copySqliteDatabase, verifySqliteStateDatabase } from "@loyalty-interchange/storage-sqlite";
 import { backupRecord, removeDatabaseFile, unfinishedBackupName, type BackupRecord } from "./files.js";
@@ -85,7 +85,12 @@ export async function createBackup(layout: BackupLayout, options: CreateBackupOp
     }
     chmodSync(unfinished, OWNER_ONLY_FILE);
     const name = reserveName(layout, options);
-    renameSync(unfinished, join(layout.folder, name));
+    try {
+      renameSync(unfinished, join(layout.folder, name));
+    } catch (error) {
+      rmSync(join(layout.folder, name), { force: true });
+      throw error;
+    }
     return backupRecord(layout, name)!;
   } catch (error) {
     if (unfinished) removeDatabaseFile(unfinished);

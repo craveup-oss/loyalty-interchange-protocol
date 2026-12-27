@@ -181,10 +181,10 @@ function consentOf(profile: Profile | undefined, recorded: unknown): boolean | u
   return answers.length > 0 ? answers.every(Boolean) : undefined;
 }
 
-const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
+const text = (value: unknown) => typeof value === "number" ? String(value) : typeof value === "string" && value ? value : undefined;
 const contactOf = ({ member }: Member, profile: Profile | undefined) => ({
-  email: profile?.email ?? text(member.attributes?.email),
-  phone: profile?.phone ?? text(member.attributes?.phone),
+  email: profile?.email || text(member.attributes?.email),
+  phone: profile?.phone || text(member.attributes?.phone),
   consent: consentOf(profile, member.attributes?.marketing_consent)
 });
 
@@ -198,8 +198,15 @@ function profileFinder({ customer_data: { profiles } }: GuestSnapshot): (guest: 
 export function refusedContacts(snapshot: GuestSnapshot): RefusedContacts {
   const profileOf = profileFinder(snapshot);
   const contacts = snapshot.members.map((guest) => {
-    const { email, phone, consent } = contactOf(guest, profileOf(guest));
-    return { id: guest.member.member_id, consent, emails: addressesIn(email), phones: numbersIn(phone) };
+    const { member_id: id, attributes } = guest.member;
+    const profile = profileOf(guest);
+    // Both records count, because either can hold the address or number a guest gave with their no.
+    return {
+      id,
+      consent: consentOf(profile, attributes?.marketing_consent),
+      emails: [...addressesIn(profile?.email), ...addressesIn(text(attributes?.email))],
+      phones: [...numbersIn(profile?.phone), ...numbersIn(text(attributes?.phone))]
+    };
   });
   const saidNo = contacts.filter(({ consent }) => consent === false);
   const emails = new Set(saidNo.flatMap((contact) => contact.emails));

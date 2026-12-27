@@ -120,7 +120,7 @@ describe("a no at the same contact, typed another way", () => {
     ["555 010 0141", "\uFF15\uFF15\uFF15 \uFF10\uFF11\uFF10 \uFF10\uFF11\uFF14\uFF11"],
     ...["\u2013", "\u2014", "\u2011", "\u2010", "\u2212", "\u00B7", "\u2022", "/", "_", "*", "~", ", "].map((mark) => ["+1 555 010 0141", ["555", "010", "0141"].join(mark)]),
     ["+49 30 123456", "030/123456"], ["010-0141", "010-0141 010-0199"], ["010-0141", "010-0141 / 010-0199"], ["555 010 0141 / 555 010 0199", "555 010 0141 / 555 010 0122"],
-    ["0141", "0141"],
+    ["0141", "0141"], ["+1 555 010 0141", "tel:+15550100141"], ["+1 555 010 0141", "Cell: 555 010 0141"],
     ["050 123 4567", "\u0660\u0665\u0660 \u0661\u0662\u0663 \u0664\u0665\u0666\u0667"]
   ])("counts for %s and %s", (kim, lee) => {
     for (const [mine, theirs] of [[kim, lee], [lee, kim]]) {
@@ -136,6 +136,7 @@ describe("a no at the same contact, typed another way", () => {
     ["fam@example.test", "Fam\u200B@example.test"], ["fam@example.test", "\uFF26am@example.test"],
     ["fam@example.test", "fam@example.test/x@example.test"], ["fam@example.test", "Lee <fam@example.test>"], ["fam@example.test", "fam@example.test."],
     ...["\u3001", "\u060C", "\u061B", "&", "?subject=", " \u2022 "].map((mark) => ["fam@example.test", `fam@example.test${mark}x@y.test`]),
+    ...["!", "#home", "-", "*x@y.test", "~x@y.test", "'x@y.test"].map((end) => ["fam@example.test", `fam@example.test${end}`]), ["fam@example.test", "~fam@example.test"],
     ["fam@example.test", "{fam@example.test}"], ["fam@example.test", "*fam@example.test*"], ["fam@example.test", "\u201Cfam@example.test\u201D"], ["fam@example.test", "'fam@example.test'"]
   ])("counts for %s and %j", (kim, lee) => {
     for (const [mine, theirs] of [[kim, lee], [lee, kim]]) {
@@ -145,6 +146,35 @@ describe("a no at the same contact, typed another way", () => {
         expect(text).not.toContain("example.test");
       }
     }
+  });
+
+  it.each(["tel:", "Cell: ", "Phone "])("does not count for another number labelled %j in the same area", (label) => {
+    const text = besideARefusal({ email: "kim@example.test", phone: `${label}+1 555 010 0141` }, { phone: `${label}+1 555 010 0142` }, false);
+    expect(text).toContain("Marketing messages: yes.");
+  });
+
+  it.each([
+    ["an older number", { phone: "555 010 0199" }, "555 010 0141"], ["an empty profile number", { phone: "" }, "555 010 0141"],
+    ["a number stored as a number", {}, 5550100141]
+  ])("counts every number on record for who said no: %s", (_what, onProfile, onRecord) => {
+    const summary = summarizeGuests(parseGuestSnapshot({
+      generated_at: "2026-12-26T18:00:00.000Z",
+      program: { name: "Corner Rewards", earning: { rate: { unit: "stamps" } }, rewards: [] },
+      members: ["Kim", "Lee"].map((id) => ({
+        member: { member_id: id, status: "active", joined_at: "2026-10-01T16:00:00.000Z", attributes: id === "Lee" ? { phone: onRecord, email: "old@example.test" } : {} },
+        balance: { unit: "stamps", available: 0 }
+      })),
+      ledger: [], issued_rewards: [],
+      customer_data: { profiles: [
+        { member_id: "Kim", display_name: "Kim", email: "kim@example.test", phone: "555 010 0141", consent: { marketing: true, source: "signup" } },
+        { member_id: "Lee", display_name: "Lee", email: "lee@example.test", ...onProfile, consent: { marketing: false, source: "signup" } }
+      ] }
+    }, false));
+    expect(oneGuest(summary, "Kim", { shareContactDetails: false, refs })).toContain("Marketing messages: by email only.");
+  });
+
+  it("does not show half an address", () => {
+    for (const email of ["kim@", "@example.test"]) expect(besideARefusal({ email }, {}, true)).toContain("Email: not one plain address.");
   });
 
   it("does not count for a different number or address", () => {

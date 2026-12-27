@@ -26,7 +26,6 @@ import { sectionStatus, type SecretState, type SectionStatus } from "./settings-
 export * from "./settings-section.js";
 export type { SettingsState, StoredSettingsSection } from "./settings-record.js";
 
-/** Where a section's own routes may live: beside the Admin API, never inside the Settings API. */
 /** How often one change is tried while other servers keep saving first. */
 const SAVE_ATTEMPTS = 4;
 /**
@@ -204,7 +203,9 @@ export class SettingsService {
   private async answer(sectionId: string): Promise<SettingsSectionAnswer> {
     const section = this.definition(sectionId);
     const read = await this.enqueue(async () => {
-      await this.reload();
+      // What this server holds is what it last stored or read. If reading again fails, a save
+      // that was just stored is still answered as saved, with that.
+      await this.reload().catch(() => undefined);
       return { revision: this.revision, captured: this.capture(section) };
     });
     return { revision: read.revision, section: await this.render(read.captured) };

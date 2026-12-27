@@ -35,6 +35,8 @@ const link = settingsSection<LinkSettings>({
       if (query.get("code") === "explode") throw new Error("unexpected: the database password is hunter-two");
       if (query.get("code") === "refused") throw new GoogleConnectorError("authorization_denied", "Google was not given permission. Connect again and allow it.");
       if (query.get("code") === "away") return { redirect: query.get("to") ?? "" };
+      if (query.get("code") === "odd") throw Object.assign(new SettingsError("Not now.", "not_now", 409), { status: Number(query.get("status")) });
+      if (query.get("code") === "odd-page") return { status: Number(query.get("status")), html: "<!doctype html><p>Odd.</p>" };
       await store.change(({ values }) => ({
         values: { ...values, connected: "owner@example.test" },
         secrets: { refresh_token: `token-for-${query.get("code")}` }
@@ -168,7 +170,30 @@ describe("what sections add to the server", () => {
     expect(stays.headers.get("location")).toBe("/admin/?section=link&connected=1");
   });
 
-  it("limits a section's route like the rest of the API, and logs its path without the query", async () => {
+  it("still gives the page when an error or a route carries a status no browser knows", async () => {
+    const { running } = await start();
+
+    for (const status of ["99", "1000", "200", "302", "409.5", "NaN"]) {
+      const thrown = await fetch(`${running.url}${CALLBACK}?state=signed-state&code=odd&status=${status}`, { redirect: "manual" });
+      expect([status, thrown.status]).toEqual([status, 500]);
+      expect(await thrown.text()).toContain("Not now.");
+    }
+    for (const status of ["99", "1000", "NaN"]) {
+      const returned = await fetch(`${running.url}${CALLBACK}?state=signed-state&code=odd-page&status=${status}`, { redirect: "manual" });
+      expect([status, returned.status]).toEqual([status, 500]);
+      expect(await returned.text()).toContain("Something went wrong on this server.");
+    }
+  });
+
+  it("links back to Settings under the address the server is mounted at", async () => {
+    const { running } = await startSettingsServer(cleanups, { more: [link], server: { mountPath: "/t/example-bistro/" } });
+
+    const broken = await fetch(`${running.url}${CALLBACK}?state=signed-state&code=explode`);
+
+    expect(await broken.text()).toContain('href="/t/example-bistro/admin/?section=link"');
+  });
+
+  it("gives a section's routes a budget of their own, with a page to read when it is spent", async () => {
     const logged: Array<{ path: string; status: number }> = [];
     const handled: string[] = [];
     const counted = settingsSection<Record<string, never>>({
@@ -178,21 +203,33 @@ describe("what sections add to the server", () => {
       facts: () => ({ on: false, main: "Off" }),
       routes: [{ method: "GET", path: "/admin/api/v1/connect/counted/callback", handle: async ({ query }) => { handled.push(query.get("code") ?? ""); return { redirect: "/admin/" }; } }]
     });
-    const { running } = await startSettingsServer(cleanups, {
+    const { running, url } = await startSettingsServer(cleanups, {
       more: [counted],
-      server: { rateLimit: { maxRequests: 3, windowMs: 60_000 }, requestLogger: (entry) => { logged.push(entry); } }
+      server: { mountPath: "/t/example-bistro", rateLimit: { maxRequests: 3, windowMs: 60_000 }, requestLogger: (entry) => { logged.push(entry); } }
     });
 
-    const answers: number[] = [];
+    const answers: Response[] = [];
     for (let attempt = 0; attempt < 6; attempt += 1) {
-      const answer = await fetch(`${running.url}/admin/api/v1/connect/counted/callback?code=one-time-code-${attempt}`, { redirect: "manual" });
-      answers.push(answer.status);
-      await answer.text();
+      answers.push(await fetch(`${running.url}/admin/api/v1/connect/counted/callback?code=one-time-code-${attempt}`, { redirect: "manual" }));
     }
+    const refused = answers[5]!;
+    const page = await refused.text();
 
-    expect(answers).toEqual([303, 303, 303, 429, 429, 429]);
+    expect(answers.map(({ status }) => status)).toEqual([303, 303, 303, 429, 429, 429]);
     expect(handled).toHaveLength(3);
+    expect(refused.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(refused.headers.get("cache-control")).toBe("no-store");
+    expect(page).toContain("Too many tries in a short time. Wait a minute, then try again from Settings.");
+    expect(page).toContain('href="/t/example-bistro/admin/?section=counted"');
     expect(logged.map(({ path }) => path)).toEqual(Array.from({ length: 6 }, () => "/admin/api/v1/connect/counted/callback"));
     expect(JSON.stringify(logged)).not.toContain("one-time-code");
+
+    const signedIn = await fetch(`${url}/settings`, { headers });
+    expect(signedIn.status).toBe(200);
+    for (let attempt = 0; attempt < 3; attempt += 1) await fetch(`${running.url}/lip/v1/capabilities`, { headers });
+    const spent = await fetch(`${running.url}/lip/v1/capabilities`, { headers });
+    expect(spent.status).toBe(429);
+    expect(spent.headers.get("content-type")).toContain("json");
   });
 });

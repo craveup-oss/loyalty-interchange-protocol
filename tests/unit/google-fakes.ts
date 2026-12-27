@@ -294,3 +294,34 @@ function json(response: ServerResponse, status: number, body: unknown): void {
 function googleError(response: ServerResponse, status: number, reason: string, message: string): void {
   json(response, status, { error: { code: status, message, errors: [{ domain: "global", reason, message }] } });
 }
+
+/** An in-memory state store that keeps revisions like the real ones, and can be told to fail a save. */
+export class MemoryStateStore<T> {
+  public failNextSave = false;
+  public saves = 0;
+  private saved: { state: T; revision: number } | null = null;
+
+  public async load(): Promise<{ state: T; revision: number } | null> {
+    return this.saved ? structuredClone(this.saved) : null;
+  }
+
+  public async save(state: T, expectedRevision?: number): Promise<number> {
+    if (this.failNextSave) {
+      this.failNextSave = false;
+      throw new Error("disk full");
+    }
+    const current = this.saved?.revision ?? 0;
+    if (expectedRevision !== undefined && expectedRevision !== current) throw new Error("revision conflict");
+    this.saved = { state: structuredClone(state), revision: current + 1 };
+    this.saves += 1;
+    return current + 1;
+  }
+
+  public async clear(): Promise<void> {
+    this.saved = null;
+  }
+
+  public async close(): Promise<void> {
+    return undefined;
+  }
+}

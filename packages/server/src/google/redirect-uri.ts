@@ -11,6 +11,12 @@ export const GOOGLE_CALLBACK_PATH = "/admin/api/v1/google/callback";
 /** Endings that are never on the public suffix list, which Google requires. */
 const PRIVATE_ENDINGS = [".local", ".localdomain", ".internal", ".lan", ".home.arpa", ".localhost", ".test", ".example", ".invalid"];
 
+/** A domain name that can be reached from outside the restaurant's own network. */
+export function isPublicHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return isIP(host) === 0 && host.includes(".") && !PRIVATE_ENDINGS.some((ending) => host.endsWith(ending));
+}
+
 function refused(problem: string, fix: string): GoogleRedirectUriCheck {
   return { ok: false, problem, fix };
 }
@@ -58,7 +64,7 @@ export function checkGoogleRedirectUri(value: string): GoogleRedirectUriCheck {
   if (/(^|[/\\])(\.\.|%2e%2e|\.%2e|%2e\.)([/\\]|$)/i.test(value.replace(/^[a-z]+:\/\/[^/]*/i, ""))) {
     return refused("The address contains \"..\".", "Use the plain address of this server without \"..\" in it.");
   }
-  if (!loopback && (!hostname.includes(".") || PRIVATE_ENDINGS.some((ending) => hostname.endsWith(ending)))) {
+  if (!loopback && !isPublicHostname(hostname)) {
     return refused(
       "Google only accepts a public domain name, and this one works only inside your own network.",
       "Give this server a public domain name (for example rewards.your-restaurant.com) with HTTPS, and open Admin through it."

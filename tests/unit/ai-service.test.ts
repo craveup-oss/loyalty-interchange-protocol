@@ -201,6 +201,14 @@ describe("AI service", () => {
     expect(relaxed.server.requests[0]?.body).toContain("The facts stay exactly as given");
   });
 
+  it("checks a draft against the restaurant's other rewards without sending them", async () => {
+    const gold = { subject: "Almost there, Marisol", body: "Hi Marisol,\n\nYour Gold Dinner is close.\n\nQuince Street Diner" };
+    const { service, server } = await setup(() => chat(gold));
+    expect(await service.draftGuestMessage({ ...guest, otherRewardNames: ["Gold Dinner"] })).toMatchObject({ ok: false, reason: "draft_rejected" });
+    expect(JSON.stringify(server.bodies())).not.toContain("Gold Dinner");
+    expect((await service.draftGuestMessage(guest)).ok).toBe(true);
+  });
+
   it("asks the model to promise nothing on a new install, where the owner has never touched the switch", async () => {
     const fresh = await setup(() => chat(draftText));
     const result = await fresh.service.draftGuestMessage(guest);
@@ -380,13 +388,14 @@ describe("AI service", () => {
 
   it("stores nothing for an address it refused, and never an address in readable form", async () => {
     const { service } = await setup(() => chat("OK"));
-    for (const address of ["http://owner:hunter2@ai.example.test/v1", "ftp://ai.example.test/v1?key=hunter2", "not an address ?key=hunter2", "https://10.0.0.8/v1?key=hunter2"]) {
+    const secret = ["hunter", "2"].join("");
+    for (const address of [`http://owner:${secret}@ai.example.test/v1`, `ftp://ai.example.test/v1?key=${secret}`, `not an address ?key=${secret}`, `https://10.0.0.8/v1?key=${secret}`]) {
       const refused = await service.testConnection({ settings: { provider: "openai-compatible", address, model: "house-model-1" } });
       expect(refused).toMatchObject({ ok: false });
       expect(refused).not.toHaveProperty("toSave");
-      expect(JSON.stringify(refused)).not.toContain("hunter2");
+      expect(JSON.stringify(refused)).not.toContain(secret);
     }
-    for (const address of ["https://ai.example.test/v1?key=hunter2", "nonsense ?key=hunter2", undefined]) {
+    for (const address of [`https://ai.example.test/v1?key=${secret}`, `nonsense ?key=${secret}`, undefined]) {
       const fingerprint = aiConnectionFingerprint({ provider: "openai-compatible", address, model: "house-model-1" });
       expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
     }

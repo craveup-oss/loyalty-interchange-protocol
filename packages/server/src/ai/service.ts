@@ -31,7 +31,10 @@ export interface AiConnectionCandidate {
   apiKey?: string;
 }
 
-export type GuestDraftRequest = Pick<GuestDraftInput, "restaurantName" | "tone" | "reason" | "facts">;
+export type GuestDraftRequest = Pick<GuestDraftInput, "restaurantName" | "tone" | "reason" | "facts"> & {
+  /** The restaurant's other rewards, so a draft naming one this guest does not have is refused. Never sent to the model. */
+  otherRewardNames?: readonly string[] | undefined;
+};
 
 export interface DailyNoteRequest {
   numbers: DailyNoteNumbers;
@@ -98,9 +101,9 @@ export function createAiService({ settings: source, keys, usage, allowPrivateNet
         const settings = await source.read();
         if (settings?.enabled !== true) throw new AiError("off");
         const provider = counted(await providerFor(settings), "guest_draft", settings.monthlyRequestLimit);
-        const { restaurantName, tone, reason, facts } = input;
+        const { restaurantName, tone, reason, facts, otherRewardNames } = input;
         const { guidanceOverride, onlyPromiseFromFacts, creativity } = settings;
-        return { ok: true, value: await draftGuestMessage(provider, { restaurantName, tone, reason, facts, guidanceOverride, onlyPromiseFromFacts, creativity }, options) };
+        return { ok: true, value: await draftGuestMessage(provider, { restaurantName, tone, reason, facts, otherRewardNames, guidanceOverride, onlyPromiseFromFacts, creativity }, options) };
       } catch (error) {
         return aiFailure(error);
       }

@@ -41,23 +41,26 @@ export function findGuestDraftProblem(draft: { subject: string; body: string }, 
   if (draft.subject.length > AI_GUEST_DRAFT_SUBJECT_LIMIT || draft.body.length > AI_GUEST_DRAFT_BODY_LIMIT) {
     return rejected("It was too long. Keep the subject to one short line and the body under 900 characters.");
   }
-  if (shownLine(draft.subject) === "" || shownBody(draft.body) === "") return { problem: "The subject or the body was empty.", kind: "malformed" };
+  // Read exactly what would be shown: a character that is taken out of the result must not hide anything from the check.
+  const subject = shownLine(draft.subject);
+  const body = shownBody(draft.body);
+  if (subject === "" || body === "") return { problem: "The subject or the body was empty.", kind: "malformed" };
 
   const { facts } = context;
   const ownNames = [context.restaurantName, facts.reward?.name ?? ""].map(comparable);
   const note = comparable(context.ownerNote ?? "");
-  const text = withoutNames(comparable(`${draft.subject}\n${draft.body}`), ownNames);
+  const text = withoutNames(comparable(`${subject}\n${body}`), ownNames);
   if (PLACEHOLDER.test(text)) return rejected("It left a blank or a placeholder in the text. Write finished text.");
 
-  const noteInSmallLetters = note.toLowerCase();
-  if (linksIn(text).some((link) => !noteInSmallLetters.includes(link))) {
+  const given = linksIn(note);
+  if (linksIn(text).some((link) => !given.includes(link))) {
     return rejected("It included a link, a web address or an email address that is not in the owner's note. Leave it out.");
   }
 
-  const given = numbersIn(withoutNames(note, ownNames));
+  const known = numbersIn(withoutNames(note, ownNames));
   const counts = new Set([facts.visitCount, facts.daysSinceLastVisit, facts.reward?.remaining].filter((value) => value !== undefined).map(String));
   const holds = ({ value, kind }: { value: string; kind: string }): boolean =>
-    kind === "plain" ? counts.has(value) || given.some((known) => known.value === value) : given.some((known) => known.value === value && known.kind === kind);
+    kind === "plain" ? counts.has(value) || known.some((number) => number.value === value) : known.some((number) => number.value === value && number.kind === kind);
   if (!numbersIn(text).every(holds)) {
     return rejected("It used a number, a price or a percentage that is not in the facts or the owner's note. Use only the ones given, exactly as given.");
   }
@@ -100,7 +103,7 @@ export function mentionsIn(text: string): string[] {
 export function guestDraftMentions(draft: { subject: string; body: string }, context: Pick<GuestDraftCheckContext, "restaurantName" | "facts">): string[] {
   if (draft.subject.length > AI_GUEST_DRAFT_SUBJECT_LIMIT || draft.body.length > AI_GUEST_DRAFT_BODY_LIMIT) return [];
   const ownNames = [context.restaurantName, context.facts.reward?.name ?? ""].map(comparable);
-  return mentionsIn(withoutNames(comparable(`${draft.subject}\n${draft.body}`), ownNames));
+  return mentionsIn(withoutNames(comparable(`${shownLine(draft.subject)}\n${shownBody(draft.body)}`), ownNames));
 }
 
 /** Whether a short piece of text from outside, such as a guest's first name, carries a link or offer wording. */

@@ -69,11 +69,12 @@ function opensWith(text: string, words: readonly string[]): boolean {
 /** Every number written in digits, with whether a currency or a percent sign or word stands beside it. Pass comparable text. */
 export function numbersIn(text: string): NumberFound[] {
   return [...text.matchAll(/\d+(?:[.,]\d+)*/g)].map(({ 0: found, index }) => {
-    const before = text.slice(Math.max(0, index - 2), index);
-    const rest = text.slice(index + found.length, index + found.length + 12).toLowerCase();
+    const before = text.slice(Math.max(0, index - 6), index);
+    // A combining mark or a variation selector between a number and its sign does not separate them.
+    const rest = text.slice(index + found.length, index + found.length + 16).replace(/^\p{M}+/u, "").toLowerCase();
     const after = rest.startsWith(" ") ? rest.slice(1) : rest;
     const value = found.replace(/[.,](?=\d{3}(?!\d))/g, "").replace(",", ".");
-    if (/[$€£¥₩₹] ?$/.test(before) || MONEY_SIGN.test(after[0] ?? "") || opensWith(after, MONEY_WORDS)) return { value, kind: "money" };
+    if (/[$€£¥₩₹]\p{M}{0,4} ?$/u.test(before) || MONEY_SIGN.test(after[0] ?? "") || opensWith(after, MONEY_WORDS)) return { value, kind: "money" };
     return { value, kind: after.startsWith("%") || opensWith(after, PERCENT_WORDS) ? "percent" : "plain" };
   });
 }

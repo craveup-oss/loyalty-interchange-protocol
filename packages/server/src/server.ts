@@ -868,6 +868,8 @@ export function createReferenceRequestHandler(
   };
   const adminEnabled = options.admin?.enabled ?? true;
   const rateLimiter = options.rateLimit === false ? undefined : createRateLimiter(options.rateLimit);
+  // Nobody is signed in on a section's own routes, so they must not spend the API's budget.
+  const sectionRouteLimiter = options.rateLimit === false ? undefined : createRateLimiter(options.rateLimit);
   const metrics = options.metrics === false ? undefined : new HttpMetrics();
 
   const allowedMethods = new Map<string, string[]>([
@@ -1710,9 +1712,19 @@ export function createReferenceRequestHandler(
 
       if (adminEnabled && options.admin?.settings && await answerSettingsPublicRoute(
         options.admin.settings,
-        { method, path, query: new URL(request.url ?? "/", "http://localhost").searchParams },
+        {
+          method,
+          path,
+          query: new URL(request.url ?? "/", "http://localhost").searchParams,
+          ...(options.mountPath !== undefined ? { mountPath: options.mountPath } : {})
+        },
         response,
-        enforceRateLimit
+        () => {
+          const result = sectionRouteLimiter?.(request.socket.remoteAddress ?? "unknown");
+          if (!result) return true;
+          applyRateLimitHeaders(response, result);
+          return result.allowed || { retryAfterSeconds: (result.resetsAt - Date.now()) / 1000 };
+        }
       )) {
         return;
       }

@@ -54,8 +54,9 @@ const PUBLIC_HEADERS = { "cache-control": "no-store", "referrer-policy": "no-ref
  */
 const STAYS_HERE = /^\/(?!\/)[^\\\u0000-\u001f\u007f]*$/;
 
-function sendPage(response: ServerResponse, status: number, html: string): void {
+function sendPage(response: ServerResponse, status: number, html: string, more: Record<string, string> = {}): void {
   response.writeHead(status, {
+    ...more,
     ...PUBLIC_HEADERS,
     "content-type": "text/html; charset=utf-8",
     "content-length": Buffer.byteLength(html),
@@ -68,30 +69,41 @@ const escaped = (text: string): string =>
   text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
 /** What the owner sees when a section's route fails: one sentence and the way back to the section. */
-function failurePage(sectionId: string, sentence: string): string {
+function failurePage(sectionId: string, sentence: string, mountPath = ""): string {
+  const back = `${mountPath.replace(/\/+$/u, "")}/admin/?section=${sectionId}`;
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`
     + `<title>OpenRegulars</title><body style="font-family: system-ui, sans-serif; max-width: 34rem; margin: 4rem auto; padding: 0 1rem">`
-    + `<p>${escaped(sentence)}</p><p><a href="/admin/?section=${sectionId}">Back to Settings</a></p></body></html>`;
+    + `<p>${escaped(sentence)}</p><p><a href="${escaped(back)}">Back to Settings</a></p></body></html>`;
 }
 
 /**
  * Answers a section's own route, such as a sign-in callback. Resolves false
  * when the request is not for one. Nobody is signed in here; see
  * SettingsPublicRoute. `admit` is asked once the route is known and before it
- * runs; when it returns false it has already answered (the rate limit).
+ * runs. It returns false when it has already answered, or how long to wait
+ * when too many requests came: the browser then gets a page saying so.
+ * `mountPath` is the prefix this server is reached under, for the way back.
  * Nothing the route throws reaches the browser as an API error: a connector's
  * own refusal becomes a page with its sentence, anything else a page that
  * says nothing about it.
  */
 export async function answerSettingsPublicRoute(
   settings: SettingsService,
-  request: { method: string; path: string; query: URLSearchParams },
+  request: { method: string; path: string; query: URLSearchParams; mountPath?: string },
   response: ServerResponse,
-  admit: () => boolean = () => true
+  admit: () => boolean | { retryAfterSeconds: number } = () => true
 ): Promise<boolean> {
   const route = settings.publicRoutes().find(({ method, path }) => method === request.method && path === request.path);
   if (!route) return false;
-  if (!admit()) return true;
+  const page = (sentence: string): string => failurePage(route.sectionId, sentence, request.mountPath);
+  const admitted = admit();
+  if (admitted === false) return true;
+  if (admitted !== true) {
+    sendPage(response, 429, page("Too many tries in a short time. Wait a minute, then try again from Settings."), {
+      "retry-after": String(Math.max(1, Math.ceil(admitted.retryAfterSeconds)))
+    });
+    return true;
+  }
   try {
     const answer = await route.respond(request.query);
     if ("redirect" in answer) {
@@ -99,15 +111,20 @@ export async function answerSettingsPublicRoute(
       response.writeHead(303, { ...PUBLIC_HEADERS, location: answer.redirect });
       response.end();
     } else {
+      if (!Number.isInteger(answer.status) || answer.status < 200 || answer.status > 599) {
+        throw new Error("A settings route answered with a status that does not exist");
+      }
       sendPage(response, answer.status, answer.html);
     }
   } catch (error) {
     if (response.headersSent) throw error;
     const refusal = ownerRefusal(error);
-    sendPage(response, refusal?.status ?? 500, failurePage(
-      route.sectionId,
-      refusal?.message ?? "Something went wrong on this server. Go back to Settings and try again."
-    ));
+    const status = refusal?.status ?? 500;
+    sendPage(
+      response,
+      Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500,
+      page(refusal?.message ?? "Something went wrong on this server. Go back to Settings and try again.")
+    );
   }
   return true;
 }

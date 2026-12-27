@@ -198,3 +198,24 @@ describe("a required secret only the server keeps", () => {
     expect(Object.keys(state.sections["link"]!).sort()).toEqual(["secrets", "updated_at", "values"]);
   });
 });
+
+describe("a save whose answer cannot be read back", () => {
+  it("is still reported as saved, with what was just stored", async () => {
+    const { here, store } = await pair();
+    await here.update("link", { values: { label: "First" } });
+    const load = store.load.bind(store);
+    let failing = false;
+    store.load = async () => {
+      if (failing) throw new Error("database went away");
+      return load();
+    };
+
+    failing = true;
+    const saved = await here.update("link", { values: { label: "Second" } });
+    failing = false;
+
+    expect(saved.revision).toBe(store.current!.revision);
+    expect(saved.section.values).toEqual({ label: "Second" });
+    expect(store.current!.state.sections["link"]!.values).toEqual({ label: "Second" });
+  });
+});

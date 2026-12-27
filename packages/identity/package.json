@@ -1,6 +1,6 @@
 {
   "name": "@loyalty-interchange/identity",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "OIDC token verification and stable customer-to-loyalty-member mapping for OpenRegulars.",
   "license": "Apache-2.0",
   "repository": {
@@ -37,7 +37,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@loyalty-interchange/sdk": "0.3.1",
+    "@loyalty-interchange/sdk": "0.3.2",
     "jose": "^6.2.3"
   }
 }

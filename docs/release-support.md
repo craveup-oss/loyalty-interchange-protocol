@@ -4,8 +4,8 @@
 
 | Surface | Current release | Stability |
 | --- | --- | --- |
-| GitHub source and evidence | `v0.3.1` | Immutable tag and release evidence |
-| npm packages | `0.3.1`; `0.2.0` was never published | Pre-1.0; live registry is authoritative |
+| GitHub source and evidence | `v0.3.2` | Immutable tag and release evidence |
+| npm packages | `0.3.2`; `0.2.0` was never published | Pre-1.0; live registry is authoritative |
 | GHCR reference platform | Built per release, anonymous pull unavailable | Not a public distribution surface |
 | Protocol working draft | `0.1.0` | Draft; changes require a protocol proposal |
 | Foodservice profile | `foodservice/1.0` request profile | Implemented contract identifier; governed with protocol compatibility |

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 - 2026-12-26
+
+- Publish packages through npm trusted publishing instead of a stored token.
+  Nothing else changes in the packages.
+
 ## 0.3.1 - 2026-12-26
 
 - Fix `npx @loyalty-interchange/mcp` and the `lip-mcp` command exiting without

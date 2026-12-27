@@ -81,10 +81,12 @@ What a backup does not protect against:
   entering each connection again.
 - **Some settings are not in the database, so they are not in a backup:** the
   Admin/API key and anything else passed by environment variable or flag
-  (`LIP_API_KEY`, `LIP_WEBHOOK_URL`, `LIP_WEBHOOK_SECRET`, rate limits), the
-  `--program` file used on first start (the published program itself is in the
-  database), `lip.config.json`, and the secrets key file. Keep those with your
-  deployment configuration.
+  (`LIP_API_KEY`, rate limits), the `--program` file used on first start (the
+  published program itself is in the database), `lip.config.json`, and the
+  secrets key file. Keep those with your deployment configuration. A webhook
+  set with `LIP_WEBHOOK_URL` and `LIP_WEBHOOK_SECRET` is the exception: once
+  webhooks are saved in the database, its secret is stored there too, so treat
+  it as part of every backup.
 
 Next to the database you will also see `-wal` and `-shm` files, a `.lock` file,
 and sometimes a `.server.json` file. The first two are SQLite's working files,

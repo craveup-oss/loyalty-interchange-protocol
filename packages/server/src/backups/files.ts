@@ -78,7 +78,8 @@ export function pruneBackups(layout: BackupLayout, options: { retentionDays: num
   }
 
   const backups = listBackups(layout);
-  const newestVerified = backups.find((backup) => backup.verified);
+  // A copy kept before a restore holds the database that was replaced, so it never counts as the newer backup.
+  const newestVerified = backups.find((backup) => backup.verified && !backup.before_restore);
   if (!newestVerified) return [];
   const cutoff = new Date(now - options.retentionDays * DAY_MS).toISOString();
   const expired = backups.filter((backup) =>

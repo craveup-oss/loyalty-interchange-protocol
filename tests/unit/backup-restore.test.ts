@@ -129,6 +129,8 @@ describe("restoreBackup", () => {
 
     expect(besideDatabase()).toEqual(["reference.db"]);
     expect(read()).toBe("at backup time");
+    const kept = listBackups(layout).find((entry) => entry.before_restore)!;
+    expect(read(join(layout.folder, kept.name))).toBe("written just before a crash");
   });
 
   it("rejects a damaged backup file and leaves the database alone", async () => {

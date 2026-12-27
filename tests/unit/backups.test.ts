@@ -24,6 +24,7 @@ import {
   listBackups,
   parseBackupFileName,
   pruneBackups,
+  restoreBackup,
   type BackupLayout
 } from "@loyalty-interchange/server";
 
@@ -207,6 +208,18 @@ describe("pruneBackups", () => {
     expect(listBackups(layout)).toEqual([good]);
   });
 
+  it("does not let a pre-restore copy stand in for a newer backup", async () => {
+    const real = await createBackup(layout, { now: daysAgo(20) });
+    const kept = await createBackup(layout, { now: daysAgo(1), beforeRestore: true });
+    expect(pruneBackups(layout, { retentionDays: 14, now })).toEqual([]);
+    expect(listBackups(layout)).toEqual([kept, real]);
+
+    const oldCopy = await createBackup(layout, { now: daysAgo(18), beforeRestore: true });
+    const today = await createBackup(layout, { now });
+    expect(pruneBackups(layout, { retentionDays: 14, now }).sort()).toEqual([real.name, oldCopy.name].sort());
+    expect(listBackups(layout)).toEqual([today, kept]);
+  });
+
   it("clears out day-old leftovers of an interrupted backup, and nothing else", async () => {
     await createBackup(layout, { now });
     const stale = join(layout.folder, ".0b6f3c1e.partial");
@@ -228,7 +241,11 @@ describe("pruneBackups", () => {
 describe("a backup taken while guests are being written", () => {
   const GUESTS_BEFORE = 40;
 
-  it("holds a consistent state with guest profiles and campaigns", async () => {
+  it("restores to a consistent state with guest profiles and campaigns", async () => {
+    // Larger than one copy step, so the copy spans several turns and writes land inside it.
+    const padding = new SqliteStateStore<string>({ path: databasePath, key: "padding" });
+    padding.save("x".repeat(12_000_000));
+    padding.close();
     const platform = await createDemoPlatform({ databasePath, reset: true, seed: false });
     const addGuest = (index: number) => platform.customerData.upsertProfile({
       member_id: `member-${String(index).padStart(4, "0")}`,
@@ -254,21 +271,27 @@ describe("a backup taken while guests are being written", () => {
         await new Promise((resolve) => setImmediate(resolve));
       }
     })();
-    const record = await createBackup(layout, { now: new Date() });
-    const writtenByEnd = written;
+    const during = { start: 0, end: 0 };
+    const record = await createBackup(layout, {
+      now: new Date(),
+      copy: async (source, destination) => {
+        during.start = written;
+        await copySqliteDatabase(source, destination);
+        during.end = written;
+      }
+    });
     writing = false;
     await writer;
     await platform.close();
-    expect(writtenByEnd).toBeGreaterThan(GUESTS_BEFORE);
+    expect(during.end).toBeGreaterThan(during.start);
 
-    const restoredPath = join(directory, "restored.db");
-    writeFileSync(restoredPath, readFileSync(join(layout.folder, record.name)));
-    const restored = await createDemoPlatform({ databasePath: restoredPath, seed: false });
+    await restoreBackup({ databasePath, backupPath: join(layout.folder, record.name) });
+    const restored = await createDemoPlatform({ databasePath, seed: false });
     try {
       const profiles = restored.customerData.listProfiles();
       const members = new Set(restored.engine.inspectAdmin().members.map(({ member }) => member.member_id));
-      expect(profiles.length).toBeGreaterThanOrEqual(GUESTS_BEFORE);
-      expect(profiles.length).toBeLessThanOrEqual(writtenByEnd + 1);
+      expect(profiles.length).toBeGreaterThanOrEqual(during.start);
+      expect(profiles.length).toBeLessThanOrEqual(during.end + 1);
       expect(profiles.every((profile) => members.has(profile.member_id))).toBe(true);
       expect(profiles.find((profile) => profile.member_id === "member-0039")).toMatchObject({
         email: "guest-39@example.test",

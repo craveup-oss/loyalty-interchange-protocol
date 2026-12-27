@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Redesign Admin Home, Members, and Marketing around what an owner does next:
+  who is close to a reward, who stopped coming, who agreed to emails, and
+  whether past rewards worked. Marketing drafts the message and sends nothing.
+- Record a guest's marketing yes or no from Members, or with
+  `POST /admin/api/v1/members/consent`.
+- Fix marketing consent changes for existing guests not reaching message
+  connectors and the member export. Queued marketing messages are also skipped
+  if the guest opts out before they go out.
 - Show the OpenRegulars name in the Admin browser tab, sidebar, setup guide, and
   sign-in screen.
 

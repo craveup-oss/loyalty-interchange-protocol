@@ -5,11 +5,13 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
+import { writeSampleHistory } from "./readme-history.mjs";
 
 const output = resolve("docs/images/readme");
 const directory = mkdtempSync(join(tmpdir(), "lip-readme-"));
 const adminUrl = "http://127.0.0.1:43212";
 const walletUrl = "http://127.0.0.1:43213";
+const cafeUrl = "http://127.0.0.1:43214";
 const landingUrl = `file://${resolve("landing/index.html")}`;
 mkdirSync(output, { recursive: true });
 
@@ -79,17 +81,14 @@ try {
   ], { stdio: "ignore" });
 
   // The seeded workspace.
-  const page = await open(`${adminUrl}/admin/`, 1280, 800);
+  const page = await open(`${adminUrl}/admin/`, 1140, 760);
   await page.getByRole("button", { name: /Look around first/ }).click();
   await page.getByRole("heading", { name: /^Good (morning|afternoon|evening)/ }).waitFor();
-  const dashboard = await page.screenshot();
-  const visit = (name) => page.getByRole("navigation").getByRole("button", { name }).click();
-  await page.setViewportSize({ width: 1140, height: 760 });
+  const visitIn = (target) => (name) => target.getByRole("navigation").getByRole("button", { name }).click();
+  const visit = visitIn(page);
   await visit("Ledger");
   await shot(page, "ledger");
   await page.setViewportSize({ width: 960, height: 640 });
-  await visit("Marketing");
-  await shot(page, "marketing");
   await visit("Configure");
   await shot(page, "program");
 
@@ -100,6 +99,23 @@ try {
     typical_order_minor_units: 550
   } });
   await admin("program/draft", "PUT", { program });
+
+  // The same café after eight weeks of visits.
+  const cafeDatabase = join(directory, "cafe.db");
+  await writeSampleHistory(cafeDatabase, program);
+  servers.push(run(["packages/cli/dist/cli.js", "serve", "--no-seed", "--port", "43214", "--database", cafeDatabase]));
+  await ready(`${cafeUrl}/admin/`);
+  const cafe = await open(`${cafeUrl}/admin/`, 1280, 800);
+  await cafe.getByRole("heading", { name: /^Good (morning|afternoon|evening)/ }).waitFor();
+  await cafe.evaluate(() => document.fonts.ready);
+  const dashboard = await cafe.screenshot();
+  await cafe.setViewportSize({ width: 1140, height: 760 });
+  await visitIn(cafe)("Members");
+  await cafe.getByRole("button", { name: "Maya Chen", exact: true }).click();
+  await shot(cafe, "members");
+  await visitIn(cafe)("Marketing");
+  await cafe.getByRole("button", { name: /^Gone quiet/ }).click();
+  await shot(cafe, "marketing");
   await page.reload();
   await page.getByRole("region", { name: /Draft waiting/ }).waitFor();
   await shot(page, "draft-review");
@@ -111,7 +127,7 @@ try {
   const hero = await open("about:blank", 1280, 800);
   const image = (bytes) => `data:image/png;base64,${bytes.toString("base64")}`;
   await hero.setContent(`<style>
-    body { background: linear-gradient(135deg, #dcfce7, #bbf7d0 60%, #86efac); height: 800px; margin: 0; overflow: hidden; position: relative; }
+    body { background: linear-gradient(135deg, #eef0e8, #dcebe1 60%, #b9d4c3); height: 800px; margin: 0; overflow: hidden; position: relative; }
     img { display: block; position: absolute; }
     .desktop { border-radius: 14px; box-shadow: 0 24px 60px rgba(5, 46, 22, .28); left: 56px; top: 64px; width: 1072px; }
     .phone { border: 9px solid #111; border-radius: 40px; bottom: 36px; box-shadow: 0 24px 50px rgba(5, 46, 22, .4); right: 48px; width: 266px; }

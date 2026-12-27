@@ -26,7 +26,7 @@ import {
   type AiValues
 } from "./ai.js";
 import "./ai.css";
-import { AiDestinations, AiSaves, createSaveQueue, pendingProvider, saveKeyFor, type Destination, type Destinations } from "./saves.js";
+import { AiDestinations, AiSaves, createLatest, createSaveQueue, pendingProvider, saveKeyFor, type Destination, type Destinations } from "./saves.js";
 
 const CREATIVITY: Array<Choice<AiCreativity>> = [
   { value: "precise", name: "Close to the facts", kind: "Plain", sentence: "Short, direct sentences and nothing decorative." },
@@ -63,7 +63,7 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
           helper={card.default_address
             ? `Leave empty for ${card.default_address}. ${DOCKER_HINT}`
             : `The address of the server's API, usually ending in /v1. ${DOCKER_HINT}`}
-          key={provider}
+          key={`address-${provider}`}
           onSave={saveValue("address")}
           onScreen={addressOnScreen}
           placeholder={card.default_address ?? "https://"}
@@ -83,7 +83,7 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
         onSave={saveValue("model")}
         run={run}
       />
-      <KeyField key={provider} onSave={saveKey} state={keyState(card, key, secretStorage, canEdit)} />
+      <KeyField key={`key-${provider}`} onSave={saveKey} state={keyState(card, key, secretStorage, canEdit)} />
       {keyDropped && card.key !== "none" ? <p className="ai-dropped" role="status">{KEY_DROPPED_NOTE}</p> : null}
       {card.thinking ? (
         <>
@@ -163,25 +163,26 @@ export function AiSection(props: SectionProps) {
   const info = section.info as unknown as AiInfo;
   const queue = useMemo(createSaveQueue, []);
   const [keyDropped, setKeyDropped] = useState(false);
-  const shown = useRef(section);
-  shown.current = section;
+  const latest = useMemo(() => createLatest(section), []);
+  latest.shown(section);
   const upstream = props.save;
 
   // Every save of this section passes here: it is waited for before a test, and a key it drops is said at once.
   const save = useCallback((change: SectionChange) => queue.track((async () => {
-    const before = shown.current;
+    const before = latest.get();
     const after = await upstream(change);
+    latest.answered(after);
     if (keyWasDropped(before, after, change)) setKeyDropped(true);
     else if (change.secrets?.["api_key"]) setKeyDropped(false);
     return after;
-  })()), [queue, upstream]);
+  })()), [queue, upstream, latest]);
 
   const providerOnScreen = useRef(values.provider);
   const addressOnScreen = useRef(values.address ?? "");
   const destinations = useMemo<Destinations>(() => ({
     onScreen: () => ({ provider: providerOnScreen.current, address: addressOnScreen.current }),
     saved: () => {
-      const saved = shown.current.values as unknown as AiValues;
+      const saved = latest.get().values as unknown as AiValues;
       return { provider: saved.provider, address: saved.address ?? "" };
     }
   }), []);

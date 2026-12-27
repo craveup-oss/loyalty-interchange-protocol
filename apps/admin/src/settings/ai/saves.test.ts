@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPendingChoice, createSaveQueue, mayAutoSubmitKey, sameDestination, saveKeyFor, settledFor, type Destination, type SaveField } from "./saves.js";
+import { createLatest, createPendingChoice, createSaveQueue, mayAutoSubmitKey, sameDestination, saveKeyFor, settledFor, type Destination, type SaveField } from "./saves.js";
 
 const later = <T>(ms: number, value: T, log?: string[], name = ""): Promise<T> =>
   new Promise((resolve) => setTimeout(() => { log?.push(name); resolve(value); }, ms));
@@ -168,5 +168,19 @@ describe("a choice shown before the server has answered", () => {
     choice.set("anthropic");
     expect(seen).toEqual(["mistral", undefined]);
     expect(choice.get()).toBe("anthropic");
+  });
+});
+
+describe("what the server has, right after a save", () => {
+  it("is the save's own answer before the screen has caught up, then the screen again", () => {
+    const latest = createLatest("old");
+    expect(latest.get()).toBe("old");
+    latest.answered("new");
+    latest.shown("old");
+    expect(latest.get()).toBe("new");
+    latest.shown("new");
+    expect(latest.get()).toBe("new");
+    latest.shown("newer");
+    expect(latest.get()).toBe("newer");
   });
 });

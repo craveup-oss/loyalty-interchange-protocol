@@ -20,9 +20,9 @@ export function UsageCard({ usage }: { usage: AiUsage }) {
                 <tr key={line.key}>
                   <th scope="row">{line.month}</th>
                   <td data-label="For">{line.what}</td>
-                  <td data-label="Requests">{line.requests}{line.detail ? <small> ({line.detail})</small> : null}</td>
+                  <td data-label="Requests">{line.requests}{line.detail ? <small>{line.detail}</small> : null}</td>
                   <td data-label="Tokens in">{line.tokensIn}</td>
-                  <td data-label="Tokens out">{line.tokensOut}{line.tokensNote ? <small> ({line.tokensNote})</small> : null}</td>
+                  <td data-label="Tokens out">{line.tokensOut}{line.tokensNote ? <small>{line.tokensNote}</small> : null}</td>
                 </tr>
               ))}
             </tbody>

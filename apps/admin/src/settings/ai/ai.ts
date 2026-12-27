@@ -204,7 +204,8 @@ export function testLine(test: AiTest | undefined, now: Date): TestLine {
   const when = checkedLabel(test.at, now);
   if (!test.ok) return { tone: "bad", text: `Not working. ${test.message ?? "The test failed."} Tested ${when}.` };
   const seconds = test.seconds ?? 0;
-  return { tone: "good", text: `Working. ${test.model ?? "The model"} answered in ${seconds} ${seconds === 1 ? "second" : "seconds"}, ${when}.` };
+  const took = seconds < 1 ? "under a second" : `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+  return { tone: "good", text: `Working. ${test.model ?? "The model"} answered in ${took}, ${when}.` };
 }
 
 export interface ModelOption {

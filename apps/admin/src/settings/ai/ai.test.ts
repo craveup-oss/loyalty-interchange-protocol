@@ -139,6 +139,8 @@ describe("the last connection test", () => {
     expect(testLine(undefined, NOW)).toEqual({ tone: "none", text: "Not tested since your last change." });
     expect(testLine({ ok: true, at: new Date(2026, 11, 27, 14, 58).toISOString(), model: "gemma4", seconds: 1.2 }, NOW))
       .toEqual({ tone: "good", text: "Working. gemma4 answered in 1.2 seconds, today at 2:58 PM." });
+    expect(testLine({ ok: true, at: new Date(2026, 11, 27, 14, 58).toISOString(), model: "gemma4", seconds: 0 }, NOW).text)
+      .toBe("Working. gemma4 answered in under a second, today at 2:58 PM.");
     expect(testLine({ ok: true, at: new Date(2026, 11, 26, 9, 0).toISOString(), model: "gemma4", seconds: 1 }, NOW).text)
       .toBe("Working. gemma4 answered in 1 second, yesterday at 9:00 AM.");
     expect(testLine({ ok: false, at: new Date(2026, 11, 27, 14, 58).toISOString(), message: "Could not reach the AI service." }, NOW))

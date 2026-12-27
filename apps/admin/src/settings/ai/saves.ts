@@ -151,5 +151,28 @@ export interface Destinations {
   saved(): Destination;
 }
 
+/**
+ * What the server has. A save's answer arrives before the screen is drawn again with it,
+ * so the answer counts until the screen shows something new.
+ */
+export interface Latest<T> {
+  get(): T;
+  answered(value: T): void;
+  shown(value: T): void;
+}
+
+export function createLatest<T>(first: T): Latest<T> {
+  let onScreen = first;
+  let answer: { value: T } | undefined;
+  return {
+    get: () => (answer ? answer.value : onScreen),
+    answered(value) { answer = { value }; },
+    shown(value) {
+      if (value !== onScreen) answer = undefined;
+      onScreen = value;
+    }
+  };
+}
+
 const NOWHERE: Destination = { provider: "local", address: "" };
 export const AiDestinations = createContext<Destinations>({ onScreen: () => NOWHERE, saved: () => NOWHERE });

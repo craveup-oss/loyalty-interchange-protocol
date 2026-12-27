@@ -85,7 +85,8 @@ export function aiSectionActions({ allowPrivate, usage, transport, now }: AiActi
       nothingFromTheBrowser(input);
       const saved = await readSaved(store);
       const outcome = await serviceFor(saved).testConnection();
-      const result = outcome.ok ? { ok: true } : { ok: false, message: outcome.message };
+      // The stamp says which settings were tested, so the screen never shows the result against others.
+      const result = outcome.ok ? { ok: true, stamp: saved.stamp } : { ok: false, stamp: saved.stamp, message: outcome.message };
       const { toSave } = outcome;
       if (toSave === undefined) return { ...result, kept: false };
       try {

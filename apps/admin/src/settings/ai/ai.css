@@ -32,11 +32,12 @@
 .ai-notice { background: var(--radish-soft); border-radius: 10px; color: #4a3704; font-size: 13px; font-weight: 500; margin: 0 0 8px; padding: 10px 14px; }
 
 .ai-usage { overflow-x: auto; }
-.ai-usage table { border-collapse: collapse; font-size: 14px; width: 100%; }
-.ai-usage th, .ai-usage td { border-top: 1px solid var(--line); padding: 9px 12px 9px 0; text-align: left; vertical-align: top; }
-.ai-usage thead th { border-top: 0; color: var(--ink-soft); font-size: 12px; font-weight: 500; }
-.ai-usage tbody th { font-weight: 500; white-space: nowrap; }
-.ai-usage small { color: var(--ink-soft); font-size: 12px; }
+.ai-usage table { border-collapse: collapse; font-size: 14px; min-width: 0; width: 100%; }
+.ai-usage th, .ai-usage td { border-top: 1px solid var(--line); font-size: 14px; padding: 9px 12px 9px 0; text-align: left; vertical-align: top; white-space: normal; }
+.ai-usage th:last-child, .ai-usage td:last-child { padding-right: 0; }
+.ai-usage thead th { background: none; height: auto; border-top: 0; color: var(--ink-soft); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.ai-usage tbody th { background: none; height: auto; color: inherit; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.ai-usage small { color: var(--ink-soft); display: block; font-size: 12px; }
 
 .settings-side-card h4 { font-size: 13px; font-weight: 600; margin: 6px 0 0; }
 .settings .settings-side-card ul { display: grid; gap: 6px; margin: 0; padding-left: 16px; }
@@ -45,7 +46,8 @@
 @media (max-width: 620px) {
   .ai-usage thead { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; width: 1px; }
   .ai-usage tr { border-top: 1px solid var(--line); display: grid; gap: 2px; padding: 10px 0; }
-  .ai-usage th, .ai-usage td { border: 0; padding: 0; white-space: normal; }
+  .ai-usage th, .ai-usage td { border: 0; height: auto; padding: 0; white-space: normal; }
+  .ai-usage small { display: inline; margin-left: 6px; }
   .ai-usage td::before { color: var(--ink-soft); content: attr(data-label) ": "; font-size: 12px; }
   .ai-test .home-secondary, .ai-try-action .home-primary { justify-content: center; width: 100%; }
 }

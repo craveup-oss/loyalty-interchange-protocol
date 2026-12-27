@@ -344,7 +344,7 @@ describe("Test connection", () => {
     const server = await fake(localReply());
     const { run, view } = await withLocalModel(server);
 
-    expect(await run("test")).toEqual({ ok: true, kept: true });
+    expect(await run("test")).toEqual({ ok: true, kept: true, stamp: (await view()).info["stamp"] });
 
     const { info, status } = await view();
     expect(info["test"]).toEqual({ ok: true, at: "2026-12-27T18:00:00.000Z", model: "gemma4", seconds: 0 });
@@ -356,7 +356,7 @@ describe("Test connection", () => {
     const server = await fake((request) => (request.path.endsWith("/models") ? { body: { data: [] } } : { status: 404, body: { error: MARKER } }));
     const { run, view } = await withLocalModel(server);
 
-    expect(await run("test")).toEqual({ ok: false, kept: true, message: "The AI service did not recognise the model or the address. Check both in Settings." });
+    expect(await run("test")).toMatchObject({ ok: false, kept: true, message: "The AI service did not recognise the model or the address. Check both in Settings." });
 
     const shown = await view();
     expect(shown.info["test"]).toEqual({ ok: false, at: "2026-12-27T18:00:00.000Z", message: "The AI service did not recognise the model or the address. Check both in Settings." });
@@ -404,7 +404,7 @@ describe("Test connection", () => {
       await harness.save({ model: "house-small" });
     };
 
-    expect(await harness.run("test")).toEqual({ ok: true, kept: false, changed: true });
+    expect(await harness.run("test")).toMatchObject({ ok: true, kept: false, changed: true });
 
     const { values, info } = await harness.view();
     expect(values["model"]).toBe("house-small");
@@ -422,7 +422,7 @@ describe("Test connection", () => {
     });
     await harness.save({ provider: "openai-compatible", address: `${HOSTED}/v1`, model: "gemma4" }, { api_key: AI_KEY });
 
-    expect(await replacing.run("test")).toEqual({ ok: true, kept: false, changed: true });
+    expect(await replacing.run("test")).toMatchObject({ ok: true, kept: false, changed: true });
 
     expect(server.requests[0]!.headers.authorization).toBe(`Bearer ${AI_KEY}`);
     expect((await replacing.view()).info["test"]).toBeUndefined();
@@ -432,7 +432,7 @@ describe("Test connection", () => {
     const { run, store, save } = await aiHarness();
     await save({ provider: "openai-compatible" });
     const saves = store.saves;
-    expect(await run("test")).toEqual({ ok: false, kept: false, message: "This AI service needs an address. Add one in Settings." });
+    expect(await run("test")).toMatchObject({ ok: false, kept: false, message: "This AI service needs an address. Add one in Settings." });
     expect(store.saves).toBe(saves);
   });
 });

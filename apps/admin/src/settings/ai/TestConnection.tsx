@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, PlugZap } from "lucide-react";
 import { messageOf } from "../../admin-api.js";
 import type { SectionProps } from "../types.js";
@@ -6,19 +6,16 @@ import { testLine, type AiInfo, type TestLine } from "./ai.js";
 import { AiDestinations, AiSaves, settledFor } from "./saves.js";
 
 interface Answer {
+  /** Which settings were tested. */
+  stamp: string;
   ok: boolean;
   kept: boolean;
-  changed?: boolean;
   message?: string;
 }
 
-/** What to say about a result the server did not keep. */
+/** A result the server had nothing to keep of, such as a missing address. */
 function unkeptLine(answer: Answer): TestLine {
-  const outcome = answer.ok ? "It worked." : `Not working. ${answer.message ?? ""}`.trim();
-  return {
-    tone: answer.ok ? "none" : "bad",
-    text: answer.changed ? `${outcome} Your settings changed while the test ran, so this result was not kept. Test again.` : outcome
-  };
+  return { tone: answer.ok ? "none" : "bad", text: answer.ok ? "It worked." : `Not working. ${answer.message ?? ""}`.trim() };
 }
 
 /**
@@ -28,29 +25,25 @@ function unkeptLine(answer: Answer): TestLine {
 export function TestConnection({ info, canEdit, run }: { info: AiInfo; canEdit: boolean; run: SectionProps["run"] }) {
   const queue = useContext(AiSaves);
   const destinations = useContext(AiDestinations);
-  const stamp = useRef(info.stamp);
-  stamp.current = info.stamp;
   const [running, setRunning] = useState(false);
-  const [unkept, setUnkept] = useState<TestLine>();
+  const [answer, setAnswer] = useState<Answer>();
   const [error, setError] = useState("");
-  useEffect(() => { setUnkept(undefined); setError(""); }, [info.stamp]);
+  useEffect(() => setError(""), [info.stamp]);
+  // An answer about other settings than the ones saved now is never shown as the current result.
+  const unkept = answer && answer.stamp === info.stamp && !answer.kept ? unkeptLine(answer) : undefined;
 
   async function test() {
     const clicked = destinations.onScreen();
     setRunning(true);
     setError("");
-    setUnkept(undefined);
+    setAnswer(undefined);
     try {
       const why = await settledFor(queue, clicked, destinations.saved);
       if (why) {
         setError(`${why} The test was not run, so that it does not test other settings than the ones you see.`);
         return;
       }
-      const tested = stamp.current;
-      const answer = await run("test") as Answer;
-      // A result for settings that have changed since is never shown as the current one.
-      if (stamp.current !== tested) setUnkept(unkeptLine({ ...answer, kept: false, changed: true }));
-      else if (!answer.kept) setUnkept(unkeptLine(answer));
+      setAnswer(await run("test") as Answer);
     } catch (cause) {
       setError(messageOf(cause, "The test could not be run. Try again."));
     } finally {

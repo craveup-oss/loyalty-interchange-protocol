@@ -143,6 +143,11 @@ function deliveryId(event: LoyaltyEvent, url: string): string {
     .digest("hex");
 }
 
+function enrolls({ event }: { event: LoyaltyEvent }, memberIds: ReadonlySet<string>): boolean {
+  return event.type === "org.loyalty-interchange.member.enrolled.v1" &&
+    event.subject !== undefined && memberIds.has(event.subject);
+}
+
 class MemoryWebhookOutbox implements WebhookOutboxStore {
   private readonly entries = new Map<string, WebhookOutboxEntry>();
 
@@ -184,6 +189,10 @@ export class WebhookDispatcher {
   private readonly history: WebhookDeliveryArchiveEntry[] = [];
   private readonly pending = new Map<string, Promise<void>>();
   private persistTail: Promise<void> = Promise.resolve();
+  /** Entries dropped by an erasure while their delivery was running. */
+  private readonly stopped = new WeakSet<WebhookOutboxEntry>();
+  private readonly unsavedRemovals = new Set<string>();
+  private historyUnsaved = false;
 
   private constructor(options: WebhookDispatcherOptions) {
     this.allowPrivateNetworks = options.allowPrivateNetworks === true;
@@ -460,21 +469,38 @@ export class WebhookDispatcher {
    * member details, from pending deliveries and history.
    */
   public async forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
-    const about = ({ event }: { event: LoyaltyEvent }) =>
-      event.type === "org.loyalty-interchange.member.enrolled.v1" && event.subject !== undefined && memberIds.has(event.subject);
-    const pending = [...this.queued.values()].filter(about);
-    const kept = this.history.filter((entry) => !about(entry));
-    const historyChanged = kept.length !== this.history.length;
-    for (const { delivery_id: id } of pending) this.queued.delete(id);
+    for (const entry of [...this.queued.values()].filter((candidate) => enrolls(candidate, memberIds))) {
+      this.queued.delete(entry.delivery_id);
+      this.stopped.add(entry);
+      // Lets a repeated enrollment, which no longer has details, be sent.
+      this.pending.delete(entry.delivery_id);
+      this.unsavedRemovals.add(entry.delivery_id);
+    }
+    const kept = this.history.filter((entry) => !enrolls(entry, memberIds));
+    if (kept.length !== this.history.length) this.historyUnsaved = true;
     this.history.splice(0, this.history.length, ...kept);
-    const snapshot = structuredClone(kept);
+    if (this.unsavedRemovals.size === 0 && !this.historyUnsaved) return;
     // Unlike persist(), the caller has to know when an erasure was not saved.
     const write = this.persistTail.then(async () => {
-      for (const { delivery_id: id } of pending) await this.outbox.remove(id);
-      if (historyChanged) await this.historyStore?.save(snapshot);
+      for (const id of [...this.unsavedRemovals]) {
+        const repeated = this.queued.get(id);
+        await (repeated ? this.outbox.put(repeated) : this.outbox.remove(id));
+        this.unsavedRemovals.delete(id);
+      }
+      if (this.historyUnsaved) {
+        await this.historyStore?.save(structuredClone(this.history));
+        this.historyUnsaved = false;
+      }
     });
     this.persistTail = write.catch(() => undefined);
     await write;
+  }
+
+  /** True while details may still be stored, including after a failed save. */
+  public holdsDetails(memberId: string): boolean {
+    const memberIds = new Set([memberId]);
+    return this.unsavedRemovals.size > 0 || this.historyUnsaved ||
+      [...this.queued.values(), ...this.history].some((entry) => enrolls(entry, memberIds));
   }
 
   private record(record: WebhookDeliveryArchiveEntry): void {
@@ -502,7 +528,9 @@ export class WebhookDispatcher {
       this.onError?.(`webhook delivery crashed: ${error instanceof Error ? error.message : String(error)}`);
     });
     this.pending.set(entry.delivery_id, delivery);
-    void delivery.finally(() => this.pending.delete(entry.delivery_id));
+    void delivery.finally(() => {
+      if (this.pending.get(entry.delivery_id) === delivery) this.pending.delete(entry.delivery_id);
+    });
   }
 
   private subscriptionDeliveryState(
@@ -531,8 +559,7 @@ export class WebhookDispatcher {
     // in the outbox is the state at enqueue time.
     const advance = (next: WebhookOutboxEntry): "active" | "paused" | "removed" => {
       const state = this.subscriptionDeliveryState(subscription);
-      // An erased member's event leaves the queue while it may still be in flight.
-      if (state === "removed" || !this.queued.has(next.delivery_id)) {
+      if (state === "removed" || this.stopped.has(current)) {
         return "removed";
       }
       current = next;
@@ -567,7 +594,8 @@ export class WebhookDispatcher {
           signal: AbortSignal.timeout(timeoutMs)
         });
         if (response.ok) {
-          if (!this.queued.delete(current.delivery_id)) return;
+          if (this.stopped.has(current)) return;
+          this.queued.delete(current.delivery_id);
           const deliveredId = current.delivery_id;
           this.persist(() => this.outbox.remove(deliveredId));
           this.record({

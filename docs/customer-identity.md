@@ -117,10 +117,18 @@ external identity and member attribute, and retains only a pseudonymous
 `loyalty_id` reference so balances and immutable ledger history remain
 auditable. It also deletes the customer profile and consent record, clears
 free-form properties on the member's events, and drops their enrollment event
-from pending webhooks and webhook history. Later profile writes, imports, and
-events for that member return `409`. Members erased by an earlier version are
+from pending webhooks and webhook history. Later profile writes, imports, events,
+and memberships for that member return `409`. Members erased by an earlier version are
 cleaned up at startup. The operation is idempotent and `inspect` reports `erased: true`
 only when that exact minimized state is present.
+
+If the request fails, send it again until `inspect` reports `erased: true`.
+
+Some things stay. Events keep the `event_id`, `idempotency_key`, `source`, and
+`type` you sent, so never put personal details in them. SQLite can keep deleted
+text in unused parts of its file until you run `VACUUM`. If several servers share
+one Postgres database, restart the others after an erasure, because they may
+still hold the enrollment event.
 
 The application remains responsible for:
 

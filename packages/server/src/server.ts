@@ -2270,8 +2270,9 @@ export function createReferenceRequestHandler(
           );
         }
         const inspected = engine.inspectMemberErasure(values["member_id"]);
-        const profile = options.admin?.customerData?.profile(values["member_id"]);
-        sendJson(response, 200, { ...inspected, erased: inspected.erased && !profile });
+        const remains = options.admin?.customerData?.holdsDetails(values["member_id"]) ||
+          options.admin?.webhookManager?.holdsDetails(values["member_id"]);
+        sendJson(response, 200, { ...inspected, erased: inspected.erased && !remains });
         return;
       }
 

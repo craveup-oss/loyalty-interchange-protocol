@@ -302,6 +302,8 @@ function validateProperties(value: Record<string, unknown> | undefined): Record<
   return properties;
 }
 
+const hasProperties = ({ properties }: CustomerEvent) => Object.keys(properties).length > 0;
+
 /** The source of a consent nobody has given or refused yet. */
 const CONSENT_NOT_ASKED = "not_asked";
 /** The source of a profile's yes that became a no because the member record said no. */
@@ -347,8 +349,7 @@ export class CustomerDataService {
     }
     const service = new CustomerDataService(options, state, loaded?.revision ?? 0);
     if (!loaded) await service.save();
-    // Earlier versions kept the profile of an erased member.
-    await service.forgetMembers(options.engine.erasedMemberIds());
+    await service.finishErasures();
     await service.settleConsent();
     return service;
   }
@@ -437,26 +438,49 @@ export class CustomerDataService {
    * events. The events stay, under the pseudonymous member id, so reports add up.
    */
   public async forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
-    const holdsDetails = ({ member_id: memberId, properties }: CustomerEvent) =>
-      memberIds.has(memberId) && Object.keys(properties).length > 0;
-    if (!this.state.profiles.some(({ member_id }) => memberIds.has(member_id)) && !this.state.events.some(holdsDetails)) return;
-    const previous = this.state;
+    const profiles = this.state.profiles.filter(({ member_id }) => memberIds.has(member_id));
+    const events = new Map(this.state.events
+      .filter((event) => memberIds.has(event.member_id) && hasProperties(event))
+      .map((event) => [event.event_id, event]));
+    if (profiles.length === 0 && events.size === 0) return;
     this.state = {
-      ...previous,
-      profiles: previous.profiles.filter(({ member_id }) => !memberIds.has(member_id)),
-      events: previous.events.map((event) => holdsDetails(event) ? { ...event, properties: {} } : event)
+      ...this.state,
+      profiles: this.state.profiles.filter(({ member_id }) => !memberIds.has(member_id)),
+      events: this.state.events.map((event) => events.has(event.event_id) ? { ...event, properties: {} } : event)
     };
     try {
       await this.save();
     } catch (error) {
-      // Still stored, so inspect must not report it gone.
-      this.state = previous;
+      // Still stored, so put back these members only: others may have changed meanwhile.
+      this.state = {
+        ...this.state,
+        profiles: [...this.state.profiles, ...profiles],
+        events: this.state.events.map((event) => events.get(event.event_id) ?? event)
+      };
       throw error;
     }
   }
 
+  public holdsDetails(memberId: string): boolean {
+    return this.state.profiles.some(({ member_id }) => member_id === memberId) ||
+      this.state.events.some((event) => event.member_id === memberId && hasProperties(event));
+  }
+
+  /** Earlier versions kept an erased member's profile, and a membership could put attributes back. */
+  private async finishErasures(): Promise<void> {
+    const erased = this.engine.erasedMemberIds();
+    const unfinished = [...erased].filter((memberId) => !this.engine.inspectMemberErasure(memberId).erased);
+    if (unfinished.length > 0) {
+      await this.executeEngineOperation(() => {
+        for (const memberId of unfinished) this.engine.eraseMember(memberId);
+        this.persistEngine(this.engine.exportState());
+      });
+    }
+    await this.forgetMembers(erased);
+  }
+
   private assertNotErased(memberId: string): void {
-    if (this.engine.member(memberId) && this.engine.inspectMemberErasure(memberId).erased) {
+    if (this.engine.isErased(memberId)) {
       throw new EngineError("member_not_active", `Member ${memberId} was erased`, 409);
     }
   }
@@ -486,6 +510,8 @@ export class CustomerDataService {
     const idempotencyKey = requiredIdentifier(input.idempotency_key, "idempotency_key");
     const prior = this.state.events.find((event) => event.idempotency_key === idempotencyKey);
     if (prior) {
+      // Its properties are gone, so there is nothing left to compare.
+      if (this.engine.isErased(prior.member_id) && prior.member_id === input.member_id) return structuredClone(prior);
       const priorFacts = {
         member_id: prior.member_id,
         type: prior.type,

@@ -20,8 +20,8 @@
   guest's tier and expiring balances are still in Members.
 - Fix member erasure leaving the customer profile, event properties, and webhook
   copies of the enrollment in storage. Startup also cleans up members erased by
-  earlier versions, which cannot be undone. Profile writes, imports, and events
-  for an erased member now return `409`.
+  earlier versions, which cannot be undone. Profile writes, imports, events,
+  and memberships for an erased member now return `409`.
 - Show the OpenRegulars name in the Admin browser tab, sidebar, setup guide, and
   sign-in screen.
 

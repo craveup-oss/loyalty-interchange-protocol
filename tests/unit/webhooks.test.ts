@@ -84,6 +84,78 @@ function eventedEngine(emitted: LoyaltyEvent[], clock = new MutableClock()): Eve
 }
 
 describe("WebhookDispatcher", () => {
+  it("saves an erasure on retry after storage failed, and says it is unfinished until then", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "lip-webhook-erase-"));
+    const path = join(directory, "webhooks.db");
+    const outboxStore = new AsyncSqliteStateStore<WebhookOutboxState>({ path, key: "outbox" });
+    const historyStore = new AsyncSqliteStateStore<WebhookHistoryState>({ path, key: "history" });
+    let broken: "outbox" | "history" | undefined;
+    const failing = <T extends { save: (...input: never[]) => Promise<unknown> }>(store: T, name: typeof broken): T => new Proxy(store, {
+      get: (target, key) => {
+        const value = Reflect.get(target, key) as unknown;
+        if (key === "save" && broken === name) return async () => { throw new Error(`${name} is full`); };
+        return typeof value === "function" ? value.bind(target) as unknown : value;
+      }
+    });
+    const outbox = await WebhookOutboxJournal.create({ store: failing(outboxStore, "outbox") });
+    const history = new WebhookHistoryJournal({ store: failing(historyStore, "history") });
+    let status = 200;
+    const dispatcher = await WebhookDispatcher.create({
+      subscriptions: [{ url: "https://receiver.example/hook", secret: "sixteen-byte-secret" }],
+      maxAttempts: 1, outbox, historyStore: history, fetch: async () => new Response(null, { status })
+    });
+    try {
+      for (const name of ["outbox", "history"] as const) {
+        status = name === "outbox" ? 500 : 200;
+        const memberId = `guest-${name}`;
+        dispatcher.emit(makeEvent({ id: memberId, subject: memberId }));
+        await dispatcher.flush();
+        broken = name;
+        await expect(dispatcher.forgetMembers(new Set([memberId]))).rejects.toThrow("is full");
+        expect(dispatcher.holdsDetails(memberId)).toBe(true);
+        broken = undefined;
+        await dispatcher.forgetMembers(new Set([memberId]));
+        expect(dispatcher.holdsDetails(memberId)).toBe(false);
+        expect(JSON.stringify([await outboxStore.load(), await historyStore.load()])).not.toContain(memberId);
+      }
+    } finally {
+      await outbox.close();
+      await history.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("does not bring details back when an enrollment is repeated while the first is being sent", async () => {
+    const bodies: string[] = [];
+    let dispatcher: WebhookDispatcher | undefined;
+    const enrolled = (email?: string) => {
+      const event = makeEvent();
+      const { member } = event.data as { member: Record<string, unknown> };
+      return { ...event, data: { member: { ...member, ...(email ? { attributes: { email } } : {}) } } } as unknown as LoyaltyEvent;
+    };
+    dispatcher = await WebhookDispatcher.create({
+      subscriptions: [{ url: "https://receiver.example/hook", secret: "sixteen-byte-secret" }],
+      backoffMs: 1,
+      fetch: async (_url, init) => {
+        bodies.push(String(init?.body));
+        if (bodies.length === 1) {
+          await dispatcher!.forgetMembers(new Set(["member-001"]));
+          dispatcher!.emit(enrolled());
+          return new Response(null, { status: 500 });
+        }
+        return new Response(null, { status: 200 });
+      }
+    });
+    dispatcher.emit(enrolled("ana@example.test"));
+    await dispatcher.flush();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await dispatcher.flush();
+    expect(bodies.slice(1).join()).not.toContain("ana@example.test");
+    expect(bodies).toHaveLength(2);
+    expect(dispatcher.pendingDeliveries()).toEqual([]);
+    expect(dispatcher.deliveries()).toHaveLength(1);
+  });
+
   it("forgets a member's enrollment, even while it is being retried, but keeps other events", async () => {
     const captured: CapturedRequest[] = [];
     let dispatcher: WebhookDispatcher | undefined;

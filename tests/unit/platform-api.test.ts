@@ -6,10 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { LoyaltyEngine } from "@loyalty-interchange/reference";
+import type { AsyncStateStore } from "@loyalty-interchange/storage";
 import {
+  CustomerDataService,
+  type CustomerDataState,
   createDemoPlatform,
   startReferenceServer
 } from "@loyalty-interchange/server";
+import { makeProgram } from "../fixtures.js";
 
 describe("platform HTTP API", () => {
   it("runs a customer-to-campaign-to-attribution lifecycle outside /lip/v1", async () => {
@@ -367,6 +372,10 @@ describe("platform HTTP API", () => {
         expect((await post("/platform/v1/members", "PUT", again)).status).toBe(409);
         expect((await platform.customerData.importMembers({ idempotency_key: "again", rows: [again] })).status).toBe("failed");
         await expect(platform.customerData.ingestEvent({ idempotency_key: "late", member_id: "guest-1", type: "note", properties: { name: "Ana" } })).rejects.toMatchObject({ status: 409 });
+        const replayed = await platform.customerData.ingestEvent({ idempotency_key: "visit-1", member_id: "guest-1", type: "visit.completed", value_minor_units: 900, properties: { table: "Ana" } });
+        expect(replayed.properties).toEqual({});
+        const membership = { plan_id: "premium", status: "active", valid_from: "2026-01-01T00:00:00.000Z", valid_until: "2099-01-01T00:00:00.000Z" } as const;
+        expect(() => platform.engine.setMemberMembership("guest-1", membership)).toThrow(/erased/);
         expect((await post("/admin/api/v1/members/erase")).status).toBe(200);
         expect(await (await post("/admin/api/v1/members/inspect")).json()).toMatchObject({ erased: true });
         expect(stored(databasePath)).not.toMatch(personal);
@@ -386,7 +395,10 @@ describe("platform HTTP API", () => {
       await addGuest(before);
       // Earlier versions erased only the member record.
       before.engine.eraseMember("guest-1");
-      before.store.save(before.engine.exportState());
+      // They also let a membership put attributes back.
+      const state = before.engine.exportState();
+      for (const [, member] of state.members) member.attributes = { membership: { billing_reference: "Ana" } };
+      before.store.save(state);
       const inspected = await fetch(`${running.url}/admin/api/v1/members/inspect`, {
         method: "POST", headers: { authorization: "Bearer erase-key", "content-type": "application/json" }, body: JSON.stringify({ member_id: "guest-1" })
       });
@@ -397,11 +409,40 @@ describe("platform HTTP API", () => {
       const after = await createDemoPlatform({ databasePath, seed: false });
       try {
         expect(after.customerData.profile("guest-1")).toBeUndefined();
+        expect(after.engine.inspectMemberErasure("guest-1").erased).toBe(true);
         expect(stored(databasePath)).not.toMatch(personal);
       } finally {
         await after.close();
         rmSync(directory, { recursive: true, force: true });
       }
+    });
+
+    it("keeps another guest's change when saving an erasure fails", async () => {
+      const engine = new LoyaltyEngine(makeProgram());
+      let fail = false;
+      let duringSave: (() => Promise<unknown>) | undefined;
+      let revision = 0;
+      const service = await CustomerDataService.create({
+        engine, persistEngine: () => undefined,
+        store: {
+          load: async () => undefined, clear: async () => undefined, close: async () => undefined,
+          save: async () => {
+            if (!fail) return ++revision;
+            fail = false;
+            await duringSave?.();
+            throw new Error("disk full");
+          }
+        } as unknown as AsyncStateStore<CustomerDataState>
+      });
+      for (const id of ["gone", "stays"]) await service.upsertProfile({ member_id: id, email: `${id}@example.test`, consent: { marketing: true } });
+      engine.eraseMember("gone");
+      duringSave = () => service.setMarketingConsent("stays", false, "admin");
+      fail = true;
+      await expect(service.forgetMembers(new Set(["gone"]))).rejects.toThrow("disk full");
+      expect(service.holdsDetails("gone")).toBe(true);
+      expect(service.profile("stays")?.consent.marketing).toBe(false);
+      await service.forgetMembers(new Set(["gone"]));
+      expect(service.holdsDetails("gone")).toBe(false);
     });
   });
 

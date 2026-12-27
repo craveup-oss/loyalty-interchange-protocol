@@ -31,7 +31,8 @@ with spreadsheet formula characters are escaped to prevent formula injection.
 `POST /admin/api/v1/members/consent` with `{"member_id": "...", "marketing": false}`
 records a guest's yes or no. It updates the customer profile and the member
 record together, so audiences, messages, and exports agree. It never enrolls a
-guest. A closed account can be set to `false`, but `true` returns `409`. Admin has
+guest. A closed account can be set to `false`, but `true` returns `409`. An
+erased account always returns `409`. Admin has
 the same control on each open account under **Members**.
 
 A guest nobody has asked has `consent.source` set to `not_asked`. If an older

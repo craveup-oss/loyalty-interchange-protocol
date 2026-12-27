@@ -277,8 +277,10 @@ jobs:
             folder="${RUNNER_TEMP}/publish/${name}"
             mkdir -p "$folder"
             tar -xzf "${RUNNER_TEMP}/npm-packages/loyalty-interchange-${name}-${version}.tgz" -C "$folder"
-            if [ -n "$(find "$folder" ! -type f ! -type d)" ]; then
-              echo "${name} contains a link or special file" >&2
+            # npm copies whatever .git/HEAD points to into public metadata.
+            unsafe="$(find "$folder" \( ! -type f ! -type d \) -o -name .git)"
+            if [ -n "$unsafe" ]; then
+              echo "${name} contains a link, special file, or .git folder" >&2
               exit 1
             fi
             cmp "packages/${name}/package.json" "${folder}/package/package.json"

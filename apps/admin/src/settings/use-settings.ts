@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf } from "../admin-api.js";
 import { ABOUT_SECTION_ID, needsOpeningRecorded } from "./about.js";
 import { focusAfterMove } from "./section-focus.js";
-import { applySectionAnswer, heldSettings, type HeldSettings, type SectionAnswer } from "./settings-answers.js";
+import { applySectionAnswer, reloadedSettings, type HeldSettings, type SectionAnswer } from "./settings-answers.js";
 import { loadSettings, runSectionAction } from "./settings-api.js";
 import type { SettingsView } from "./types.js";
 
@@ -11,25 +11,45 @@ export interface LoadedSettings {
   /** Why loading failed, in words for the owner. */
   error: string;
   load(): Promise<void>;
-  /** Takes a section's answer to a save or an action. An answer older than the one shown is dropped. */
-  onSection(id: string, answer: SectionAnswer): void;
+  /**
+   * Follows a save or an action of one section and shows its answer. Pass the
+   * request as it is sent, so answers that arrive out of order can be told apart.
+   */
+  track<T extends SectionAnswer>(id: string, request: Promise<T>): Promise<T>;
 }
 
 export function useSettings(): LoadedSettings {
   const [held, setHeld] = useState<HeldSettings>();
   const [error, setError] = useState("");
+  const clock = useRef(0);
+  const read = useCallback(async () => {
+    const view = await loadSettings();
+    const at = ++clock.current;
+    setHeld((previous) => reloadedSettings(previous, view, at));
+  }, []);
   const load = useCallback(async () => {
     setError("");
     try {
-      setHeld(heldSettings(await loadSettings()));
+      await read();
     } catch (cause) {
       setError(messageOf(cause, "Settings could not be loaded. Try again."));
     }
-  }, []);
+  }, [read]);
   useEffect(() => { void load(); }, [load]);
-  const onSection = useCallback((id: string, answer: SectionAnswer) => {
-    setHeld((previous) => previous && applySectionAnswer(previous, id, answer));
+  const track = useCallback(async <T extends SectionAnswer>(id: string, request: Promise<T>): Promise<T> => {
+    const sent = ++clock.current;
+    const answer = await request;
+    const timing = { sent, arrived: ++clock.current };
+    setHeld((previous) => previous && applySectionAnswer(previous, id, answer, timing));
+    return answer;
   }, []);
+
+  // After a backup is restored the other sections on this page are older than the server's.
+  // Reading them again is best effort: what is shown stays if it fails.
+  const rewoundAt = held?.rewoundAt ?? 0;
+  useEffect(() => {
+    if (rewoundAt > 0) read().catch(() => undefined);
+  }, [rewoundAt, read]);
 
   // The server never checks for updates by itself until this has been recorded.
   // If recording fails it simply keeps not checking, so there is nothing to tell the owner.
@@ -37,12 +57,10 @@ export function useSettings(): LoadedSettings {
   const unrecorded = settings !== undefined && needsOpeningRecorded(settings);
   useEffect(() => {
     if (!unrecorded) return;
-    runSectionAction(ABOUT_SECTION_ID, "opened")
-      .then((outcome) => onSection(ABOUT_SECTION_ID, outcome))
-      .catch(() => undefined);
-  }, [unrecorded, onSection]);
+    track(ABOUT_SECTION_ID, runSectionAction(ABOUT_SECTION_ID, "opened")).catch(() => undefined);
+  }, [unrecorded, track]);
 
-  return { settings, error, load, onSection };
+  return { settings, error, load, track };
 }
 
 /**

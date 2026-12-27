@@ -261,15 +261,61 @@ describe("erasing a guest from message jobs", () => {
       const second = engagement.runJob(queued.job_id);
       await pause();
       expect(answers).toHaveLength(1);
-      // The run that found the delivery already going out ends, and leaves the job to the other run.
-      expect((await second).status).toBe("running");
       await erase();
       expect(engagement.holdsDetails("gone")).toBe(true);
 
       answers[0]!();
       expect((await first).status).toBe("completed");
+      expect(await second).toEqual(await first);
       expect(job("solo").deliveries).toEqual([row("delivered", 1, { delivered_at: expect.any(String) })]);
       expect(engagement.holdsDetails("gone")).toBe(false);
+    });
+
+    it("goes to each of two recipients once when two runs of the job overlap", async () => {
+      const sent: string[] = [];
+      const answers: Array<() => void> = [];
+      const { engagement, queue, job } = await open(({ delivery }) => new Promise((resolve) => {
+        sent.push(delivery.member.member_id);
+        answers.push(resolve);
+      }));
+      const queued = await queue("pair");
+      let ended = false;
+      const both = Promise.all([engagement.runJob(queued.job_id), engagement.runJob(queued.job_id)]).finally(() => { ended = true; });
+      while (!ended) {
+        await pause();
+        for (const answer of answers.splice(0)) answer();
+      }
+      const [first, second] = await both;
+      expect(second).toEqual(first);
+      expect([...sent].sort()).toEqual(["gone", "stays"]);
+      expect(job("pair")).toMatchObject({ status: "completed" });
+      expect(job("pair").deliveries).toEqual([
+        row("delivered", 1, { delivered_at: expect.any(String) }),
+        row("delivered", 1, { member_id: "stays", delivered_at: expect.any(String) })
+      ]);
+
+      await engagement.runJob(queued.job_id);
+      expect(await engagement.runDueJobs()).toBe(0);
+      expect(sent).toHaveLength(2);
+    });
+
+    it("keeps another recipient's erasure when the message that was out is recorded", async () => {
+      const sent: string[] = [];
+      let answer: (() => void) | undefined;
+      const { engagement, queue, job, erase } = await open(({ delivery }) => new Promise((resolve) => {
+        sent.push(delivery.member.member_id);
+        answer = resolve;
+      }));
+      const running = engagement.runJob((await queue("pair")).job_id);
+      await pause();
+      await erase("stays");
+      answer!();
+      expect((await running).status).toBe("completed");
+      expect(sent).toEqual(["gone"]);
+      expect(job("pair").deliveries).toEqual([
+        row("delivered", 1, { delivered_at: expect.any(String) }),
+        row("skipped", 0, { member_id: "stays", error: "member_erased" })
+      ]);
     });
 
     it("does not keep what the connector says when it refuses after the erasure", async () => {

@@ -216,6 +216,8 @@ export class EngagementService {
   private forgotten: ReadonlySet<string> = new Set();
   /** Deliveries handed to the connector that it has not answered yet. */
   private readonly sending = new Set<string>();
+  /** The run in progress for each job. Two runs of one job would overwrite each other's outcomes. */
+  private readonly runs = new Map<string, Promise<MessageJob>>();
   private readonly isForgotten = (memberId: string): boolean => this.forgotten.has(memberId);
   private readonly isSending = (deliveryId: string): boolean => this.sending.has(deliveryId);
 
@@ -415,7 +417,18 @@ export class EngagementService {
     return structuredClone(job);
   }
 
-  public async runJob(jobId: string): Promise<MessageJob> {
+  /** Runs a job. While it runs, another call for the same job gets this run's result. */
+  public runJob(jobId: string): Promise<MessageJob> {
+    const active = this.runs.get(jobId);
+    if (active) return active;
+    const run = this.runOnce(jobId).finally(() => {
+      this.runs.delete(jobId);
+    });
+    this.runs.set(jobId, run);
+    return run;
+  }
+
+  private async runOnce(jobId: string): Promise<MessageJob> {
     const job = this.state.jobs.find(({ job_id }) => job_id === jobId);
     if (!job) throw new EngineError("not_found", `Message job ${jobId} was not found`, 404);
     const connector = this.state.connectors.find(
@@ -431,7 +444,7 @@ export class EngagementService {
     const now = Date.now();
     const deliveryIds = workingJob.deliveries.map(({ delivery_id }) => delivery_id);
     for (const deliveryId of deliveryIds) {
-      // Re-read persisted state so a concurrent run's delivery outcomes are seen.
+      // Re-read: an erasure may have changed the job while a message was out.
       workingJob = this.currentJob(jobId) ?? workingJob;
       const delivery = workingJob.deliveries.find(
         ({ delivery_id }) => delivery_id === deliveryId
@@ -443,8 +456,6 @@ export class EngagementService {
         delivery.attempts >= 5 ||
         (delivery.next_attempt_at && Date.parse(delivery.next_attempt_at) > now)
       ) continue;
-      // Another run of this job has handed it to the connector and will record how it ends.
-      if (this.isSending(delivery.delivery_id)) continue;
       // Nothing goes to a guest who looks erased. The delivery waits untouched:
       // forgetMembers settles it once the erase is saved, and it is sent if the erase fails.
       if (this.isForgotten(delivery.member_id) || this.engine.isErased(delivery.member_id)) continue;
@@ -469,6 +480,7 @@ export class EngagementService {
         continue;
       }
       const attempts = delivery.attempts + 1;
+      let outcome: MessageDelivery;
       this.sending.add(delivery.delivery_id);
       try {
         await adapter.deliver({
@@ -485,14 +497,9 @@ export class EngagementService {
           }
         });
         const { next_attempt_at: _nextAttemptAt, error: _error, ...delivered } = delivery;
-        workingJob = withDelivery(workingJob, {
-          ...delivered,
-          attempts,
-          status: "delivered",
-          delivered_at: timestamp()
-        });
+        outcome = { ...delivered, attempts, status: "delivered", delivered_at: timestamp() };
       } catch (error) {
-        workingJob = withDelivery(workingJob, {
+        outcome = {
           ...delivery,
           attempts,
           status: "failed",
@@ -500,17 +507,16 @@ export class EngagementService {
           next_attempt_at: new Date(
             Date.now() + Math.min(60_000, 1_000 * 2 ** (attempts - 1))
           ).toISOString()
-        });
+        };
       } finally {
         this.sending.delete(delivery.delivery_id);
       }
+      // Onto the job as it is now, with nothing awaited in between: it may have changed while the message was out.
+      workingJob = withDelivery(this.currentJob(jobId) ?? workingJob, outcome);
       await this.saveJob(workingJob);
     }
     workingJob = this.currentJob(jobId) ?? workingJob;
-    // While another run still has a delivery out, the job is running; that run settles it.
-    const status = workingJob.deliveries.some(({ delivery_id }) => this.isSending(delivery_id))
-      ? "running"
-      : settledStatus(workingJob.deliveries);
+    const status = settledStatus(workingJob.deliveries);
     workingJob = {
       ...workingJob,
       status,
@@ -577,7 +583,7 @@ export class EngagementService {
   }
 
   private async saveJob(job: MessageJob): Promise<void> {
-    // A run that began before an erasure must not put back what the erasure removed.
+    // What a connector said about a guest erased meanwhile must not be stored.
     const next = withoutErasedGuests(structuredClone(job), this.isForgotten, this.isSending);
     this.state = {
       ...this.state,

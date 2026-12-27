@@ -67,7 +67,7 @@ describe("restoreBackup", () => {
     expect(read()).toBe("at backup time");
     const [kept, original] = listBackups(layout);
     expect(original).toEqual(backup);
-    expect(kept).toMatchObject({ created_at: now.toISOString(), verified: true, before_restore: true });
+    expect(kept).toMatchObject({ created_at: now.toISOString(), complete: true, before_restore: true });
     expect(read(join(layout.folder, kept!.name))).toBe("earned after the backup");
     expect(result).toEqual({
       database: layout.databasePath,

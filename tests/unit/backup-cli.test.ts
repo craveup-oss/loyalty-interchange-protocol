@@ -68,7 +68,7 @@ describe("lip backup now", () => {
     const platform = await createDemoPlatform({ databasePath: database, seed: false });
     try {
       const record = await runBackupNow({ database }, output, {});
-      expect(record.verified).toBe(true);
+      expect(record.complete).toBe(true);
     } finally {
       await platform.close();
     }
@@ -106,7 +106,7 @@ describe("lip backup list", () => {
     expect(lines).toEqual([
       `Backups of ${layout.databasePath} in ${layout.folder}:`,
       `  2026-12-26 09:30  12.0 KB  ${kept.name}  (the database as it was before a restore)`,
-      `  2026-12-25 03:00  2.0 KB  ${damaged.name}  (damaged: do not rely on this one)`,
+      `  2026-12-25 03:00  2.0 KB  ${damaged.name}  (incomplete: do not rely on this one)`,
       `  2026-12-24 03:00  12.0 KB  ${older.name}`
     ]);
   });

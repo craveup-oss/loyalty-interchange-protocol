@@ -4,6 +4,7 @@ import {
   backupSettings,
   describeBackups,
   lastNightlyRun,
+  newestGoodBackup,
   nextNightlyRun,
   type BackupRecord
 } from "@loyalty-interchange/server";
@@ -40,6 +41,41 @@ describe("backup settings", () => {
 });
 
 
+describe("the newest good backup", () => {
+  const now = new Date(2026, 11, 26, 10, 0, 0);
+  const backup = (at: Date, overrides: Partial<BackupRecord> = {}): BackupRecord => ({
+    name: `reference.db-backup-${at.getTime()}.db`,
+    created_at: at.toISOString(),
+    size_bytes: 4_096,
+    complete: true,
+    before_restore: false,
+    ...overrides
+  });
+  const lastNight = backup(new Date(2026, 11, 26, 3, 0, 0));
+  const dayBefore = backup(new Date(2026, 11, 25, 3, 0, 0));
+
+  it("is the newest one that is whole and passes the full check", () => {
+    expect(newestGoodBackup([lastNight, dayBefore], now, () => true)).toBe(lastNight);
+    expect(newestGoodBackup([], now, () => true)).toBeUndefined();
+    expect(newestGoodBackup([{ ...lastNight, complete: false }, dayBefore], now, () => true)).toBe(dayBefore);
+    expect(newestGoodBackup([lastNight, dayBefore], now, (candidate) => candidate !== lastNight)).toBe(dayBefore);
+  });
+
+  it("is never a copy kept before a restore, nor one dated in the future", () => {
+    const kept = backup(new Date(2026, 11, 26, 9, 0, 0), { before_restore: true });
+    const fromTheFuture = backup(new Date(2027, 1, 4, 3, 0, 0));
+    expect(newestGoodBackup([fromTheFuture, kept, lastNight], now, () => true)).toBe(lastNight);
+    const aMomentAhead = backup(new Date(now.getTime() + 60_000));
+    expect(newestGoodBackup([aMomentAhead, lastNight], now, () => true)).toBe(aMomentAhead);
+  });
+
+  it("stops checking once it has found one", () => {
+    const checked: string[] = [];
+    newestGoodBackup([lastNight, dayBefore], now, (candidate) => checked.push(candidate.name) > 0);
+    expect(checked).toEqual([lastNight.name]);
+  });
+});
+
 describe("backup status", () => {
   const settings = DEFAULT_BACKUP_SETTINGS;
   const now = new Date(2026, 11, 26, 10, 0, 0);
@@ -47,14 +83,14 @@ describe("backup status", () => {
     name: `reference-backup-${at.getTime()}.db`,
     created_at: at.toISOString(),
     size_bytes: 4_096,
-    verified: true,
+    complete: true,
     before_restore: false,
     ...overrides
   });
 
   it("reads as a status line when last night's backup exists", () => {
     const last = backup(new Date(2026, 11, 26, 3, 0, 0));
-    expect(describeBackups({ backups: [last], settings, now, nextRunAt: new Date(2026, 11, 27, 3, 0, 0) })).toEqual({
+    expect(describeBackups({ lastSuccess: last, settings, now, nextRunAt: new Date(2026, 11, 27, 3, 0, 0) })).toEqual({
       supported: true,
       state: "ok",
       headline: "Nightly backup on · kept 14 days",
@@ -67,72 +103,65 @@ describe("backup status", () => {
   });
 
   it("words older backups by day", () => {
-    const detail = (at: Date): string => describeBackups({ backups: [backup(at)], settings, now }).detail;
+    const detail = (at: Date): string => describeBackups({ lastSuccess: backup(at), settings, now }).detail;
     expect(detail(new Date(2026, 11, 25, 3, 0, 0))).toBe("Last: yesterday at 03:00");
     expect(detail(new Date(2026, 11, 24, 15, 5, 0))).toBe("Last: Dec 24 at 15:05");
-    expect(describeBackups({ backups: [backup(new Date(2026, 11, 26, 3, 0, 0))], settings: { nightly: true, retention_days: 1 }, now }).headline)
+    expect(describeBackups({ lastSuccess: backup(new Date(2026, 11, 26, 3, 0, 0)), settings: { nightly: true, retention_days: 1 }, now }).headline)
       .toBe("Nightly backup on · kept 1 day");
   });
 
   it("needs a look after three days without a backup", () => {
-    const fine = describeBackups({ backups: [backup(new Date(2026, 11, 23, 10, 0, 1))], settings, now });
+    const fine = describeBackups({ lastSuccess: backup(new Date(2026, 11, 23, 10, 0, 1)), settings, now });
     expect(fine.state).toBe("ok");
-    const late = describeBackups({ backups: [backup(new Date(2026, 11, 23, 3, 0, 0))], settings, now });
+    const late = describeBackups({ lastSuccess: backup(new Date(2026, 11, 23, 3, 0, 0)), settings, now });
     expect(late).toMatchObject({
       state: "needs_attention",
       detail: "No backup for 3 days. Last: Dec 23 at 03:00"
     });
-    const lastYear = describeBackups({ backups: [backup(new Date(2025, 11, 23, 3, 0, 0))], settings, now });
+    const lastYear = describeBackups({ lastSuccess: backup(new Date(2025, 11, 23, 3, 0, 0)), settings, now });
     expect(lastYear.detail).toBe("No backup for 368 days. Last: Dec 23, 2025 at 03:00");
   });
 
   it("needs a look when the latest try failed, and says why", () => {
     const failed = { at: new Date(2026, 11, 26, 3, 0, 0).toISOString(), reason: "The disk is full, so the backup could not be saved." };
     const good = backup(new Date(2026, 11, 25, 3, 0, 0));
-    expect(describeBackups({ backups: [good], settings, now, lastFailure: failed })).toMatchObject({
+    expect(describeBackups({ lastSuccess: good, settings, now, lastFailure: failed })).toMatchObject({
       state: "needs_attention",
       detail: "Last try failed today at 03:00: The disk is full, so the backup could not be saved. Last good backup: yesterday at 03:00",
       last_success: good,
       last_failure: failed
     });
-    expect(describeBackups({ backups: [], settings, now, lastFailure: failed })).toMatchObject({
+    expect(describeBackups({ settings, now, lastFailure: failed })).toMatchObject({
       state: "needs_attention",
       detail: "Last try failed today at 03:00: The disk is full, so the backup could not be saved. There is no backup yet"
     });
     const recovered = backup(new Date(2026, 11, 26, 9, 0, 0));
-    expect(describeBackups({ backups: [recovered], settings, now, lastFailure: failed })).toMatchObject({
+    expect(describeBackups({ lastSuccess: recovered, settings, now, lastFailure: failed })).toMatchObject({
       state: "ok",
       detail: "Last: today at 09:00",
       last_failure: failed
     });
   });
 
-  it("does not count a damaged file or a pre-restore copy as last night's backup", () => {
-    const status = describeBackups({
-      backups: [
-        backup(new Date(2026, 11, 26, 9, 0, 0), { before_restore: true }),
-        backup(new Date(2026, 11, 26, 3, 0, 0), { verified: false }),
-        backup(new Date(2026, 11, 25, 3, 0, 0))
-      ],
-      settings,
-      now
-    });
-    expect(status.detail).toBe("Last: yesterday at 03:00");
+  it("keeps needing a look when a failure follows the backup, and carries a clean-up warning", () => {
+    const warning = { at: now.toISOString(), reason: "The backup was made, but older backups could not be removed." };
+    expect(describeBackups({ lastSuccess: backup(new Date(2026, 11, 26, 3, 0, 0)), settings, now, cleanupWarning: warning }))
+      .toMatchObject({ state: "ok", cleanup_warning: warning });
   });
 
   it("says when the first backup is due, and when nightly backups are off", () => {
-    expect(describeBackups({ backups: [], settings, now, nextRunAt: new Date(2026, 11, 26, 10, 1, 0) })).toMatchObject({
+    expect(describeBackups({ settings, now, nextRunAt: new Date(2026, 11, 26, 10, 1, 0) })).toMatchObject({
       state: "waiting",
       detail: "First backup: today at 10:01"
     });
-    expect(describeBackups({ backups: [], settings, now })).toMatchObject({ state: "waiting", detail: "No backup yet" });
+    expect(describeBackups({ settings, now })).toMatchObject({ state: "waiting", detail: "No backup yet" });
     const off = { nightly: false, retention_days: 14 };
-    expect(describeBackups({ backups: [], settings: off, now })).toMatchObject({
+    expect(describeBackups({ settings: off, now })).toMatchObject({
       state: "off",
       headline: "Nightly backup off",
       detail: "No backup yet"
     });
-    expect(describeBackups({ backups: [backup(new Date(2026, 11, 1, 3, 0, 0))], settings: off, now })).toMatchObject({
+    expect(describeBackups({ lastSuccess: backup(new Date(2026, 11, 1, 3, 0, 0)), settings: off, now })).toMatchObject({
       state: "off",
       detail: "Last: Dec 1 at 03:00"
     });

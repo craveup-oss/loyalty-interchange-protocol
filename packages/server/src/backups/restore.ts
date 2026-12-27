@@ -16,7 +16,8 @@ import {
   settleSqliteCopy,
   verifySqliteStateDatabase
 } from "@loyalty-interchange/storage-sqlite";
-import { BackupError, createBackup } from "./create.js";
+import { createBackup } from "./create.js";
+import { BackupError } from "./errors.js";
 import { removeDatabaseFile } from "./files.js";
 import { backupLayout, fileNameStamp, parseBackupFileName, type BackupLayout } from "./names.js";
 

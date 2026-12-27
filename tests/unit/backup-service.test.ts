@@ -1,7 +1,17 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  utimesSync,
+  writeFileSync
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { copySqliteDatabase } from "@loyalty-interchange/storage-sqlite";
+import { SqliteStateStore, copySqliteDatabase } from "@loyalty-interchange/storage-sqlite";
 import { BackupError, DEFAULT_BACKUP_SETTINGS, createBackup } from "@loyalty-interchange/server";
 import { MINUTE_MS, useBackupHarness } from "./backup-harness.js";
 
@@ -11,7 +21,7 @@ describe("backup service", () => {
   it("backs up now, lists the backup, and reports it", async () => {
     const backups = h.service();
     const record = await backups.backupNow();
-    expect(record).toMatchObject({ created_at: h.clock.toISOString(), verified: true });
+    expect(record).toMatchObject({ created_at: h.clock.toISOString(), complete: true });
     expect(backups.list()).toEqual([record]);
     expect(backups.status()).toMatchObject({
       supported: true,
@@ -68,7 +78,7 @@ describe("backup service", () => {
       state: "needs_attention",
       last_failure: { at: h.clock.toISOString(), reason: "The copy did not pass its check, so it was thrown away." }
     });
-    expect(statSync(join(h.layout.folder, "last-failure.json")).mode & 0o777).toBe(0o600);
+    expect(statSync(join(h.layout.folder, "reference.db-last-failure.json")).mode & 0o777).toBe(0o600);
 
     const restarted = h.service();
     expect(restarted.status().last_failure?.reason).toBe("The copy did not pass its check, so it was thrown away.");
@@ -91,10 +101,61 @@ describe("backup service", () => {
     await expect(fresh.backupNow()).rejects.toThrow(/database file is missing/);
     expect(existsSync(h.layout.folder)).toBe(false);
     mkdirSync(h.layout.folder);
-    writeFileSync(join(h.layout.folder, "last-failure.json"), "{ not json");
+    writeFileSync(join(h.layout.folder, "reference.db-last-failure.json"), "{ not json");
     expect(h.service().status().last_failure).toBeUndefined();
-    writeFileSync(join(h.layout.folder, "last-failure.json"), JSON.stringify({ at: "soon", reason: 5 }));
+    writeFileSync(join(h.layout.folder, "reference.db-last-failure.json"), JSON.stringify({ at: "soon", reason: 5 }));
     expect(h.service().status().last_failure).toBeUndefined();
+  });
+
+  it("keeps each database's failure to itself when two share a folder", async () => {
+    const sibling = join(h.directory, "second.db");
+    const store = new SqliteStateStore<string>({ path: sibling, key: "seed" });
+    store.save("second");
+    store.close();
+    const failing = h.service({ copy: async () => { throw new Error("boom"); } });
+    await expect(failing.backupNow()).rejects.toThrow(BackupError);
+    const other = h.service({ storage: { driver: "sqlite", location: sibling, persistent: true } });
+    await other.backupNow();
+    expect(other.status()).toMatchObject({ state: "ok" });
+    expect(other.status().last_failure).toBeUndefined();
+    expect(failing.status().last_failure).toBeDefined();
+  });
+
+  it("does not trust a backup that was damaged without changing its length", async () => {
+    const good = await createBackup(h.layout, { now: new Date(2026, 11, 25, 3, 0, 0) });
+    const damaged = await createBackup(h.layout, { now: new Date(2026, 11, 26, 3, 0, 0) });
+    const path = join(h.layout.folder, damaged.name);
+    const bytes = readFileSync(path);
+    bytes.fill(0x41, 200, bytes.length);
+    writeFileSync(path, bytes);
+
+    const backups = h.service();
+    expect(backups.list()[0]).toMatchObject({ name: damaged.name, complete: true });
+    expect(backups.status()).toMatchObject({ detail: "Last: yesterday at 03:00", last_success: good });
+  });
+
+  it("reports a good backup as good when older backups cannot be cleared out", async () => {
+    await createBackup(h.layout, { now: new Date(2026, 11, 1, 3, 0, 0) });
+    const stuck = join(h.layout.folder, ".0b6f3c1e.partial");
+    mkdirSync(stuck);
+    writeFileSync(join(stuck, "inside"), "x");
+    const long = new Date(2026, 11, 1);
+    utimesSync(stuck, long, long);
+
+    const backups = h.service({ settings: { retention_days: 7 } });
+    const record = await backups.backupNow();
+    expect(record.complete).toBe(true);
+    expect(backups.status()).toMatchObject({
+      state: "ok",
+      last_success: record,
+      cleanup_warning: { at: h.clock.toISOString(), reason: "The backup was made, but older backups could not be removed." }
+    });
+    expect(backups.status().last_failure).toBeUndefined();
+
+    rmSync(stuck, { recursive: true });
+    h.clock = new Date(h.clock.getTime() + MINUTE_MS);
+    await backups.backupNow();
+    expect(backups.status().cleanup_warning).toBeUndefined();
   });
 
   it("changes settings while running, and refuses bad ones", () => {

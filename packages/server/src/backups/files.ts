@@ -1,6 +1,6 @@
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { sqliteFileIsComplete } from "@loyalty-interchange/storage-sqlite";
+import { sqliteFileIsComplete, verifySqliteStateDatabase } from "@loyalty-interchange/storage-sqlite";
 import { parseBackupFileName, type BackupLayout } from "./names.js";
 
 const DAY_MS = 86_400_000;
@@ -12,10 +12,11 @@ export interface BackupRecord {
   created_at: string;
   size_bytes: number;
   /**
-   * Every backup passed a full check before it got its name. This says the
-   * file is still whole; a file cut short since then is false.
+   * The file still has the length its own header promises. Every backup passed
+   * a full check before it got its name; this cheap one only notices a file
+   * cut short since. It says nothing about damage that kept the length.
    */
-  verified: boolean;
+  complete: boolean;
   /** A copy of the database as it was just before a restore replaced it. */
   before_restore: boolean;
 }
@@ -48,7 +49,7 @@ export function backupRecord(layout: BackupLayout, name: string): BackupRecord |
     name,
     created_at: parsed.createdAt.toISOString(),
     size_bytes: stats.size,
-    verified: sqliteFileIsComplete(path),
+    complete: sqliteFileIsComplete(path),
     before_restore: parsed.beforeRestore
   };
 }
@@ -63,12 +64,61 @@ export function listBackups(layout: BackupLayout): BackupRecord[] {
     );
 }
 
+/** Whether a backup passes the full check: a sound database that holds OpenRegulars data. */
+export type BackupCheck = (backup: BackupRecord) => boolean;
+
+/**
+ * The full check, remembered per file until the file changes, so asking about
+ * the same backup again costs nothing. `trust` records a backup that has just
+ * passed the check as it was made.
+ */
+export function rememberedBackupCheck(layout: BackupLayout): BackupCheck & { trust(backup: BackupRecord): void } {
+  const results = new Map<string, boolean>();
+  const key = (backup: BackupRecord): string => {
+    const stats = statSync(join(layout.folder, backup.name), { throwIfNoEntry: false });
+    return `${backup.name}:${stats?.size}:${stats?.mtimeMs}`;
+  };
+  const check = (backup: BackupRecord): boolean => {
+    const id = key(backup);
+    const known = results.get(id);
+    if (known !== undefined) return known;
+    let sound = false;
+    try {
+      sound = verifySqliteStateDatabase(join(layout.folder, backup.name)).stateKeys > 0;
+    } catch {
+      // Not a sound database: the answer is simply no.
+    }
+    results.set(id, sound);
+    return sound;
+  };
+  return Object.assign(check, { trust: (backup: BackupRecord) => { results.set(key(backup), true); } });
+}
+
+/** A backup dated this far ahead of the clock is treated as not made yet. */
+const CLOCK_SLACK_MS = 5 * 60_000;
+
+/**
+ * The newest backup that can be relied on: whole, passing the full check, not
+ * a copy kept before a restore, and not dated in the future (which happens
+ * when the server's clock was wrong, and would hide every later failure).
+ */
+export function newestGoodBackup(backups: BackupRecord[], now: Date, isGood: BackupCheck): BackupRecord | undefined {
+  const latest = new Date(now.getTime() + CLOCK_SLACK_MS).toISOString();
+  return backups.find((backup) =>
+    backup.complete && !backup.before_restore && backup.created_at <= latest && isGood(backup)
+  );
+}
+
 /**
  * Deletes backups older than the retention, and day-old leftovers of an
- * interrupted backup. A backup goes only when a newer verified one exists, so
- * the newest verified backup is kept however old it is.
+ * interrupted backup. A backup goes only when a newer one that passes the full
+ * check exists, so the newest good backup is kept however old it is. A copy
+ * kept before a restore never counts as that newer backup.
  */
-export function pruneBackups(layout: BackupLayout, options: { retentionDays: number; now: Date }): string[] {
+export function pruneBackups(
+  layout: BackupLayout,
+  options: { retentionDays: number; now: Date; isGood?: BackupCheck }
+): string[] {
   const now = options.now.getTime();
   for (const name of folderEntries(layout)) {
     if (!UNFINISHED_PATTERN.test(name)) continue;
@@ -78,12 +128,12 @@ export function pruneBackups(layout: BackupLayout, options: { retentionDays: num
   }
 
   const backups = listBackups(layout);
-  // A copy kept before a restore holds the database that was replaced, so it never counts as the newer backup.
-  const newestVerified = backups.find((backup) => backup.verified && !backup.before_restore);
-  if (!newestVerified) return [];
+  const isGood = options.isGood ?? rememberedBackupCheck(layout);
+  const newestGood = backups.find((backup) => backup.complete && !backup.before_restore && isGood(backup));
+  if (!newestGood) return [];
   const cutoff = new Date(now - options.retentionDays * DAY_MS).toISOString();
   const expired = backups.filter((backup) =>
-    backup.created_at < cutoff && backup.created_at < newestVerified.created_at
+    backup.created_at < cutoff && backup.created_at < newestGood.created_at
   );
   for (const backup of expired) removeDatabaseFile(join(layout.folder, backup.name));
   return expired.map((backup) => backup.name);

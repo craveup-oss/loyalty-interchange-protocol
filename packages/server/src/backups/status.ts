@@ -26,6 +26,8 @@ export interface BackupStatus {
   retention_days: number;
   last_success?: BackupRecord;
   last_failure?: BackupFailure;
+  /** The newest backup is fine, but clearing out older ones failed. */
+  cleanup_warning?: BackupFailure;
   next_run_at?: string;
   folder?: string;
   docs?: string;
@@ -46,15 +48,17 @@ function when(value: Date, now: Date): string {
 }
 
 export function describeBackups(input: {
-  backups: BackupRecord[];
+  /** The newest backup that can be relied on; see newestGoodBackup. */
+  lastSuccess?: BackupRecord;
   settings: BackupSettings;
   now: Date;
   lastFailure?: BackupFailure;
+  cleanupWarning?: BackupFailure;
   nextRunAt?: Date;
   folder?: string;
 }): BackupStatus {
   const { settings, now } = input;
-  const success = input.backups.find((backup) => backup.verified && !backup.before_restore);
+  const success = input.lastSuccess;
   const succeededAt = success ? new Date(success.created_at) : undefined;
   const failure = input.lastFailure;
   const failedSince = failure && (!success || failure.at > success.created_at) ? failure : undefined;
@@ -87,6 +91,7 @@ export function describeBackups(input: {
     retention_days: settings.retention_days,
     ...(success ? { last_success: success } : {}),
     ...(failure ? { last_failure: failure } : {}),
+    ...(input.cleanupWarning ? { cleanup_warning: input.cleanupWarning } : {}),
     ...(input.nextRunAt ? { next_run_at: input.nextRunAt.toISOString() } : {}),
     ...(input.folder ? { folder: input.folder } : {})
   };

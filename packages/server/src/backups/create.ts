@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { copySqliteDatabase, verifySqliteStateDatabase } from "@loyalty-interchange/storage-sqlite";
+import { BackupError, explainBackupFailure } from "./errors.js";
 import { backupRecord, removeDatabaseFile, unfinishedBackupName, type BackupRecord } from "./files.js";
 import { backupFileName, type BackupLayout } from "./names.js";
 
@@ -9,33 +10,11 @@ const OWNER_ONLY_FILE = 0o600;
 const OWNER_ONLY_FOLDER = 0o700;
 const NAME_ATTEMPTS = 50;
 
-/** A backup that was not made. The message is the plain reason shown to the owner. */
-export class BackupError extends Error {
-  /** The underlying message, for whoever looks after the server. */
-  public readonly detail: string | undefined;
-
-  public constructor(reason: string, cause?: unknown) {
-    super(reason, cause === undefined ? undefined : { cause });
-    this.name = "BackupError";
-    this.detail = cause instanceof Error ? cause.message : undefined;
-  }
-}
-
 export interface CreateBackupOptions {
   now: Date;
   beforeRestore?: boolean;
   /** Replaces the online copy. Tests use it to damage a copy before it is checked. */
   copy?: (sourcePath: string, destinationPath: string) => Promise<void>;
-}
-
-function failure(layout: BackupLayout, error: unknown): BackupError {
-  if (error instanceof BackupError) return error;
-  const code = (error as { code?: unknown }).code;
-  if (code === "ENOSPC") return new BackupError("The disk is full, so the backup could not be saved.", error);
-  if (code === "EACCES" || code === "EPERM" || code === "EROFS") {
-    return new BackupError(`OpenRegulars is not allowed to write to the backups folder (${layout.folder}).`, error);
-  }
-  return new BackupError("The backup could not be made.", error);
 }
 
 function ensureFolder(layout: BackupLayout): void {
@@ -62,6 +41,19 @@ function reserveName(layout: BackupLayout, options: CreateBackupOptions): string
   throw new Error("Too many backups were made in the same second");
 }
 
+/** The full check every backup passes before it gets a backup name. */
+function assertGoodCopy(path: string): void {
+  let stateKeys: number;
+  try {
+    ({ stateKeys } = verifySqliteStateDatabase(path));
+  } catch (error) {
+    throw new BackupError("The copy did not pass its check, so it was thrown away.", error);
+  }
+  if (stateKeys === 0) {
+    throw new BackupError("The database has no OpenRegulars data in it yet, so no backup was made.");
+  }
+}
+
 /**
  * Copies the database while it may be in use, checks the copy, and only then
  * gives it a backup name. A copy that fails its check is removed, so nothing
@@ -78,11 +70,7 @@ export async function createBackup(layout: BackupLayout, options: CreateBackupOp
     ensureFolder(layout);
     unfinished = join(layout.folder, unfinishedBackupName(randomUUID()));
     await copy(layout.databasePath, unfinished);
-    try {
-      verifySqliteStateDatabase(unfinished);
-    } catch (error) {
-      throw new BackupError("The copy did not pass its check, so it was thrown away.", error);
-    }
+    assertGoodCopy(unfinished);
     chmodSync(unfinished, OWNER_ONLY_FILE);
     const name = reserveName(layout, options);
     try {
@@ -94,6 +82,6 @@ export async function createBackup(layout: BackupLayout, options: CreateBackupOp
     return backupRecord(layout, name)!;
   } catch (error) {
     if (unfinished) removeDatabaseFile(unfinished);
-    throw failure(layout, error);
+    throw explainBackupFailure(error, layout, "The backup could not be made.");
   }
 }

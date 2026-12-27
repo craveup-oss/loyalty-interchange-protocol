@@ -1,4 +1,5 @@
 export * from "./create.js";
+export * from "./errors.js";
 export * from "./files.js";
 export * from "./names.js";
 export * from "./schedule.js";

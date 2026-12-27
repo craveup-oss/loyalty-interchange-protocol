@@ -67,7 +67,7 @@ export async function runBackupNow(
 }
 
 function note(backup: BackupRecord): string {
-  if (!backup.verified) return "  (damaged: do not rely on this one)";
+  if (!backup.complete) return "  (incomplete: do not rely on this one)";
   return backup.before_restore ? "  (the database as it was before a restore)" : "";
 }
 

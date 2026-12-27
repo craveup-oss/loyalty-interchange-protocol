@@ -104,7 +104,7 @@ describe("createBackup", () => {
       name: backupFileName(layout, at),
       created_at: at.toISOString(),
       size_bytes: statSync(join(layout.folder, record.name)).size,
-      verified: true,
+      complete: true,
       before_restore: false
     });
     expect(readdirSync(layout.folder)).toEqual([record.name]);
@@ -146,8 +146,29 @@ describe("createBackup", () => {
 
   it("leaves nothing behind when the copy itself fails", async () => {
     writeFileSync(databasePath, "overwritten with something that is not a database");
-    await expect(createBackup(layout, { now: new Date() })).rejects.toThrow("The backup could not be made.");
+    await expect(createBackup(layout, { now: new Date() })).rejects.toThrow(/reference\.db is damaged and could not be read/);
     expect(readdirSync(layout.folder)).toEqual([]);
+  });
+
+  it("says the disk is full, or the folder is closed to it, when SQLite is the one to notice", async () => {
+    const failing = (code: string, message: string) => async (): Promise<void> => {
+      throw Object.assign(new Error(message), { code });
+    };
+    const full = await createBackup(layout, { now: new Date(), copy: failing("SQLITE_FULL", "database or disk is full") })
+      .catch((error) => error);
+    expect(full).toMatchObject({ message: "The disk is full, so the backup could not be saved.", detail: "database or disk is full" });
+    await expect(createBackup(layout, { now: new Date(), copy: failing("SQLITE_READONLY", "attempt to write a readonly database") }))
+      .rejects.toThrow(/not allowed to write/);
+    await expect(createBackup(layout, { now: new Date(), copy: failing("SQLITE_BUSY", "database is locked") }))
+      .rejects.toThrow(/Another program is using/);
+  });
+
+  it("refuses to call an empty database a backup", async () => {
+    const empty = join(directory, "empty.db");
+    new SqliteStateStore<string>({ path: empty, key: "unused" }).close();
+    const emptyLayout = backupLayout(empty);
+    await expect(createBackup(emptyLayout, { now: new Date() })).rejects.toThrow(/no OpenRegulars data in it yet/);
+    expect(listBackups(emptyLayout)).toEqual([]);
   });
 
   it("gives a plain reason for a folder it may not write to, a full disk, and anything else", async () => {
@@ -155,7 +176,7 @@ describe("createBackup", () => {
       throw Object.assign(new Error(`${code}: low-level detail`), { code });
     };
     await expect(createBackup(layout, { now: new Date(), copy: failing("EACCES") }))
-      .rejects.toThrow(/not allowed to write to the backups folder/);
+      .rejects.toThrow(/not allowed to write to .*backups/);
     await expect(createBackup(layout, { now: new Date(), copy: failing("ENOSPC") }))
       .rejects.toThrow(/disk is full/);
     const unknown = await createBackup(layout, { now: new Date(), copy: failing("EIO") }).catch((error) => error);
@@ -173,14 +194,14 @@ describe("createBackup", () => {
 });
 
 describe("listBackups", () => {
-  it("lists newest first and marks a file that lost its end as unverified", async () => {
+  it("lists newest first and marks a file that lost its end as incomplete", async () => {
     const older = await createBackup(layout, { now: new Date(2026, 11, 24, 3, 0, 0) });
     const newer = await createBackup(layout, { now: new Date(2026, 11, 25, 3, 0, 0) });
     writeFileSync(join(layout.folder, "notes.txt"), "not a backup");
     truncateSync(join(layout.folder, newer.name), 2_048);
 
     expect(listBackups(layout)).toEqual([
-      { ...newer, size_bytes: 2_048, verified: false },
+      { ...newer, size_bytes: 2_048, complete: false },
       older
     ]);
   });
@@ -214,7 +235,7 @@ describe("pruneBackups", () => {
     expect(listBackups(layout).map((backup) => backup.name)).toEqual([damaged.name, only.name]);
   });
 
-  it("removes an old damaged file but keeps everything when no verified backup exists", async () => {
+  it("removes an old damaged file but keeps everything when no good backup exists", async () => {
     const damaged = await createBackup(layout, { now: daysAgo(40) });
     truncateSync(join(layout.folder, damaged.name), 1_024);
     expect(pruneBackups(layout, { retentionDays: 14, now })).toEqual([]);
@@ -234,6 +255,19 @@ describe("pruneBackups", () => {
     const today = await createBackup(layout, { now });
     expect(pruneBackups(layout, { retentionDays: 14, now }).sort()).toEqual([real.name, oldCopy.name].sort());
     expect(listBackups(layout)).toEqual([today, kept]);
+  });
+
+  it("does not count a newer backup that fails the full check", async () => {
+    const real = await createBackup(layout, { now: daysAgo(20) });
+    const damaged = await createBackup(layout, { now });
+    const path = join(layout.folder, damaged.name);
+    const bytes = readFileSync(path);
+    bytes.fill(0x41, 200, bytes.length);
+    writeFileSync(path, bytes);
+    expect(listBackups(layout)[0]).toMatchObject({ name: damaged.name, complete: true });
+
+    expect(pruneBackups(layout, { retentionDays: 14, now })).toEqual([]);
+    expect(listBackups(layout).map((backup) => backup.name)).toEqual([damaged.name, real.name]);
   });
 
   it("clears out day-old leftovers of an interrupted backup, and nothing else", async () => {

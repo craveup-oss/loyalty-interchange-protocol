@@ -67,15 +67,35 @@ async function copyPages(sourcePath: string, destinationPath: string): Promise<v
 }
 
 /**
- * Turns off write-ahead logging in a copy, so the one file is the whole
- * database and opening it later leaves nothing beside it.
+ * Finishes a copy: turns off write-ahead logging, so the one file is the whole
+ * database, then rebuilds it so it holds only current data. Text that was
+ * replaced or deleted lingers in a database's unused pages, and an online
+ * backup copies those pages too; the rebuild is what keeps it out of the copy.
+ *
+ * Only ever for a copy. The rebuild takes about as much free disk space again
+ * as the copy, and nothing else may have the file open.
  */
 export function settleSqliteCopy(path: string): void {
   const copy = new Database(path, { fileMustExist: true });
   try {
     copy.pragma("journal_mode = DELETE");
+    copy.exec("VACUUM");
   } finally {
     copy.close();
+  }
+}
+
+/**
+ * Moves a stopped database's write-ahead log into its main file and removes
+ * the log, losing nothing, so the one file is complete on its own. Throws
+ * SQLITE_BUSY when anything else has the database open.
+ */
+export function foldSqliteLog(path: string): void {
+  const database = new Database(path, { fileMustExist: true });
+  try {
+    database.pragma("journal_mode = DELETE");
+  } finally {
+    database.close();
   }
 }
 

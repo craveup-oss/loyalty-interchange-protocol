@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   SqliteStateStore,
   copySqliteDatabase,
+  foldSqliteLog,
   settleSqliteCopy,
   sqliteFileIsComplete,
   verifySqliteStateDatabase
@@ -48,6 +49,20 @@ describe("copySqliteDatabase", () => {
     const restored = new SqliteStateStore<string>({ path: copy, key: "key-2" });
     expect(restored.load()?.startsWith("2xxx")).toBe(true);
     restored.close();
+  });
+
+  it("does not carry replaced text into the copy", async () => {
+    const marker = `ERASED-GUEST-${"z".repeat(30_000)}`;
+    const store = new SqliteStateStore<string>({ path: source, key: "guest" });
+    store.save(marker);
+    store.save("erased");
+    const copy = join(directory, "copy.db");
+    await copySqliteDatabase(source, copy);
+    store.close();
+
+    expect(readFileSync(source).includes("ERASED-GUEST-zzzz")).toBe(true);
+    expect(readFileSync(copy).includes("ERASED-GUEST-zzzz")).toBe(false);
+    expect(readdirSync(directory).sort()).toEqual(["copy.db", "state.db"]);
   });
 
   it("creates the copy readable by its owner only", async () => {
@@ -104,6 +119,33 @@ describe("copySqliteDatabase", () => {
     await expect(copySqliteDatabase(missing, join(directory, "copy.db"))).rejects.toThrow(/no database at/);
     await expect(copySqliteDatabase(":memory:", join(directory, "copy.db"))).rejects.toThrow(/no database/);
     expect(readdirSync(directory)).toEqual([]);
+  });
+});
+
+describe("foldSqliteLog", () => {
+  it("moves the write-ahead log into the database file and removes it", () => {
+    const writer = new SqliteStateStore<string>({ path: source, key: "seed" });
+    writer.save("still in the log");
+    const crashed = join(directory, "crashed.db");
+    writeFileSync(crashed, readFileSync(source));
+    writeFileSync(`${crashed}-wal`, readFileSync(`${source}-wal`));
+    writer.close();
+
+    foldSqliteLog(crashed);
+
+    expect(readdirSync(directory).filter((name) => name.startsWith("crashed"))).toEqual(["crashed.db"]);
+    const reopened = new SqliteStateStore<string>({ path: crashed, key: "seed" });
+    expect(reopened.load()).toBe("still in the log");
+    reopened.close();
+  });
+
+  it("refuses while anything else has the database open", () => {
+    const holder = new SqliteStateStore<string>({ path: source, key: "seed" });
+    holder.save("held");
+    expect(() => foldSqliteLog(source)).toThrow(expect.objectContaining({ code: "SQLITE_BUSY" }));
+    holder.close();
+    expect(() => foldSqliteLog(join(directory, "absent.db"))).toThrow();
+    expect(readdirSync(directory)).toEqual(["state.db"]);
   });
 });
 

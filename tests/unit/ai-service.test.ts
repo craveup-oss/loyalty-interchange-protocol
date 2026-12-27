@@ -197,6 +197,23 @@ describe("AI service", () => {
     expect(relaxed.server.requests[0]?.body).toContain("The facts stay exactly as given");
   });
 
+  it("checks promises on a new install, where the owner has never touched the switch", async () => {
+    const fresh = await setup(() => chat(draftText));
+    const result = await fresh.service.draftGuestMessage(guest);
+    expect(result).toMatchObject({ ok: true, value: { promisesChecked: true } });
+    expect(result.ok && result.value).not.toHaveProperty("promisesUnchecked");
+    expect(fresh.server.requests[0]?.body).toContain("Promise nothing of your own");
+  });
+
+  it("hands back a draft in another language with the reason it was not checked", async () => {
+    const hola = { subject: "Te echamos de menos, Marisol", body: "Hola Marisol,\n\nHan pasado 63 días desde tu última visita. La terraza ya está abierta y te esperamos pronto.\n\nQuince Street Diner" };
+    const { service } = await setup(() => chat(hola));
+    expect(await service.draftGuestMessage(guest)).toMatchObject({
+      ok: true,
+      value: { subject: hola.subject, promisesChecked: false, promisesUnchecked: { reason: "draft_not_english", message: expect.stringContaining("not in English") } }
+    });
+  });
+
   it("does nothing while AI is off or not set up, so the caller uses the standard message", async () => {
     const { service, server, usage, set } = await setup(() => chat(draftText), { enabled: false });
     expect(await service.draftGuestMessage(guest)).toEqual({ ok: false, reason: "off", message: AI_ERROR_MESSAGES.off });

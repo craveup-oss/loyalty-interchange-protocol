@@ -330,13 +330,4 @@ describe("the promise switch", () => {
     expect(system).not.toContain(AI_PROMISE_RULE);
     for (const rule of AI_LOCKED_RULES) expect(system).toContain(rule);
   });
-
-  it("only reads English while it is on, so a draft in another language is not passed unchecked", async () => {
-    const spanish = body("Hola Dana, te extrañamos. Han pasado 41 días desde tu última visita y queremos regalarte un postre gratis.");
-    expect(findGuestDraftProblem(spanish, context)).toMatchObject({ kind: "draft_rejected", problem: expect.stringContaining("English") });
-    expect(findGuestDraftProblem(spanish, { ...context, onlyPromiseFromFacts: false })).toBeUndefined();
-    const { server, provider } = await model(good);
-    await draftGuestMessage(provider, input);
-    expect(sent(server).system).toContain("Write in English.");
-  });
 });

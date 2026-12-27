@@ -27,7 +27,7 @@ const SAFE = new Set(
 const CONTRACTED: Record<string, string> = { ca: "can", wo: "will" };
 
 /** "you're" as "you", "don't" as "do": the word a contraction stands on. */
-function stem(word: string): string {
+export function stem(word: string): string {
   const base = word.replace(/n't$/, "").replace(/'(?:s|re|ve|ll|d|m)$/, "");
   return CONTRACTED[base] ?? base;
 }
@@ -42,12 +42,4 @@ export function hasUnexpectedWord(sentence: string, allowed: ReadonlySet<string>
 /** Words that carry meaning of their own: four letters or more and not an everyday word. */
 export function contentWords(text: string): string[] {
   return wordsOf(text).filter((word) => word.length >= 4 && !SAFE.has(stem(word)));
-}
-
-const ENGLISH = new Set("the you your to a and we is in for of it at us our see be are have with from this that on hi hello dear soon visit visits back again been since come by".split(" "));
-
-/** A rough test that a text is English: enough of its words are common English ones. */
-export function looksEnglish(text: string): boolean {
-  const words = wordsOf(text);
-  return words.length < 6 || words.filter((word) => ENGLISH.has(stem(word))).length / words.length >= 0.2;
 }

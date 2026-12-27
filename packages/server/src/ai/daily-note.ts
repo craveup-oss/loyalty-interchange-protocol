@@ -1,7 +1,8 @@
 import { Type } from "@sinclair/typebox";
 import { termsIn } from "./draft-offer.js";
 import { LINK, MARKUP, PLACEHOLDER, plainText } from "./draft-terms.js";
-import { isEverydayWord, looksEnglish } from "./draft-vocabulary.js";
+import { looksEnglish } from "./draft-language.js";
+import { isEverydayWord } from "./draft-vocabulary.js";
 import { AiError } from "./errors.js";
 import { generateAiObject, type AiObjectProblem } from "./structured.js";
 import type { AiCallOptions, AiCreativity, AiProvider } from "./types.js";

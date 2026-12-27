@@ -46,9 +46,12 @@
   service, Anthropic, and Mistral. No model is chosen in advance. A guest
   message draft sends only a guest's first name, visit count, days since their
   last visit and reward, and is checked against those facts and the owner's own
-  note before an owner sees it. A daily note for Home is written from three
-  totals and nothing about any guest. Nothing in Admin uses the library yet, and
-  it sends nothing until an owner switches it on.
+  note before an owner sees it. A draft can be in the owner's language. The
+  check for promises reads English only, so a draft in another language is
+  checked for its numbers and handed over marked as not checked for promises. A
+  daily note for Home is written from three totals and nothing about any guest.
+  Nothing in Admin uses the library yet, and it sends nothing until an owner
+  switches it on.
 
 ## 0.3.2 - 2026-12-26
 

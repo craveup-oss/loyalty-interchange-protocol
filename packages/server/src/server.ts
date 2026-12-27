@@ -2271,7 +2271,8 @@ export function createReferenceRequestHandler(
         }
         const inspected = engine.inspectMemberErasure(values["member_id"]);
         const remains = options.admin?.customerData?.holdsDetails(values["member_id"]) ||
-          options.admin?.webhookManager?.holdsDetails(values["member_id"]);
+          options.admin?.webhookManager?.holdsDetails(values["member_id"]) ||
+          options.admin?.engagement?.holdsDetails(values["member_id"]);
         sendJson(response, 200, { ...inspected, erased: inspected.erased && !remains });
         return;
       }
@@ -2328,6 +2329,7 @@ export function createReferenceRequestHandler(
           const erased = new Set([memberId]);
           await options.admin?.customerData?.forgetMembers(erased);
           await options.admin?.webhookManager?.forgetMembers(erased);
+          await options.admin?.engagement?.forgetMembers(erased);
         }
         sendJson(response, 200, result);
         return;

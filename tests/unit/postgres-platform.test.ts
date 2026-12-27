@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { LoyaltyEngine, buildProgramFromSetup } from "@loyalty-interchange/reference";
 import { createDemoProgram, createPostgresProtocolPlatform } from "@loyalty-interchange/server";
 import { withTenantTransaction } from "@loyalty-interchange/storage-postgres";
+import { expectGuestForgotten, openGuestMessages, personal } from "../erased-guest-messages.js";
 import { makeEnroll, makeMembershipProgram } from "../fixtures.js";
 
 const postgresDescribe = process.env["LIP_TEST_POSTGRES_URL"] ? describe : describe.skip;
@@ -87,6 +88,57 @@ postgresDescribe("Postgres protocol platform with admin services", () => {
     } finally {
       await second.close();
     }
+  });
+
+  describe("message jobs of an erased guest", () => {
+    const open = async () => {
+      const connectionString = process.env["LIP_TEST_POSTGRES_URL"]!;
+      const options = { connectionString, tenantId: `test-erase-messages-${randomUUID()}`, seed: false };
+      const pool = new Pool({ connectionString });
+      const stored = () => withTenantTransaction(pool, options.tenantId, async (client) => {
+        const tables = await client.query<{ table_name: string }>(
+          `SELECT table_name FROM information_schema.columns
+           WHERE table_schema = current_schema() AND column_name = 'tenant_id' AND table_name LIKE 'lip_%'`
+        );
+        const rows: unknown[] = [];
+        for (const { table_name: table } of tables.rows) rows.push((await client.query(`SELECT * FROM "${table}"`)).rows);
+        return JSON.stringify(rows);
+      });
+      return { options, pool, stored, platform: await createPostgresProtocolPlatform(options) };
+    };
+
+    it("forgets what the jobs keep, and sends the guest nothing more", async () => {
+      const { pool, stored, platform } = await open();
+      const messages = await openGuestMessages(platform);
+      try {
+        await expectGuestForgotten(platform, messages, stored);
+      } finally {
+        await messages.close();
+        await platform.close();
+        await pool.end();
+      }
+    });
+
+    it("cleans up after a guest erased by an earlier version when the server starts", async () => {
+      const { options, pool, stored, platform: before } = await open();
+      const messages = await openGuestMessages(before);
+      // Earlier versions erased the member record, the profile and the webhook copies only.
+      await before.executeEngineOperation(() => before.engine.eraseMember("guest-1"));
+      await before.customerData.forgetMembers(new Set(["guest-1"]));
+      expect((await messages.send("/admin/api/v1/members/inspect", { member_id: "guest-1" })).body).toMatchObject({ erased: false });
+      expect(await stored()).toMatch(personal);
+      await messages.close();
+      await before.close();
+
+      const after = await createPostgresProtocolPlatform(options);
+      try {
+        expect(await stored()).not.toMatch(personal);
+        expect(after.engagement.holdsDetails("guest-1")).toBe(false);
+      } finally {
+        await after.close();
+        await pool.end();
+      }
+    });
   });
 
   // Each start used to rewrite this state, which stopped other servers with a revision conflict.

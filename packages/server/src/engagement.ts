@@ -4,6 +4,7 @@ import type { LoyaltyEngine } from "@loyalty-interchange/reference";
 import { EngineError } from "@loyalty-interchange/reference";
 import type { AsyncStateStore } from "@loyalty-interchange/storage";
 import type { CampaignService } from "./campaigns.js";
+import { onlyErasedGuests, settledStatus, withoutErasedGuests } from "./engagement-erasure.js";
 import { countReservationStatuses } from "./reservation-counts.js";
 
 export interface MessagingConnector {
@@ -201,6 +202,10 @@ export class EngagementService {
   private state: EngagementState;
   private revision: number;
   private running = false;
+  /** The state last written to the store, which may still hold what a newer state removed. */
+  private saved: EngagementState | undefined;
+  private writes: Promise<void> = Promise.resolve();
+  private readonly isErased = (memberId: string): boolean => this.engine.isErased(memberId);
 
   private constructor(
     options: EngagementServiceOptions,
@@ -236,7 +241,9 @@ export class EngagementService {
       throw new EngineError("invalid_state", "Stored engagement state is incompatible", 500);
     }
     const service = new EngagementService(options, state, loaded?.revision ?? 0);
-    if (!loaded) await service.save();
+    if (loaded) service.saved = state;
+    // Saves a new store, and removes what earlier versions kept about erased guests.
+    await service.forgetMembers(options.engine.erasedMemberIds());
     return service;
   }
 
@@ -334,18 +341,20 @@ export class EngagementService {
       idempotency_key === input.idempotency_key
     );
     if (prior) {
+      // Words removed with the guests they were for cannot be compared any more.
+      const wordless = onlyErasedGuests(prior, this.isErased);
       const priorFacts = {
         connector_id: prior.connector_id,
         segment_id: prior.segment_id,
         template_id: prior.template_id,
-        content: prior.content,
+        content: wordless ? {} : prior.content,
         purpose: prior.purpose
       };
       const nextFacts = {
         connector_id: input.connector_id,
         segment_id: input.segment_id,
         template_id: input.template_id,
-        content: input.content,
+        content: wordless ? {} : input.content,
         purpose: input.purpose ?? "marketing"
       };
       if (fingerprint(priorFacts) !== fingerprint(nextFacts)) {
@@ -371,7 +380,7 @@ export class EngagementService {
         ...(purpose === "marketing" && !consented ? { error: "marketing_consent_required" } : {})
       };
     });
-    const job: MessageJob = {
+    const job: MessageJob = withoutErasedGuests({
       job_id: `message_job_${randomUUID()}`,
       idempotency_key: input.idempotency_key,
       connector_id: input.connector_id,
@@ -385,7 +394,7 @@ export class EngagementService {
         ? { completed_at: timestamp() }
         : {}),
       deliveries
-    };
+    }, this.isErased);
     this.state = {
       ...this.state,
       jobs: [job, ...this.state.jobs].slice(0, 200)
@@ -422,6 +431,11 @@ export class EngagementService {
         delivery.attempts >= 5 ||
         (delivery.next_attempt_at && Date.parse(delivery.next_attempt_at) > now)
       ) continue;
+      if (this.isErased(delivery.member_id)) {
+        // Saving removes what the job holds about an erased guest.
+        await this.saveJob(workingJob);
+        continue;
+      }
       // Read now, not when the run began: the guest may have opted out since.
       const member = this.engine.member(delivery.member_id);
       if (!member) {
@@ -478,14 +492,7 @@ export class EngagementService {
       await this.saveJob(workingJob);
     }
     workingJob = this.currentJob(jobId) ?? workingJob;
-    const actionable = workingJob.deliveries.filter(({ status }) => status !== "skipped");
-    const status: MessageJob["status"] = actionable.every(({ status: value }) => value === "delivered")
-      ? "completed"
-      : actionable.some(({ status: value }) => value === "delivered")
-        ? "partial"
-        : actionable.every(({ attempts }) => attempts >= 5)
-          ? "failed"
-          : "queued";
+    const status = settledStatus(workingJob.deliveries);
     workingJob = {
       ...workingJob,
       status,
@@ -514,6 +521,26 @@ export class EngagementService {
     }
   }
 
+  /**
+   * Removes what message jobs keep about erased members (see withoutErasedGuests).
+   * Resolves once that is saved; after a failed save, call it again.
+   */
+  public async forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
+    const jobs = this.state.jobs.map((job) =>
+      withoutErasedGuests(job, (memberId) => memberIds.has(memberId) || this.isErased(memberId))
+    );
+    if (jobs.some((job, index) => job !== this.state.jobs[index])) this.state = { ...this.state, jobs };
+    await this.save();
+  }
+
+  /** True while details may still be stored: the store keeps them until a newer state is saved. */
+  public holdsDetails(memberId: string): boolean {
+    const erased = (candidate: string): boolean => candidate === memberId || this.isErased(candidate);
+    return [this.state, this.saved].some((state) =>
+      state?.jobs.some((job) => withoutErasedGuests(job, erased) !== job)
+    );
+  }
+
   public async close(): Promise<void> {
     if (this.scheduler) clearInterval(this.scheduler);
     await this.store.close();
@@ -524,17 +551,25 @@ export class EngagementService {
   }
 
   private async saveJob(job: MessageJob): Promise<void> {
+    // A run that began before an erasure must not put back what the erasure removed.
+    const next = withoutErasedGuests(structuredClone(job), this.isErased);
     this.state = {
       ...this.state,
-      jobs: this.state.jobs.map((candidate) =>
-        candidate.job_id === job.job_id ? structuredClone(job) : candidate
-      )
+      jobs: this.state.jobs.map((candidate) => candidate.job_id === job.job_id ? next : candidate)
     };
     await this.save();
   }
 
-  private async save(): Promise<void> {
-    this.revision = await this.store.save(this.state, this.revision);
+  private save(): Promise<void> {
+    // One write at a time, always of the newest state, so nothing is reported saved before it is.
+    const write = this.writes.then(async () => {
+      const state = this.state;
+      if (state === this.saved) return;
+      this.revision = await this.store.save(state, this.revision);
+      this.saved = state;
+    });
+    this.writes = write.catch(() => undefined);
+    return write;
   }
 }
 

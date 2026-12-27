@@ -148,7 +148,7 @@ export function SetupGuide({ snapshot, onChanged, onClose }: {
 
         {step === "welcome" ? (
           <>
-            <div className="brand-mark"><Store size={21} /></div>
+            <div className="setup-brand"><div className="brand-mark"><Store size={21} /></div><strong>OpenRegulars</strong></div>
             {title("Set up your loyalty program")}
             <p className="setup-lead">Answer a few questions, watch a test order run, then go live. You can change everything later.</p>
             <div className="setup-choices">

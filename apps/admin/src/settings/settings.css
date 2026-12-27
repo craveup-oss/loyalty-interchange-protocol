@@ -86,7 +86,7 @@
 .settings-choices { border: 0; margin: 0; min-width: 0; padding: 0; }
 .settings-choices legend { font-size: 13px; font-weight: 600; margin-bottom: 8px; padding: 0; }
 .settings-choices > div { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
-.settings-choices label { border: 1px solid var(--line); border-radius: 12px; cursor: pointer; display: grid; gap: 2px; padding: 14px 16px; position: relative; }
+.settings-choices label { align-content: start; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; display: grid; gap: 2px; padding: 14px 16px; position: relative; }
 .settings-choices label:hover { border-color: var(--ink-soft); }
 .settings-choices label.chosen { border-color: var(--seaweed); box-shadow: 0 0 0 1px var(--seaweed) inset; }
 .settings-choices input { accent-color: var(--seaweed); position: absolute; right: 14px; top: 14px; }
@@ -102,7 +102,7 @@
 .settings-switch p { color: var(--ink-soft); margin: 2px 0 0; max-width: 62ch; }
 .settings-switch .settings-fixed { color: var(--ink); }
 .settings-switch input { appearance: none; background: #c9cec5; border-radius: 99px; cursor: pointer; flex-shrink: 0; height: 24px; margin: 2px 0 0; position: relative; transition: background .15s; width: 42px; }
-.settings-switch input::after { background: #fff; border-radius: 50%; box-shadow: 0 1px 2px rgb(23 33 28 / .3); content: ""; height: 20px; left: 2px; position: absolute; top: 2px; transition: transform .15s; width: 20px; }
+.settings-switch input::after { background: #fff; border-radius: 50%; box-shadow: 0 1px 2px rgb(23 33 28 / .3); content: ""; height: 20px; left: 2px; opacity: 1; position: absolute; top: 2px; transition: transform .15s; width: 20px; }
 .settings-switch input:checked { background: var(--seaweed); }
 .settings-switch input:checked::after { transform: translateX(18px); }
 .settings-switch input:disabled { opacity: .5; }

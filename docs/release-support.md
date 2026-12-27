@@ -50,10 +50,10 @@ support is contractual and separate.
    move or recreate the existing `v0.2.0` tag to repair its incomplete npm
    publication.
 
-The release job validates `NPM_TOKEN` with `npm whoami` and confirms read-write
-access to the existing protocol package before installing dependencies or
+The release job validates `NPM_TOKEN` with `npm whoami` and confirms that its
+account can publish the protocol package before installing dependencies or
 building artifacts. Dry runs perform the same check. A missing, blank, or
 expired token fails it; rotate the token rather than bypassing the gate or
-moving an existing tag. It cannot prove that the token may create packages, so
-grant the whole `@loyalty-interchange` scope. Store the token only in the GitHub
+moving an existing tag. It cannot prove what the token itself may write, so
+grant read and write on the whole `@loyalty-interchange` scope. Store the token only in the GitHub
 `npm` environment.

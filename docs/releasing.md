@@ -15,8 +15,8 @@ pipeline with provenance attestations.
    a reviewed workflow change.
 4. Protect the GitHub `npm` environment with required reviewers.
 
-The current workflow deliberately requires `NPM_TOKEN` and validates its
-read-write access before building release artifacts. GitHub OIDC supplies npm
+The current workflow deliberately requires `NPM_TOKEN` and validates that its
+account can publish before building release artifacts. GitHub OIDC supplies npm
 provenance, but trusted publishing does not replace the token until every
 package is configured and the workflow is updated accordingly.
 

@@ -36,14 +36,14 @@ jobs:
             echo "NPM_TOKEN is missing from the npm environment" >&2
             exit 1
           fi
-          npm whoami >/dev/null
-          npm access list packages --json > "$RUNNER_TEMP/npm-access.json"
+          account="$(npm whoami)"
+          npm access list collaborators @loyalty-interchange/protocol --json > "$RUNNER_TEMP/npm-access.json"
           node -e '
             const access = require(process.env.RUNNER_TEMP + "/npm-access.json");
-            if (access["@loyalty-interchange/protocol"] !== "read-write") {
-              throw new Error("NPM_TOKEN lacks read-write access to @loyalty-interchange/protocol");
+            if (access[process.argv[1]] !== "read-write") {
+              throw new Error("The npm account cannot publish @loyalty-interchange/protocol");
             }
-          '
+          ' "$account"
       - name: Use declared npm version
         run: |
           declared_npm="$(node -p "const m = require('./package.json').packageManager.match(/^npm@(.+)$/); if (!m) throw new Error('packageManager must be npm@<version>'); m[1]")"

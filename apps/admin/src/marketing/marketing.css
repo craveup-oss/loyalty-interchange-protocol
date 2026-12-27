@@ -1,0 +1,60 @@
+.marketing { display: grid; gap: 20px; }
+.marketing > * { min-width: 0; }
+.marketing > header { margin-bottom: 0; }
+.marketing-groups { gap: 8px; }
+.marketing-notice { background: var(--mint-soft); border-radius: 10px; color: var(--seaweed); font-weight: 500; margin: 0; padding: 12px 16px; }
+.marketing-notice.failed { background: var(--carrot-soft); color: #7a3315; }
+.marketing .marketing-write { align-items: start; }
+.marketing .marketing-write > :last-child { grid-column: auto; }
+.marketing-side { display: grid; gap: 20px; min-width: 0; }
+
+.marketing-people { margin-top: 12px !important; }
+.marketing-people li { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; padding: 12px 0; }
+.marketing-people li > span { display: grid; }
+.marketing-people li > span > span { color: var(--ink-soft); }
+.marketing-people button { background: none; border: 0; color: var(--ink); font-size: 15px; font-weight: 600; justify-self: start; padding: 0; text-align: left; }
+.marketing-people button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.marketing .home-tag.off { background: var(--shell); color: var(--ink-soft); }
+
+.marketing-field { color: var(--ink); display: grid; font-size: 13px; font-weight: 500; gap: 6px; margin-top: 14px; min-width: 0; }
+.marketing-field :is(input, select, textarea) { background: #fff; border: 1px solid #868f88; border-radius: 9px; color: var(--ink); font: 400 14px/1.5 var(--text-font); min-height: 42px; min-width: 0; padding: 9px 12px; width: 100%; }
+.marketing-field ::placeholder { color: var(--ink-soft); opacity: 1; }
+.marketing-field textarea { resize: vertical; }
+.marketing-field small { color: var(--ink-soft); font-size: 12px; font-weight: 400; }
+.marketing :is(input, select, textarea, a, summary):focus-visible { outline: 2px solid var(--seaweed); outline-offset: 1px; }
+.marketing-row { align-items: end; display: flex; flex-wrap: wrap; gap: 0 12px; }
+.marketing-row > .marketing-field { flex: 1 1 140px; }
+.marketing-row > button { margin-top: 14px; }
+.marketing-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; }
+.marketing-actions:empty { display: none; }
+.marketing-write .marketing-actions { margin: 16px 0 8px; }
+.marketing a.home-primary { text-decoration: none; }
+.marketing .home-link { margin: 0; }
+.marketing button:disabled { cursor: not-allowed; opacity: .55; }
+
+.marketing-confirm p { margin: 10px 0 16px; max-width: 70ch; }
+
+.marketing-results { margin-top: 12px !important; }
+.marketing-results > li { align-items: center; border-top: 1px solid var(--line); display: grid; gap: 8px 24px; grid-template-columns: minmax(0, 1fr) auto auto; padding: 14px 0; }
+.marketing-results > li > div:first-child { display: grid; }
+.marketing-results strong { font-size: 15px; font-weight: 600; }
+.marketing-results > li > div:first-child > span { color: var(--ink-soft); font-size: 13px; }
+.marketing-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.marketing-facts b { font-size: 17px; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+.marketing-custom summary { cursor: pointer; font-weight: 600; }
+.marketing-custom .home-grid { gap: 28px; margin-top: 20px; }
+.marketing-custom h3 { font-size: 15px; font-weight: 600; margin: 0; }
+.marketing-custom .home-grid > div > button { margin-top: 16px; }
+.marketing-audiences { grid-column: 1 / -1; }
+.marketing-audiences ul { margin-top: 8px; }
+.marketing-audiences li { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; padding: 8px 0; }
+.marketing-audiences li > span > span { color: var(--ink-soft); }
+.marketing-audiences p { flex-basis: 100%; margin: 0; }
+
+@media (max-width: 1050px) { .marketing-results > li { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 620px) {
+  .marketing-field :is(input, select, textarea) { font-size: 16px; }
+  .marketing-write .marketing-actions > *, .marketing-row > .marketing-field { flex: 1 1 140px; }
+.marketing-row > button { justify-content: center; width: 100%; }
+}

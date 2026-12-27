@@ -89,8 +89,6 @@ try {
   await shot(page, "ledger");
   await page.setViewportSize({ width: 960, height: 640 });
   await visit("Marketing");
-  await page.getByLabel("Segment name").fill("Opted-in lunch guests");
-  await page.evaluate(() => document.activeElement?.blur());
   await shot(page, "marketing");
   await visit("Configure");
   await shot(page, "program");

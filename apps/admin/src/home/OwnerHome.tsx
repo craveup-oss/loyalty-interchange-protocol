@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowRight, Plug, Upload } from "lucide-react";
+import { ArrowRight, Mail, Plug, Upload } from "lucide-react";
 import { formatDate, formatNumber } from "../format.js";
 import { describeEntry } from "../guests/ledger-words.js";
 import type { AdminSnapshot } from "../types.js";
@@ -28,7 +28,7 @@ function Headline({ summary }: { summary: HomeSummary }) {
   return <p className="home-lead">{visits} <strong>{next}</strong></p>;
 }
 
-function WorthALook({ summary, onOpenGuest }: { summary: HomeSummary; onOpenGuest: (memberId: string) => void }) {
+function WorthALook({ summary, onOpenGuest, onWrite }: { summary: HomeSummary; onOpenGuest: (memberId: string) => void; onWrite: () => void }) {
   const [all, setAll] = useState(false);
   const shown = all ? summary.attention : summary.attention.slice(0, ROWS_SHOWN);
   return (
@@ -51,6 +51,7 @@ function WorthALook({ summary, onOpenGuest }: { summary: HomeSummary; onOpenGues
       {summary.attention.length > ROWS_SHOWN ? (
         <button className="home-link" onClick={() => setAll(!all)} type="button">{all ? "Show fewer" : `Show all ${summary.attention.length}`}</button>
       ) : null}
+      {shown.length > 0 ? <button className="home-secondary home-write" onClick={onWrite} type="button"><Mail aria-hidden="true" size={16} />Write to them</button> : null}
     </section>
   );
 }
@@ -122,11 +123,12 @@ function FirstSteps({ canImport, onAddGuests, onConnect }: { canImport: boolean;
   );
 }
 
-export function OwnerHome({ snapshot, programName, canImport, onOpenGuest, onAddGuests, onConnect }: {
+export function OwnerHome({ snapshot, restaurant, canImport, onOpenGuest, onWrite, onAddGuests, onConnect }: {
   snapshot: AdminSnapshot;
-  programName: string;
+  restaurant: string;
   canImport: boolean;
   onOpenGuest: (memberId: string) => void;
+  onWrite: () => void;
   onAddGuests: () => void;
   onConnect: () => void;
 }) {
@@ -137,12 +139,12 @@ export function OwnerHome({ snapshot, programName, canImport, onOpenGuest, onAdd
     <div className="home">
       <header>
         <p className="home-date">{new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric" }).format(at)}</p>
-        <h1>{greeting(at)}, {programName.replace(/ (Loyalty|Rewards)( Program)?$/, "")}</h1>
+        <h1>{greeting(at)}, {restaurant}</h1>
         {empty ? <p className="home-lead">No guests yet. <strong>Two ways to start are below.</strong></p> : <Headline summary={summary} />}
       </header>
       {empty ? <FirstSteps canImport={canImport} onAddGuests={onAddGuests} onConnect={onConnect} /> : (
         <div className="home-grid">
-          <WorthALook onOpenGuest={onOpenGuest} summary={summary} />
+          <WorthALook onOpenGuest={onOpenGuest} onWrite={onWrite} summary={summary} />
           <ComingBack summary={summary} />
           <Lately onOpenGuest={onOpenGuest} snapshot={snapshot} />
         </div>

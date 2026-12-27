@@ -13,6 +13,8 @@ export * from "./platform.js";
 export * from "./program-management.js";
 export * from "./secrets.js";
 export * from "./server.js";
+export * from "./settings-status.js";
+export * from "./settings.js";
 export * from "./telemetry.js";
 export * from "./webhook-outbox.js";
 export * from "./webhook-history.js";

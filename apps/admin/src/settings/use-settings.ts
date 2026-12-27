@@ -23,9 +23,10 @@ export function useSettings(): LoadedSettings {
   const [error, setError] = useState("");
   const clock = useRef(0);
   const read = useCallback(async () => {
+    const sent = ++clock.current;
     const view = await loadSettings();
-    const at = ++clock.current;
-    setHeld((previous) => reloadedSettings(previous, view, at));
+    const timing = { sent, arrived: ++clock.current };
+    setHeld((previous) => reloadedSettings(previous, view, timing));
   }, []);
   const load = useCallback(async () => {
     setError("");

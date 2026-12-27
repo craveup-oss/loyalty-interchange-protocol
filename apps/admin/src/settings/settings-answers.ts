@@ -9,9 +9,9 @@ export interface HeldSettings {
   /** The revision each section was last read at, and the moment that answer was shown. */
   applied: Record<string, { revision: number; at: number }>;
   /**
-   * The moment this page saw the server count from a lower revision, as it does
-   * after a backup is restored. Zero until then. What was asked before it is no
-   * longer true, and everything shown should be read again.
+   * The moment this page last saw the server count from a lower revision, as it
+   * does after a backup is restored. Zero until then. The sections not read
+   * since are older than the server's and should be read again.
    */
   rewoundAt: number;
 }
@@ -22,52 +22,71 @@ export interface SectionAnswer {
   section: SectionView;
 }
 
-/** When the request was sent and when its answer came back, as this page counts. */
+/** When a request was sent and when its answer came back, as this page counts. */
 export interface AnswerTiming {
   sent: number;
   arrived: number;
 }
 
-export function heldSettings(view: SettingsView, at = 0, rewoundAt = 0): HeldSettings {
+type Verdict = "newer" | "late" | "rewound";
+
+/**
+ * Answers can arrive in another order than they were asked for. A section only
+ * ever moves forward: what was read before the answer already shown is late.
+ * Revisions count saves to every section, so each section keeps its own.
+ *
+ * A restored backup makes the server count from a lower revision. A lower
+ * revision is therefore only late if it was asked for before the answer shown
+ * arrived. Asked for afterwards, it is the newest there is.
+ */
+function judge(shown: { revision: number; at: number } | undefined, revision: number, timing: AnswerTiming): Verdict {
+  if (!shown || revision >= shown.revision) return "newer";
+  return timing.sent < shown.at ? "late" : "rewound";
+}
+
+export function heldSettings(view: SettingsView, at = 0): HeldSettings {
   return {
     view,
     applied: Object.fromEntries(Object.keys(view.sections).map((id) => [id, { revision: view.revision, at }])),
-    rewoundAt
+    rewoundAt: 0
   };
 }
 
-/** Everything read again at moment `at`, remembering whether the server went back. */
-export function reloadedSettings(previous: HeldSettings | undefined, view: SettingsView, at: number): HeldSettings {
-  if (!previous) return heldSettings(view, at);
-  return heldSettings(view, at, view.revision < previous.view.revision ? at : previous.rewoundAt);
+/** Takes one section's answer to a save or an action, unless it is late. */
+export function applySectionAnswer(held: HeldSettings, id: string, answer: SectionAnswer, timing: AnswerTiming): HeldSettings {
+  const shown = held.applied[id];
+  const verdict = judge(shown, answer.revision, timing);
+  if (verdict === "late") return held;
+  // A section still shown from before a restore this page already knows of is part of that restore.
+  const restored = verdict === "rewound" && (shown?.at ?? 0) >= held.rewoundAt;
+  return {
+    view: {
+      ...held.view,
+      revision: restored ? answer.revision : Math.max(held.view.revision, answer.revision),
+      sections: { ...held.view.sections, [id]: answer.section }
+    },
+    applied: { ...held.applied, [id]: { revision: answer.revision, at: timing.arrived } },
+    rewoundAt: restored ? timing.arrived : held.rewoundAt
+  };
 }
 
 /**
- * Answers can arrive in another order than the saves were made. A section
- * only ever moves forward: an answer read before the one already shown is
- * dropped. Revisions count saves to every section, so each section keeps its
- * own.
- *
- * A restored backup makes the server count from a lower revision. An answer
- * with a lower revision is therefore only late if it was asked for before the
- * one shown arrived. Asked for afterwards, it is the newest there is.
+ * Takes everything read again. Each section follows the same rule as a single
+ * answer, so a save answered while this was on its way is not undone.
  */
-export function applySectionAnswer(held: HeldSettings, id: string, answer: SectionAnswer, timing: AnswerTiming): HeldSettings {
-  if (timing.sent < held.rewoundAt) return held;
-  const shown = held.applied[id] ?? { revision: 0, at: 0 };
-  const sections = { ...held.view.sections, [id]: answer.section };
-  if (answer.revision >= shown.revision) {
-    return {
-      ...held,
-      view: { ...held.view, revision: Math.max(held.view.revision, answer.revision), sections },
-      applied: { ...held.applied, [id]: { revision: answer.revision, at: timing.arrived } }
-    };
-  }
-  if (timing.sent < shown.at) return held;
-  const now = { revision: answer.revision, at: timing.arrived };
+export function reloadedSettings(previous: HeldSettings | undefined, view: SettingsView, timing: AnswerTiming): HeldSettings {
+  if (!previous) return heldSettings(view, timing.arrived);
+  const verdicts = Object.keys(view.sections).map((id) => ({ id, verdict: judge(previous.applied[id], view.revision, timing) }));
+  const late = verdicts.filter(({ verdict }) => verdict === "late").map(({ id }) => id);
+  const restored = verdicts.some(({ id, verdict }) => verdict === "rewound" && previous.applied[id]!.at >= previous.rewoundAt);
+  const read = { revision: view.revision, at: timing.arrived };
   return {
-    view: { ...held.view, revision: answer.revision, sections },
-    applied: Object.fromEntries(Object.keys(sections).map((key) => [key, now])),
-    rewoundAt: timing.arrived
+    view: {
+      ...view,
+      revision: Math.max(view.revision, ...late.map((id) => previous.applied[id]!.revision)),
+      sections: { ...view.sections, ...Object.fromEntries(late.map((id) => [id, previous.view.sections[id]!])) }
+    },
+    applied: Object.fromEntries(verdicts.map(({ id, verdict }) => [id, verdict === "late" ? previous.applied[id]! : read])),
+    rewoundAt: restored ? timing.arrived : previous.rewoundAt
   };
 }

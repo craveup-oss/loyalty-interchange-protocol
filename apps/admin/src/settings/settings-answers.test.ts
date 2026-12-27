@@ -22,8 +22,8 @@ function page(view: SettingsView) {
       held = applySectionAnswer(held, id, answer, { sent, arrived: ++clock });
       return held;
     },
-    reload(next: SettingsView): HeldSettings {
-      held = reloadedSettings(held, next, ++clock);
+    reload(sent: number, next: SettingsView): HeldSettings {
+      held = reloadedSettings(held, next, { sent, arrived: ++clock });
       return held;
     },
     held: (): HeldSettings => held
@@ -121,38 +121,83 @@ describe("answers to saves on the Settings page", () => {
       expect(held.rewoundAt).toBe(rewound);
     });
 
-    it("drops an answer that was asked for before the restore, however high its revision", () => {
+    it("shows two saves answered in the order they were made", () => {
       const tab = page(before);
-      const early = tab.send();
-      tab.arrive("about", tab.send(), { revision: 11, section: section({ check_daily: false }) });
+      const [off, on] = [tab.send(), tab.send()];
 
-      const held = tab.arrive("email", early, { revision: 51, section: section({ from: "gone@example.test" }) });
+      tab.arrive("about", off, { revision: 11, section: section({ check_daily: false, saved: "first" }) });
+      const held = tab.arrive("about", on, { revision: 12, section: section({ check_daily: true, saved: "second" }) });
 
-      expect(held.view.sections["email"]).toBe(loaded.sections["email"]);
-      expect(held.view.revision).toBe(11);
+      expect(held.view.sections["about"]!.values).toEqual({ check_daily: true, saved: "second" });
+      expect(held.view.revision).toBe(12);
     });
 
-    it("notices the restore when the page is loaded again", () => {
+    it("shows a save to another section that was made before the first answer came back", () => {
       const tab = page(before);
-      const early = tab.send();
+      const [email, about] = [tab.send(), tab.send()];
+      tab.arrive("about", about, { revision: 12, section: section({ check_daily: false }) });
+      const rewound = tab.held().rewoundAt;
 
-      tab.reload({ ...loaded, revision: 10, sections: { ...loaded.sections, about: section({ check_daily: false }) } });
-      const held = tab.arrive("about", early, { revision: 51, section: section({ check_daily: true }) });
+      const held = tab.arrive("email", email, { revision: 11, section: section({ from: "hello@example.test" }) });
 
+      expect(held.view.sections["email"]!.values).toEqual({ from: "hello@example.test" });
       expect(held.view.sections["about"]!.values).toEqual({ check_daily: false });
-      expect(held.view.revision).toBe(10);
+      expect(held.view.revision).toBe(12);
+      expect(held.rewoundAt).toBe(rewound);
     });
 
-    it("loads again without forgetting a restore it saw", () => {
+    it("notices the restore when the page is loaded again, and a second restore after it", () => {
       const tab = page(before);
-      const early = tab.send();
-      tab.arrive("about", tab.send(), { revision: 11, section: section({ check_daily: false }) });
 
-      tab.reload({ ...loaded, revision: 11, sections: { ...loaded.sections, about: section({ check_daily: false }) } });
-      const held = tab.arrive("about", early, { revision: 51, section: section({ check_daily: true }) });
+      const reloaded = tab.reload(tab.send(), { ...loaded, revision: 10, sections: { ...loaded.sections, about: section({ check_daily: false }) } });
+      expect(reloaded.view.sections["about"]!.values).toEqual({ check_daily: false });
+      expect(reloaded.view.revision).toBe(10);
+      expect(reloaded.rewoundAt).toBeGreaterThan(0);
+
+      const again = tab.arrive("about", tab.send(), { revision: 4, section: section({ check_daily: true }) });
+      expect(again.view.revision).toBe(4);
+      expect(again.rewoundAt).toBeGreaterThan(reloaded.rewoundAt);
+    });
+
+    it("reads everything again without undoing a save answered meanwhile", () => {
+      const tab = page(before);
+      tab.arrive("about", tab.send(), { revision: 11, section: section({ check_daily: false }) });
+      const rewound = tab.held().rewoundAt;
+      const reading = tab.send();
+      tab.arrive("about", tab.send(), { revision: 12, section: section({ check_daily: true }) });
+
+      const held = tab.reload(reading, { ...loaded, revision: 11, sections: { about: section({ check_daily: false }), email: section({ from: "restored@example.test" }) } });
+
+      expect(held.view.sections["about"]!.values).toEqual({ check_daily: true });
+      expect(held.view.sections["email"]!.values).toEqual({ from: "restored@example.test" });
+      expect(held.view.revision).toBe(12);
+      expect(held.rewoundAt).toBe(rewound);
+      expect(held.applied).toEqual({ about: { revision: 12, at: 5 }, email: { revision: 11, at: 6 } });
+    });
+  });
+
+  describe("reading everything again", () => {
+    it("neither undoes a save answered while it was on its way nor takes it for a restore", () => {
+      const tab = page({ ...loaded, revision: 10 });
+      const reading = tab.send();
+      tab.arrive("about", tab.send(), { revision: 12, section: section({ check_daily: false }) });
+
+      const held = tab.reload(reading, { ...loaded, revision: 11, can_edit: false });
 
       expect(held.view.sections["about"]!.values).toEqual({ check_daily: false });
-      expect(reloadedSettings(undefined, loaded, 4).view).toBe(loaded);
+      expect(held.view.revision).toBe(12);
+      expect(held.view.can_edit).toBe(false);
+      expect(held.rewoundAt).toBe(0);
+    });
+
+    it("shows what the server has now, without sections it no longer has", () => {
+      const tab = page(loaded);
+
+      const held = tab.reload(tab.send(), { ...loaded, revision: 3, sections: { about: section({ check_daily: false }) } });
+
+      expect(held.view.sections).toEqual({ about: section({ check_daily: false }) });
+      expect(held.applied).toEqual({ about: { revision: 3, at: 2 } });
+      expect(reloadedSettings(undefined, loaded, { sent: 1, arrived: 2 }).view).toBe(loaded);
     });
   });
 });

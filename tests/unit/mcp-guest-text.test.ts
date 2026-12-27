@@ -59,6 +59,19 @@ describe("the least a result can say about who a guest is", () => {
     expect(firstNameOf("  jordan   brooks ")).toBe("jordan");
   });
 
+  it.each([
+    ["Lopez, Ana", "Ana"], ["Lopez,Ana", "Ana"], ["Lopez , Ana Maria", "Ana"], ["Garcia Lopez, Ana", "Ana"],
+    ["\uAE40\uFF0C \uBBFC\uC218", "\uBBFC\uC218"], ["Chen, Maya, Jr.", "Maya"], ["Maya Chen, Jr.", "Maya"], ["Maya Chen, III", "Maya"], ["J.P. Morgan", "J.P."]
+  ])("reads the first name in %j as %j", (name, first) => {
+    expect(firstNameOf(name)).toBe(first);
+  });
+
+  it.each(["Lopez,", "maya.chen", "m.chen", "MAYA_CHEN", "maya(at)example.test", "maya.chen.example.test", "Chen/Maya", "Lopez, ana@example.test"])(
+    "has no first name for %j, which may hold a last name or an address", (name) => {
+      expect(firstNameOf(name)).toBeUndefined();
+    }
+  );
+
   it("does not pass an email address off as a name", () => {
     expect(firstNameOf("maya@example.test")).toBeUndefined();
     expect(firstNameOf("Maya maya@example.test")).toBe("Maya");

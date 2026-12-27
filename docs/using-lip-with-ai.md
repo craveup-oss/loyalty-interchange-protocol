@@ -336,24 +336,30 @@ its model.
   are also held back when another guest with the same email address or phone
   number said no. Lists never carry them.
 - **Looking a guest up.** The assistant finds a guest by a reference or by
-  first name. Last names cannot be searched, so two guests with the same first
-  name are told apart by their visits. With contact details on, an email
-  address or phone number also finds a guest whose details may be given.
+  first name. Last names are not checked, and the answer says so when you give
+  one, so two guests with the same first name are told apart by their visits.
+  With contact details on, an email address or phone number also finds a guest
+  whose details may be given.
 - **Guest names are treated as data.** A guest can type anything as their name.
   Names are put on one line, stripped of hidden characters, and wrapped in
   `<guest_text>`, and the assistant is told never to follow instructions found
-  there. A first word that holds a digit or an `@` is not shown as a name.
+  there. For "Lopez, Ana" the name shown is Ana. A first word that holds a
+  digit, an `@` or joined words, such as `maya.chen`, is not shown. A full name
+  typed as one word, as in Korean, is shown whole.
 - **Nothing is stored by the MCP server.** It keeps no copy of guest records
   between questions. Your AI app does keep what it was told in its own
   conversation history, which OpenRegulars cannot reach: erasing a guest in
   Admin does not remove them from past conversations.
-- **Marketing.** Each result shows the guest's marketing answer. Send offers
-  only to guests marked yes. No tool here sends anything.
+- **Marketing.** Each result about a guest shows their marketing answer. As on
+  Admin's Marketing page, it reads no when someone else with the same email
+  address said no. It reads by email only when someone else with the same phone
+  number said no. Send offers only to guests marked yes, and only by email to
+  those marked by email only. No tool here sends anything.
 
 ### Read-only mode and which key to use
 
 Set `LIP_MCP_READ_ONLY=true` to hide every tool that writes. Today that is
-`lip_draft_program`. The connection snippets above set it. Versions up to 0.3.2
+`lip_draft_program`. The connection snippets above set it. Versions up to 0.4.0
 do not know this setting or the guest tools, so use a newer one. With a
 `viewer` key, drafting is refused by the server whatever the version.
 
@@ -373,10 +379,10 @@ Two things to know before choosing:
   including every guest's contact details, so keep it private.
 - **There is no key that can only draft.** An `operator` key cannot publish,
   roll back, or manage keys and users. Anyone holding it can still do all of
-  this on the server: close or erase a guest and change their marketing
-  answer; import guests; change or delete rewards and delete a draft; give
-  memberships; set up and run messages and campaigns, which give rewards and
-  send through a connected message service; change audiences and locations;
+  this on the server: close or erase a guest and change their marketing answer;
+  import guests; change or delete rewards in the draft, and delete the draft;
+  give memberships; set up and run messages and campaigns, which give rewards
+  and send through a connected message service; change audiences and locations;
   pause the server for maintenance; add or change a webhook, which sends guest
   events to another address; and post orders, points and redemptions through
   the API. The MCP server offers none of that, but the key allows it. Use an

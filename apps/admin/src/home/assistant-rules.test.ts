@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { guestAdvice as adminAdvice, overviewGuests } from "../guests/guest-overview.js";
 import type { AdminSnapshot } from "../types.js";
 import { guestAdvice, summarizeGuests, type GuestSnapshot } from "../../../../packages/mcp/src/guest-rules.js";
+import { outreachGroups } from "../marketing/outreach.js";
 import { summarizeHome } from "./home-summary.js";
 
 // An AI assistant answers guest questions with packages/mcp/src/guest-rules.ts.
@@ -174,6 +175,19 @@ describe("the guest rules an assistant uses", () => {
       ready: guest.ready,
       advice: adminAdvice(guest, now)
     })));
+  });
+
+  it("never calls a guest open to email when Marketing would leave that address out", () => {
+    const answers: Array<[string, string, boolean]> = [
+      ["sam", "Family@example.test", true], ["jo", "family@example.test", false], ["ana", "ana@example.test", true]
+    ];
+    const data = snapshot(answers.map(([id]) => guest(id, 7)), answers.map(([id]) => visit(id, 1)), {
+      customer_data: { profiles: answers.map(([id, email, marketing]) => ({ ...profile(id, marketing, "signup"), email })) }
+    });
+    const emailed = outreachGroups(overviewGuests(data as unknown as AdminSnapshot, now)).flatMap(({ reachable }) => reachable.map(({ member }) => member.member.member_id));
+    const open = summarizeGuests(data).guests.filter(({ marketingConsent, emailRefused }) => marketingConsent && !emailRefused).map(({ memberId }) => memberId);
+    expect(emailed).toEqual(["ana"]);
+    expect(open).toEqual(emailed);
   });
 
   it("reads the time from the snapshot, as Admin does", () => {

@@ -35,15 +35,23 @@ export function guestText(value: string): string {
   return `<guest_text>${inert(value)}</guest_text>`;
 }
 
+const COMMA = /[,\uFF0C\uFE50\u3001\u060C]/u;
+const SUFFIX = /^(?:jr|sr|ii|iii|iv|md|phd|esq)\b/iu;
+// A digit of any script or an "@" can be a phone number, an ID or an address.
+// Joined words, as in "maya.chen", can hold a last name. Initials are fine.
+const NOT_A_NAME = /[\p{N}@_()[\]{}/\\|:;=+&,]|[\p{L}\p{M}]{2}\.\p{L}|\p{L}\.[\p{L}\p{M}]{2}/u;
+
 /**
- * The first word of a name. A word holding a digit of any script, or an "@",
- * is not a name: it may be a phone number, an ID or an email address.
+ * The first name: the first word, or in "Lopez, Ana" the first word after the
+ * comma. Undefined when that word may say more than a first name.
  */
 export function firstNameOf(name: string | undefined): string | undefined {
+  const [before = "", ...rest] = (name ?? "").replace(UNSEEN, "").replace(BREAKS, " ").split(COMMA).map((part) => part.trim());
+  const given = rest.length === 0 || SUFFIX.test(rest[0]!) ? before : rest[0]!;
   // Checked before and after tidying, because tidying turns some numerals into letters.
-  const typed = (name ?? "").replace(UNSEEN, "").replace(BREAKS, " ").trim().split(/\s+/u)[0] ?? "";
+  const typed = given.split(/\s+/u)[0] ?? "";
   const first = inert(typed);
-  return !first || /[\p{N}@]/u.test(typed) || /[\p{N}@]/u.test(first) ? undefined : first;
+  return !first || NOT_A_NAME.test(typed) || NOT_A_NAME.test(first) ? undefined : first;
 }
 
 const KEY_BYTES = 32;

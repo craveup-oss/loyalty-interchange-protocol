@@ -62,6 +62,14 @@ export interface GuestSnapshot {
       consent: { marketing: boolean; source: string };
     }>;
   };
+  /** Worked out before contact details are dropped. Without it, they are compared here. */
+  refused_contacts?: RefusedContacts;
+}
+
+/** IDs of guests whose email address or phone number belongs to someone who said no to marketing. */
+export interface RefusedContacts {
+  email: string[];
+  phone: string[];
 }
 
 export interface Visit {
@@ -87,6 +95,9 @@ export interface GuestFacts {
   birthDate?: string;
   /** Undefined when nothing is on record, which is not the same as "no". */
   marketingConsent?: boolean;
+  /** Someone at this guest's email address said no, so it gets no marketing email. */
+  emailRefused: boolean;
+  phoneRefused: boolean;
   balance: { unit: string; available: number };
   visits: Visit[];
   firstVisitAt?: string;
@@ -169,6 +180,44 @@ function consentOf(profile: Profile | undefined, recorded: unknown): boolean | u
   return answers.length > 0 ? answers.every(Boolean) : undefined;
 }
 
+const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
+const contactOf = ({ member }: Member, profile: Profile | undefined) => ({
+  email: profile?.email ?? text(member.attributes?.email),
+  phone: profile?.phone,
+  consent: consentOf(profile, member.attributes?.marketing_consent)
+});
+
+/** Erased guests keep their ledger, but nothing that says who they were. */
+function profileFinder({ customer_data: { profiles } }: GuestSnapshot): (guest: Member) => Profile | undefined {
+  const byId = new Map(profiles.map((profile) => [profile.member_id, profile]));
+  return ({ member }) => member.identities?.some(({ issuer }) => issuer === "lip-erasure") ? undefined : byId.get(member.member_id);
+}
+
+/** A field can hold several addresses, and a no covers each of them. */
+const addressesIn = (email: string | undefined) => (email ?? "").toLowerCase().split(/[\s,;:<>()"]+/).filter((part) => part.includes("@"));
+
+/** The last ten digits, so a number matches with or without its country code. */
+function numbersIn(phone: string | undefined): string[] {
+  const digits = (phone ?? "").replace(/\D/g, "").slice(-10);
+  return digits ? [digits] : [];
+}
+
+/** A no wins for everyone who shares the address or number it came from. */
+export function refusedContacts(snapshot: GuestSnapshot): RefusedContacts {
+  const profileOf = profileFinder(snapshot);
+  const contacts = snapshot.members.map((guest) => {
+    const { email, phone, consent } = contactOf(guest, profileOf(guest));
+    return { id: guest.member.member_id, consent, emails: addressesIn(email), phones: numbersIn(phone) };
+  });
+  const saidNo = contacts.filter(({ consent }) => consent === false);
+  const emails = new Set(saidNo.flatMap((contact) => contact.emails));
+  const phones = new Set(saidNo.flatMap((contact) => contact.phones));
+  return {
+    email: contacts.filter((contact) => contact.emails.some((address) => emails.has(address))).map(({ id }) => id),
+    phone: contacts.filter((contact) => contact.phones.some((number) => phones.has(number))).map(({ id }) => id)
+  };
+}
+
 function attentionFor(guest: Omit<GuestFacts, "attention">, unused: string[], now: number): Attention | undefined {
   if (guest.status !== "active") return undefined;
   const { visits, next, balance } = guest;
@@ -184,12 +233,11 @@ function attentionFor(guest: Omit<GuestFacts, "attention">, unused: string[], no
   return { kind: "one-away", reason: `${balance.unit === "stamps" ? "1 visit" : "About 1 visit"} away from: ${next.name}` };
 }
 
-function factsFor({ member, balance }: Member, visits: Visit[], profile: Profile | undefined, unused: string[], snapshot: GuestSnapshot, now: number): GuestFacts {
+function factsFor({ member, balance }: Member, visits: Visit[], profile: Profile | undefined, unused: string[], refused: { emailRefused: boolean; phoneRefused: boolean }, snapshot: GuestSnapshot, now: number): GuestFacts {
   const { attributes } = member;
   const recordedName = typeof attributes?.name === "string" && attributes.name.trim() ? attributes.name : undefined;
   const name = profile?.display_name ?? recordedName;
-  const email = profile?.email ?? (typeof attributes?.email === "string" ? attributes.email : undefined);
-  const consent = consentOf(profile, attributes?.marketing_consent);
+  const { email, phone, consent } = contactOf({ member, balance }, profile);
   const first = visits[0];
   const last = visits.at(-1);
   const sameUnit = snapshot.program.rewards.filter(({ cost }) => cost.unit === balance.unit);
@@ -200,9 +248,10 @@ function factsFor({ member, balance }: Member, visits: Visit[], profile: Profile
     joinedAt: member.joined_at,
     ...(name === undefined ? {} : { name }),
     ...(email ? { email } : {}),
-    ...(profile?.phone ? { phone: profile.phone } : {}),
+    ...(phone ? { phone } : {}),
     ...(profile?.birth_date ? { birthDate: profile.birth_date } : {}),
     ...(consent === undefined ? {} : { marketingConsent: consent }),
+    ...refused,
     balance: { unit: balance.unit, available: balance.available },
     visits,
     ...(first && last ? { firstVisitAt: new Date(first.at).toISOString(), lastVisitAt: new Date(last.at).toISOString() } : {}),
@@ -220,7 +269,10 @@ export function summarizeGuests(snapshot: GuestSnapshot): GuestSummary {
   const now = at.getTime();
   const visits = visitsFrom(snapshot.ledger, snapshot.program.earning.rate.unit);
   const visitsByGuest = groupBy(visits, ({ memberId }) => memberId);
-  const profiles = new Map(snapshot.customer_data.profiles.map((profile) => [profile.member_id, profile]));
+  const profileOf = profileFinder(snapshot);
+  const refused = snapshot.refused_contacts ?? refusedContacts(snapshot);
+  const emailRefused = new Set(refused.email);
+  const phoneRefused = new Set(refused.phone);
   const rewardNames = new Map(snapshot.program.rewards.map(({ reward_id, name }) => [reward_id, name]));
   // Rewards already given to a guest that can still be used.
   const unused = groupBy(
@@ -229,14 +281,13 @@ export function summarizeGuests(snapshot: GuestSnapshot): GuestSummary {
   );
 
   const guests = snapshot.members.map((guest) => {
-    const { member_id: memberId, identities } = guest.member;
-    // Erased guests keep their ledger, but nothing that says who they were.
-    const erased = identities?.some(({ issuer }) => issuer === "lip-erasure") ?? false;
+    const { member_id: memberId } = guest.member;
     return factsFor(
       guest,
       visitsByGuest.get(memberId) ?? [],
-      erased ? undefined : profiles.get(memberId),
+      profileOf(guest),
       (unused.get(memberId) ?? []).map(({ reward_id }) => rewardNames.get(reward_id) ?? "Reward"),
+      { emailRefused: emailRefused.has(memberId), phoneRefused: phoneRefused.has(memberId) },
       snapshot,
       now
     );

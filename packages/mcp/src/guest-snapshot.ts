@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { GuestSnapshot } from "./guest-rules.js";
+import { refusedContacts, type GuestSnapshot } from "./guest-rules.js";
+import { inert } from "./guest-text.js";
 
 // Only what the guest tools read is named here. zod drops every other field,
 // so staff accounts, API keys, webhook addresses and guest notes in the Admin
@@ -14,7 +15,7 @@ const snapshotSchema = z.object({
     earning: z.object({ rate: z.object({ unit: z.string() }) }),
     rewards: z.array(z.object({
       reward_id: z.string(),
-      name: z.string(),
+      name: z.string().transform(inert),
       cost: z.object({ amount: z.number(), unit: z.string() })
     }))
   }),
@@ -63,7 +64,8 @@ const snapshotSchema = z.object({
 /**
  * Checks the server's answer and keeps the least the guest tools need. Unless
  * the owner turned contact details on, email, phone and birth date are dropped
- * here, before any tool can read them.
+ * here, before any tool can read them. What stays is which guests share an
+ * address or number with someone who said no to marketing.
  */
 export function parseGuestSnapshot(raw: unknown, keepContactDetails: boolean): GuestSnapshot {
   const parsed = snapshotSchema.safeParse(raw);
@@ -73,6 +75,7 @@ export function parseGuestSnapshot(raw: unknown, keepContactDetails: boolean): G
   if (keepContactDetails) return parsed.data;
   return {
     ...parsed.data,
+    refused_contacts: refusedContacts(parsed.data),
     members: parsed.data.members.map(({ member, balance }) => ({
       member: { ...member, ...(member.attributes ? { attributes: { ...member.attributes, email: undefined } } : {}) },
       balance

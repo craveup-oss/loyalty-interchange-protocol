@@ -32,6 +32,8 @@ export function workspaceConnection(
   environment: Record<string, string | undefined> = process.env
 ): WorkspaceConnection {
   const url = new URL(environment["LIP_BASE_URL"] ?? "http://127.0.0.1:3210");
+  // The address is shown in results, and requests cannot use a password in it.
+  if (url.username || url.password) throw new Error("LIP_BASE_URL must not hold a user name or password. Put the key in LIP_API_KEY");
   const loopback = LOOPBACK_HOSTS.has(url.hostname);
   if (!loopback && url.protocol !== "https:") {
     throw new Error("LIP_BASE_URL must use https unless it points to this computer");

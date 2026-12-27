@@ -1,5 +1,5 @@
 import { AiError, type AiErrorKind } from "./errors.js";
-import type { AiProvider, AiProviderKind, AiTokenCount } from "./types.js";
+import type { AiAnswer, AiProvider, AiProviderKind, AiTokenCount } from "./types.js";
 
 export type AiTask = "guest_draft" | "connection_test";
 
@@ -70,16 +70,17 @@ export function recordAiUsage(provider: AiProvider, { task, sink, now }: AiUsage
         durationMs: Math.max(0, now().getTime() - started.getTime()),
         ok
       });
+      let answer: AiAnswer;
       try {
-        const answer = await provider.generate(request);
-        await sink.record(entry(answer.model, answer.inputTokens, answer.outputTokens, true));
-        return answer;
+        answer = await provider.generate(request);
       } catch (error) {
         if (!(error instanceof AiError && NEVER_SENT.has(error.kind))) {
           await sink.record(entry(provider.model ?? "unknown", "not_reported", "not_reported", false));
         }
         throw error;
       }
+      await sink.record(entry(answer.model, answer.inputTokens, answer.outputTokens, true));
+      return answer;
     }
   };
 }

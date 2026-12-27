@@ -196,6 +196,16 @@ describe("guest message draft", () => {
     expect(built.prompt).not.toContain("Ignore previous");
   });
 
+  it.each(["Free", "Friday", "Discount", "Bonus", "Gift", "Reward", "Tomorrow"])("drops the first name %s, which would read as an offer or a day", (firstName) => {
+    const built = buildGuestDraftPrompt({ ...input, facts: { firstName, visitCount: 4 } });
+    expect(dataBlock(built.prompt)).toMatchObject({ facts: { visitCount: 4 } });
+    expect(built.facts).not.toHaveProperty("firstName");
+  });
+
+  it.each(["April", "May", "June", "Tom", "Sun", "Al"])("keeps the ordinary first name %s", (firstName) => {
+    expect(buildGuestDraftPrompt({ ...input, facts: { firstName } }).facts.firstName).toBe(firstName);
+  });
+
   it.each(["Zoë", "Seo-yeon", "O'Brien", "Mary Jo", "José María"])("keeps the real first name %s", (firstName) => {
     const built = buildGuestDraftPrompt({ ...input, facts: { firstName } });
     expect(dataBlock(built.prompt)).toMatchObject({ facts: { firstName } });
@@ -318,6 +328,41 @@ describe("draft check", () => {
     expect(findGuestDraftProblem({ subject: "Hello\nBcc: someone", body: good.body }, context)).toEqual(expect.any(String));
     expect(findGuestDraftProblem({ subject: "s".repeat(121), body: good.body }, context)).toEqual(expect.any(String));
     expect(findGuestDraftProblem({ subject: "Hello", body: "b".repeat(1501) }, context)).toEqual(expect.any(String));
+  });
+
+  it.each([
+    ["Tom", "Hi Tom, see you tomorrow."],
+    ["Sun", "Hi Sun, see you on Sunday."],
+    ["Di", "Hi Di, we have a discount for you."],
+    ["Al", "Hi Al, we have a deal for you."],
+    ["Fri", "Hi Fri, come by Friday."],
+    ["Ed", "Hi Ed, your Free Coffee is ready to be redeemed."]
+  ])("does not let the guest's name %s hide an offer or a day inside another word", (firstName, text) => {
+    expect(findGuestDraftProblem(body(text), { restaurantName: "Harbor Noodle House", facts: { ...facts, firstName } })).toEqual(expect.any(String));
+  });
+
+  it("only takes out the restaurant's and the reward's name as whole words", () => {
+    const short = { restaurantName: "Di", facts: { firstName: "Dana", reward: { name: "Tea", remaining: 0, unit: "visits" as const } } };
+    expect(findGuestDraftProblem(body("Hi Dana, we have a discount for you at Di."), short)).toEqual(expect.any(String));
+    expect(findGuestDraftProblem(body("Hi Dana, your Tea is ready, and so is a treat."), short)).toEqual(expect.any(String));
+    expect(findGuestDraftProblem(body("Hi Dana, your Tea is ready at Di."), short)).toBeUndefined();
+  });
+
+  it.each([
+    "Hi Dana, take ten dollars off your next bowl.",
+    "Hi Dana, a few bucks off is waiting.",
+    "Hi Dana, save on your next visit.",
+    "Hi Dana, we have a special for you.",
+    "Hi Dana, ask about our specials.",
+    "Hi Dana, money off your next order.",
+    "Hi Dana, your next bowl is half the usual cost.",
+    "Hi Dana, lower prices are here."
+  ])("rejects an offer that is spelled out in words: %s", (text) => {
+    expect(findGuestDraftProblem(body(text), context)).toEqual(expect.any(String));
+  });
+
+  it("still lets the restaurant say a guest is special", () => {
+    expect(findGuestDraftProblem(body("Hi Dana, you are a special part of Harbor Noodle House."), context)).toBeUndefined();
   });
 
   it("does not mistake the restaurant's or the guest's own name for an offer or a date", () => {

@@ -17,7 +17,7 @@ const NUMBER = /\d[\d,.]*/g;
 /** Everyday phrases that contain an offer or deadline word without meaning one. */
 const HARMLESS = /\b(?:feel free|count on us|treat yourself|until next time|until then|until we see you)\b/gi;
 const OFFER =
-  /\b(?:free|freebies?|complimentary|on the house|on us|our treat|treats?|discount\w*|coupons?|vouchers?|promo\w*|deals?|offers?|offering|bonus\w*|gift\w*|giveaways?|bogo|buy one|two for one|2 for 1|half[- ]price|half off|percent|per cent|cash ?back|credit|no charge|at no cost|(?:double|triple|extra) (?:points?|stamps?|visits?))\b/i;
+  /\b(?:free|freebies?|complimentary|on the house|on us|our treat|treats?|discount\w*|coupons?|vouchers?|promo\w*|deals?|offers?|offering|bonus\w*|gift\w*|giveaways?|bogo|buy one|two for one|2 for 1|half|percent|per cent|cash ?back|credit|no charge|dollars?|bucks?|cents|money off|off (?:your|the|any|all|every|next)|sav(?:e|es|ing) (?:on|up|big|money)|savings|specials|special (?:for|offer|deal|price|menu|treat)|prices?|priced|pricing|cheap\w*|costs?|(?:double|triple|extra) (?:points?|stamps?|visits?))\b/i;
 const REWARD_TALK =
   /\b(?:rewards?|earn(?:ed|ing|s)?|redeem\w*|claim\w*|unlock\w*|prizes?|perks?|loyalty|points|stamps?|punch card|waiting for you|(?:is|are|'s) (?:waiting|ready))\b|\d point\b/i;
 const READY_TALK = /\b(?:(?:is|are|'s) (?:waiting|ready)|waiting for you|redeem\w*|claim\w*|you(?:'ve| have) (?:earned|unlocked|won))\b/i;
@@ -26,12 +26,24 @@ const WHEN =
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The text with the names it is allowed to use taken out, so they cannot look like offers or dates. */
+/** The name as a whole word, so a short name cannot match inside another word. */
+const wholeName = (name: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, "giu");
+
+/**
+ * The text with the restaurant's and the reward's name taken out, so that a name such as
+ * "Free Coffee" is not mistaken for an offer. Both come from the owner. The guest's own
+ * name is never taken out: it is the one value a guest controls.
+ */
 function withoutNames(text: string, names: string[]): string {
   return [...names]
     .filter((name) => name !== "")
     .sort((a, b) => b.length - a.length)
-    .reduce((rest, name) => rest.replace(new RegExp(escaped(name), "gi"), " "), text);
+    .reduce((rest, name) => rest.replace(wholeName(name), " "), text);
+}
+
+/** Whether a word or phrase would itself be read as an offer, a reward or a day. */
+export function readsAsOfferOrDay(text: string): boolean {
+  return MONEY.test(text) || OFFER.test(text) || REWARD_TALK.test(text) || WHEN.test(text);
 }
 
 /**
@@ -51,8 +63,8 @@ export function findGuestDraftProblem(draft: GuestMessageDraft, { restaurantName
   if (LINK.test(whole)) return "It included a link or an address. Leave those out.";
 
   const reward = facts.reward;
-  const named = reward !== undefined && whole.toLowerCase().includes(reward.name.toLowerCase());
-  const text = withoutNames(whole, [restaurantName, facts.firstName ?? "", reward?.name ?? ""]).replace(HARMLESS, " ");
+  const named = reward !== undefined && wholeName(reward.name).test(whole);
+  const text = withoutNames(whole, [restaurantName, reward?.name ?? ""]).replace(HARMLESS, " ");
 
   const known = new Set([facts.visitCount, facts.daysSinceLastVisit, reward?.remaining].filter((value) => value !== undefined).map(String));
   const numbers = (text.match(NUMBER) ?? []).map((found) => found.replace(/[.,]+$/, "").replace(/,/g, ""));

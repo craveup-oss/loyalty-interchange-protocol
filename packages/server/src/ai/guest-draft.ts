@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { findGuestDraftProblem } from "./draft-check.js";
+import { findGuestDraftProblem, readsAsOfferOrDay } from "./draft-check.js";
 import { AiError } from "./errors.js";
 import { AI_LOCKED_RULES, effectiveAiGuidance } from "./guidance.js";
 import { generateAiObject } from "./structured.js";
@@ -93,7 +93,7 @@ export function minimalGuestFacts(given: GuestDraftFacts): GuestDraftFacts {
   const remaining = count(given.reward?.remaining);
   const unit = given.reward?.unit;
   return {
-    ...(firstName.length <= LONGEST_NAME && FIRST_NAME.test(firstName) ? { firstName } : {}),
+    ...(firstName.length <= LONGEST_NAME && FIRST_NAME.test(firstName) && !readsAsOfferOrDay(firstName) ? { firstName } : {}),
     ...(visitCount === undefined ? {} : { visitCount }),
     ...(daysSinceLastVisit === undefined ? {} : { daysSinceLastVisit }),
     ...(rewardName !== "" && remaining !== undefined && (unit === "visits" || unit === "points")

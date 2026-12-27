@@ -224,6 +224,27 @@ describe("AI service", () => {
     expect(await service.draftGuestMessage(guest)).toEqual({ ok: false, reason: "service_error", message: AI_ERROR_MESSAGES.service_error });
   });
 
+  it("writes one usage record per request even when the first write fails", async () => {
+    const server = await startFakeAi(() => chat(draftText));
+    open.push(server);
+    const attempts: AiUsageEntry[] = [];
+    const service = createAiService({
+      settings: { read: async () => ({ enabled: true, provider: "openai-compatible", address: `${HOSTED}/v1`, model: "house-model-1" }) },
+      keys: keyFor("openai-compatible|https://ai.example.test"),
+      usage: {
+        record: async (entry) => {
+          attempts.push(entry);
+          if (attempts.length === 1) throw new Error("busy");
+        },
+        countSince: async () => 0
+      },
+      transport: hostedTransport(HOSTED, server)
+    });
+    expect(await service.draftGuestMessage(guest)).toMatchObject({ ok: false, reason: "service_error" });
+    expect(attempts).toHaveLength(1);
+    expect(server.requests).toHaveLength(1);
+  });
+
   it("tests the saved connection, or one the owner has typed but not saved, even while AI is off", async () => {
     const { service, server, usage, keys } = await setup(() => chat("OK"), { enabled: false });
     expect(await service.testConnection()).toEqual({ ok: true, value: { model: "house-model-1", responseMs: 0 } });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, mkdirSync, openSync, renameSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { copySqliteDatabase, verifySqliteStateDatabase } from "@loyalty-interchange/storage-sqlite";
 import { backupRecord, removeDatabaseFile, unfinishedBackupName, type BackupRecord } from "./files.js";
@@ -31,13 +31,9 @@ export interface CreateBackupOptions {
 function failure(layout: BackupLayout, error: unknown): BackupError {
   if (error instanceof BackupError) return error;
   const code = (error as { code?: unknown }).code;
-  const message = error instanceof Error ? error.message : "";
   if (code === "ENOSPC") return new BackupError("The disk is full, so the backup could not be saved.", error);
   if (code === "EACCES" || code === "EPERM" || code === "EROFS") {
     return new BackupError(`OpenRegulars is not allowed to write to the backups folder (${layout.folder}).`, error);
-  }
-  if (message.startsWith("There is no database at")) {
-    return new BackupError(`The database file is missing (${layout.databasePath}).`, error);
   }
   return new BackupError("The backup could not be made.", error);
 }
@@ -75,6 +71,10 @@ export async function createBackup(layout: BackupLayout, options: CreateBackupOp
   const copy = options.copy ?? copySqliteDatabase;
   let unfinished: string | undefined;
   try {
+    // Checked before anything is created, so a mistyped path leaves no folders behind.
+    if (!existsSync(layout.databasePath)) {
+      throw new BackupError(`The database file is missing (${layout.databasePath}).`);
+    }
     ensureFolder(layout);
     unfinished = join(layout.folder, unfinishedBackupName(randomUUID()));
     await copy(layout.databasePath, unfinished);

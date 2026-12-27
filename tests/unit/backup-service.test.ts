@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -288,6 +288,8 @@ describe("backup service", () => {
     rmSync(join(directory, "backups"));
     const fresh = service();
     await expect(fresh.backupNow()).rejects.toThrow(/database file is missing/);
+    expect(existsSync(layout.folder)).toBe(false);
+    mkdirSync(layout.folder);
     writeFileSync(join(layout.folder, "last-failure.json"), "{ not json");
     expect(service().status().last_failure).toBeUndefined();
     writeFileSync(join(layout.folder, "last-failure.json"), JSON.stringify({ at: "soon", reason: 5 }));

@@ -39,13 +39,17 @@ function assemble(stem: string, stamped: string, beforeRestore: boolean, attempt
   return `${stem}-backup-${stamped}${beforeRestore ? BEFORE_RESTORE : ""}${attempt > 1 ? `-${attempt}` : ""}.db`;
 }
 
+/** A moment as it appears in file names: server-local time to the second, with its UTC offset. */
+export function fileNameStamp(at: Date): string {
+  return stamp(Math.floor(at.getTime() / 1_000) * 1_000, -at.getTimezoneOffset());
+}
+
 export function backupFileName(
   layout: BackupLayout,
   at: Date,
   options: { beforeRestore?: boolean; attempt?: number } = {}
 ): string {
-  const seconds = Math.floor(at.getTime() / 1_000) * 1_000;
-  return assemble(layout.stem, stamp(seconds, -at.getTimezoneOffset()), options.beforeRestore ?? false, options.attempt ?? 1);
+  return assemble(layout.stem, fileNameStamp(at), options.beforeRestore ?? false, options.attempt ?? 1);
 }
 
 const NAME_PATTERN =

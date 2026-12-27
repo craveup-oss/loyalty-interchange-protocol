@@ -121,9 +121,15 @@ describe("createBackup", () => {
     expect(listBackups(layout)).toEqual([]);
   });
 
-  it("leaves nothing behind when the copy itself fails", async () => {
+  it("creates nothing when the database is missing", async () => {
     rmSync(databasePath);
     await expect(createBackup(layout, { now: new Date() })).rejects.toThrow(/database file is missing/);
+    expect(readdirSync(directory)).toEqual([]);
+  });
+
+  it("leaves nothing behind when the copy itself fails", async () => {
+    writeFileSync(databasePath, "overwritten with something that is not a database");
+    await expect(createBackup(layout, { now: new Date() })).rejects.toThrow("The backup could not be made.");
     expect(readdirSync(layout.folder)).toEqual([]);
   });
 

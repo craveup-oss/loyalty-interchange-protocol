@@ -10,6 +10,16 @@
   one. Backups are unencrypted, owner-only files beside the database, on the
   same disk, until you copy them elsewhere. Postgres installs use the
   database's own backups.
+- Ask an AI assistant about your guests. The MCP server adds three read-only
+  tools that use the same rules as Admin: `lip_guests_worth_a_look`, `lip_guest`,
+  and `lip_week_summary`. Results give a first name, visit facts, reward progress
+  and the marketing answer, and call a guest by a reference that lasts one
+  session, never by their ID. Email address, phone number and birth date stay
+  out unless you set `LIP_MCP_SHARE_CONTACT_DETAILS=true`.
+- Add `LIP_MCP_READ_ONLY=true` to hide every MCP tool that writes, and document
+  which key role to give an assistant. `@loyalty-interchange/mcp` also exports
+  `connectionHelp`, with setup for Claude Code, Claude Desktop and Cursor, and
+  `assistantStatus`.
 - Redesign Admin Home, Members, and Marketing around what an owner does next:
   who is close to a reward, who stopped coming, who agreed to emails, and
   whether past rewards worked. Marketing drafts the message and sends nothing.

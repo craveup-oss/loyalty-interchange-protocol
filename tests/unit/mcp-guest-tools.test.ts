@@ -418,6 +418,14 @@ describe("what each kind of key can do", () => {
     expect(await tool("lip_preview_program", answers)).toContain("This key is not allowed to preview or save a draft");
     expect((await admin("program/draft", "PUT", { program: {}, expected_draft_version: 0 }, secret)).status).toBe(403);
     expect((await admin("members/consent", "POST", { member_id: "ben-walsh", marketing: true }, secret)).status).toBe(403);
+
+    // The key itself can still read every guest's contact details from the server; only the tools hold them back.
+    const everything = await admin("snapshot", "GET", undefined, secret);
+    expect(everything.status).toBe(200);
+    expect(JSON.stringify(await everything.json())).toContain("avery@example.test");
+    const profiles = await fetch(`${running.url}/platform/v1/members`, { headers: { authorization: `Bearer ${secret}` } });
+    expect(profiles.status).toBe(200);
+    expect(JSON.stringify(await profiles.json())).toContain("1985-09-30");
   });
 
   it("lets an operator key draft but not publish, and a good deal more than draft", async () => {

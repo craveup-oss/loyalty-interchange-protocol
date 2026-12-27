@@ -143,6 +143,18 @@ describe("connecting Google from Settings", () => {
     }
   });
 
+  it("does not send anyone to Google from under a path prefix, where the way back would be wrong", async () => {
+    for (const publicUrl of [undefined, "https://rewards.example.com"]) {
+      const h = await googleHarness(google, endpoints, publicUrl ? { publicUrl } : {});
+      await h.run("save-client", { client_id: google.clientId });
+      await h.settings.update("google", { secrets: { client_secret: google.clientSecret } });
+      const page = `${publicUrl ?? PAGE}/tenant-a`;
+      const prepared = await h.run<Prepared>("prepare", { page });
+      expect(prepared).toEqual({ address: { ok: false, problem: expect.any(String), fix: expect.stringMatching(/nothing between the address and \/admin/) } });
+      await expect(h.run("connect", { page })).rejects.toThrow(/nothing between the address/);
+    }
+  });
+
   it("does not start with a bad address or without a client", async () => {
     const h = await googleHarness(google, endpoints);
     await expect(h.run("connect", { page: PAGE })).rejects.toThrow(/Add the Google client ID/);

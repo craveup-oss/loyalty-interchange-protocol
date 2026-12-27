@@ -8,9 +8,11 @@ import {
   exportJWK,
   generateKeyPair
 } from "jose";
+import { Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import { createDemoPlatform, startReferenceServer } from "@loyalty-interchange/server";
 import { OidcAuthenticator } from "./auth.js";
+import { PostgresCustomerRepository } from "./customer-postgres-repository.js";
 import { MemoryCloudRepository } from "./memory-repository.js";
 import { CloudOperatorService } from "./operator-service.js";
 import { PostgresCloudRepository } from "./postgres-repository.js";
@@ -567,6 +569,26 @@ const postgresUrl = process.env["LIP_TEST_POSTGRES_URL"];
 const postgresDescribe = postgresUrl ? describe : describe.skip;
 
 postgresDescribe("Cloud Postgres integration", () => {
+  it("lets several servers start on an empty database at the same time", async () => {
+    const schema = `cloud_start_${randomUUID().slice(0, 8)}`;
+    const admin = new Pool({ connectionString: postgresUrl! });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const url = new URL(postgresUrl!);
+    url.searchParams.set("options", `-c search_path=${schema}`);
+    const pool = new Pool({ connectionString: url.toString(), max: 8 });
+    try {
+      await Promise.all(Array.from({ length: 8 }, () => pool.query("SELECT pg_sleep(0.05)")));
+      const starts = await Promise.allSettled(Array.from({ length: 8 }, (_, index) =>
+        (index % 2 ? new PostgresCustomerRepository({ pool }) : new PostgresCloudRepository({ pool }))
+          .migrate()));
+      expect(starts.filter((start) => start.status === "rejected")).toEqual([]);
+    } finally {
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    }
+  });
+
   it("migrates and persists an isolated organization lifecycle", async () => {
     const repository = new PostgresCloudRepository({
       connectionString: postgresUrl!

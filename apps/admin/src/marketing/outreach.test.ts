@@ -84,8 +84,11 @@ describe("giftId", () => {
 });
 
 describe("giftAudience", () => {
-  it("keeps guests from an earlier gift that day", () => {
-    const data = { campaigns: { segments: [{ segment_id: "gift", member_ids: ["a", "b"] }] } } as unknown as AdminSnapshot;
+  it("keeps guests who got an earlier gift that day, but not one it failed for", () => {
+    const data = {
+      campaigns: { segments: [{ segment_id: "gift", member_ids: ["a", "b", "failed"] }] },
+      issued_rewards: ["a", "b"].map((id) => ({ issued_reward_id: `gift:${id}`, member_id: id }))
+    } as unknown as AdminSnapshot;
     expect(giftAudience("gift", [guest("b", "quiet"), guest("c", "quiet")], data)).toEqual(["a", "b", "c"]);
     expect(giftAudience("other", [guest("c", "quiet")], data)).toEqual(["c"]);
   });

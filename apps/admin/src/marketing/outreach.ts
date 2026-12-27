@@ -75,7 +75,9 @@ export function giftId(rewardId: string, at: Date): string {
 
 /** A second gift that day joins the first audience, so nobody drops out of it. */
 export function giftAudience(id: string, guests: GuestOverview[], snapshot: AdminSnapshot): string[] {
-  const earlier = snapshot.campaigns.segments.find(({ segment_id }) => segment_id === id)?.member_ids ?? [];
+  const given = new Set(snapshot.issued_rewards.map(({ issued_reward_id }) => issued_reward_id));
+  const earlier = (snapshot.campaigns.segments.find(({ segment_id }) => segment_id === id)?.member_ids ?? [])
+    .filter((memberId) => given.has(`${id}:${memberId}`));
   return [...new Set([...earlier, ...guests.map(({ member }) => member.member.member_id)])];
 }
 

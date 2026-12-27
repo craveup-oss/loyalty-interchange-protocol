@@ -76,7 +76,10 @@ export interface GuestMessageDraft {
   body: string;
   /** Every fact that was sent for this draft, and whether the text shows it. */
   facts: GuestDraftFactUse[];
-  /** True only when this draft was checked for offers, days and items the facts and the owner's note do not hold. */
+  /**
+   * True when the check for promises ran in full on this draft. It is not a judgement that the
+   * draft is safe to send: see AI_PROMISE_CHECK_LIMITS.
+   */
   promisesChecked: boolean;
   /**
    * Set when the owner's switch is on and the check still could not run, with words an owner
@@ -90,8 +93,12 @@ export type GuestDraftUncheckedReason = Exclude<GuestDraftPromiseCheck, "checked
 /** What to tell the owner about a draft the promise check could not read. */
 export const AI_PROMISES_UNCHECKED_MESSAGES: Record<GuestDraftUncheckedReason, string> = {
   draft_not_english: "We could not check this draft for promises because it is not in English. Read it before sending.",
-  note_not_english: "We could not check this draft for promises because your note is not in English. Read it before sending."
+  note_not_english: "We could not compare this draft with your note because the note is not in English. Read it before sending."
 };
+
+/** What the check does and does not do, to show wherever the check or its switch is shown. */
+export const AI_PROMISE_CHECK_LIMITS =
+  "This check catches common English offer wording, and numbers and amounts that are not in the guest's details or your note. It does not understand other languages or everyday phrasing. Read every draft before you send it.";
 
 const DraftSchema = Type.Object({ subject: Type.String(), body: Type.String() }, { additionalProperties: false });
 

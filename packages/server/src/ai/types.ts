@@ -38,7 +38,7 @@ export interface AiSettings {
   timeoutSeconds?: number | undefined;
   /** Absent means the middle step. */
   creativity?: AiCreativity | undefined;
-  /** Never promise anything that is not in the guest's facts or the owner's own note. On unless set to false. */
+  /** Ask for, and check for, nothing promised beyond the guest's facts and the owner's own note. On unless set to false. */
   onlyPromiseFromFacts?: boolean | undefined;
   /** Whether the screen lists the facts a draft used. The library returns them either way. */
   showFactsUsed?: boolean | undefined;

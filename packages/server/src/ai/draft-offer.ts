@@ -1,4 +1,4 @@
-import { AMOUNT, NUMBER, NUMBER_WORD, OFFER, WHEN, matchesOf, numberWordValue, plainText, wordsOf } from "./draft-terms.js";
+import { AMOUNT, MONEY, NUMBER, NUMBER_WORD, OFFER, WHEN, matchesOf, numberWordValue, plainText } from "./draft-terms.js";
 
 /** What a text says in amounts, numbers, offer words and days, each in a form that compares equal. */
 export interface DraftTerms {
@@ -27,7 +27,7 @@ export function termsIn(text: string): DraftTerms {
     numberWords: matchesOf(NUMBER_WORD, rest).map(numberWordValue),
     offers: matchesOf(OFFER, rest),
     days: matchesOf(WHEN, rest),
-    strayMoney: /[$€£¥₩%]/.test(rest)
+    strayMoney: MONEY.test(rest)
   };
 }
 
@@ -41,8 +41,6 @@ const NOT_A_REFUSAL =
   /\b(?:(?:don't|do not) (?:miss|forget)|(?:don't|do not|no need to) wait(?! for\b)|can't wait|cannot wait|why not(?! (?:to\b|\w+ing\b))|not only|no need to (?:book|reserve|call|rush|hurry)|no catch|no strings)\b/gi;
 
 export interface OwnerOffer extends DraftTerms {
-  /** Every word of the note, for sentences that carry the offer. */
-  words: ReadonlySet<string>;
   /** The amounts, offer words and days the draft has to carry unchanged. */
   mustAppear: string[];
 }
@@ -58,11 +56,11 @@ export interface OwnerOffer extends DraftTerms {
  */
 export function ownerOfferIn(note: string, names: readonly string[], readable = true): OwnerOffer {
   const plain = plainText(note, names);
-  if (!readable) return { ...termsIn(plain), words: new Set(wordsOf(note)), mustAppear: [] };
+  if (!readable) return { ...termsIn(plain), mustAppear: [] };
   const said = plain
     .split(/(?<=[.!?;])\s+|\n+/)
     .filter((sentence) => !RULED_OUT.test(sentence.replace(NOT_A_REFUSAL, " ")))
     .join("\n");
   const terms = termsIn(said);
-  return { ...terms, words: new Set(wordsOf(note)), mustAppear: [...new Set([...terms.amounts, ...terms.offers, ...terms.days])] };
+  return { ...terms, mustAppear: [...new Set([...terms.amounts, ...terms.offers, ...terms.days])] };
 }

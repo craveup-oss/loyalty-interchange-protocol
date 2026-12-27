@@ -85,14 +85,13 @@ export function matchesOf(pattern: RegExp, text: string): string[] {
   return wholeWordMatches(pattern, text).map((match) => match.toLowerCase().replace(/\s+/g, " "));
 }
 
-const found = (pattern: RegExp, text: string): boolean => wholeWordMatches(pattern, text).length > 0;
+/** Whether the pattern is in the text as whole words. */
+export const readsAs = (pattern: RegExp, text: string): boolean => wholeWordMatches(pattern, text).length > 0;
 
 /** Whether a word or phrase would itself be read as an offer, a reward or a day. */
 export function readsAsOfferOrDay(text: string): boolean {
-  return [MONEY, OFFER, REWARD_TALK, WHEN].some((pattern) => found(pattern, text));
+  return [MONEY, OFFER, REWARD_TALK, WHEN].some((pattern) => readsAs(pattern, text));
 }
-
-export const readsAs = found;
 
 export function wordsOf(text: string): string[] {
   return text.toLowerCase().match(/\p{L}+(?:'\p{L}+)*/gu) ?? [];

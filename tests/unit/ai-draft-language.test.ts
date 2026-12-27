@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  AI_ERROR_MESSAGES,
+  AI_PROMISE_CHECK_LIMITS,
   AI_PROMISES_UNCHECKED_MESSAGES,
   AI_PROMISE_RULE,
   draftGuestMessage,
@@ -111,7 +113,7 @@ describe("which drafts the promise check can read", () => {
     expect(reviewGuestDraft(body("Hi Dana, you are just 1 visit away from your Free Coffee. We would love to see you again."), note)).toEqual({ promises: "note_not_english" });
     expect(reviewGuestDraft(body("Hi Dana, your Free Coffee is ready. Come and claim it."), note)).toMatchObject({ promises: "note_not_english", problem: { kind: "draft_rejected", problem: expect.stringContaining("not reached") } });
     expect(reviewGuestDraft(body("Hi Dana, you are 1 visit away from your next reward."), note)).toMatchObject({ problem: { kind: "draft_rejected", problem: expect.stringContaining("exact name") } });
-    expect(reviewGuestDraft(body("Hi Dana, a free dessert is on the menu for you."), note)).toMatchObject({ problem: { kind: "draft_rejected" } });
+    expect(reviewGuestDraft(body("Hi Dana, a free dessert is on the menu for you."), note)).toEqual({ promises: "note_not_english" });
   });
 
   it.each(["No discounts.", "No 10% off.", "No freebies"])("still reads the short English note \"%s\" as ruling the offer out", (note) => {
@@ -262,7 +264,6 @@ describe("drafts in the owner's language", () => {
     const { provider } = await model(body("Hi Dana, it has been 41 days since your last visit. Come by for 10% off."));
     const draft = await draftGuestMessage(provider, noted("10% de descuento por ser cliente fiel"));
     expect(draft).toMatchObject({ promisesChecked: false, promisesUnchecked: { reason: "note_not_english", message: AI_PROMISES_UNCHECKED_MESSAGES.note_not_english } });
-    expect(draft.promisesUnchecked?.message).toContain("your note is not in English");
   });
 
   it("never reports a check while the switch is off, and gives no reason, whatever the language", async () => {
@@ -297,5 +298,59 @@ describe("drafts in the owner's language", () => {
     await draftGuestMessage(off.provider, { ...input, onlyPromiseFromFacts: false });
     expect(sent(off.server).system).not.toMatch(/English/);
     expect(sent(off.server).system).toContain("Language: if the owner's note in the data asks for a language, write in it.");
+  });
+});
+
+describe("an English message from a note in another language", () => {
+  const koreanNote = "손님께는 영어로 써 주세요. 이번 금요일 10% 할인.";
+  const offer = (amount: string) => body(`Hi Dana,\n\nIt has been 41 days since your last visit. Come by for ${amount} off this Friday.\n\nHarbor Noodle House`);
+
+  it("returns the draft unchecked, with the reason, because its offer and day words cannot be compared with the note", async () => {
+    const { server, provider } = await model(offer("10%"));
+    const draft = await draftGuestMessage(provider, noted(koreanNote));
+    expect(draft).toMatchObject({
+      subject: offer("10%").subject,
+      promisesChecked: false,
+      promisesUnchecked: { reason: "note_not_english", message: "We could not compare this draft with your note because the note is not in English. Read it before sending." }
+    });
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it("still refuses the same draft on the amount when the amount is not the note's", async () => {
+    expect(reviewGuestDraft(offer("20%"), withNote(koreanNote))).toMatchObject({ problem: { kind: "draft_rejected", problem: expect.stringContaining("a number, a price or a percentage") } });
+    const { provider } = await model(offer("20%"));
+    expect(await kindOf(draftGuestMessage(provider, noted(koreanNote)))).toBe("draft_rejected");
+  });
+
+  it.each([
+    ["a Korean note", koreanNote],
+    ["a Spanish note", "Escríbele en inglés. 10% de descuento este viernes."],
+    ["an English note", "Invite them back this Friday."],
+    ["no note", undefined]
+  ])("still refuses an English draft that claims a reward the facts do not show, with %s", (_name, note) => {
+    const claims = body("Hi Dana, it has been 41 days since your last visit. Your reward is ready and waiting.");
+    expect(reviewGuestDraft(claims, { restaurantName: "Harbor Noodle House", facts: quiet, ownerNote: note })).toMatchObject({
+      problem: { kind: "draft_rejected", problem: "It talked about a reward, but the facts have none. Do not mention rewards." }
+    });
+  });
+
+  it("keeps an English note's behaviour: its offer and day are compared, and the draft is called checked", () => {
+    const note = withNote("10% off this Friday.");
+    expect(reviewGuestDraft(offer("10%"), note)).toEqual({ promises: "checked" });
+    expect(reviewGuestDraft(offer("20%"), note)).toMatchObject({ promises: "checked", problem: { kind: "draft_rejected" } });
+    expect(reviewGuestDraft(body("Hi Dana, come by for 10% off this Saturday."), note)).toMatchObject({ promises: "checked", problem: { kind: "draft_rejected", problem: expect.stringContaining("day") } });
+    expect(reviewGuestDraft(body("Hi Dana, come by for 10% off this Friday and a free dessert."), note)).toMatchObject({ promises: "checked", problem: { kind: "draft_rejected" } });
+    expect(reviewGuestDraft(body("Hi Dana, we would love to see you."), note)).toMatchObject({ promises: "checked", problem: { kind: "offer_changed" } });
+  });
+});
+
+describe("what an owner is told about the check", () => {
+  it("says what it catches and what it does not, and never that a draft is safe to send", () => {
+    expect(AI_PROMISE_CHECK_LIMITS).toBe(
+      "This check catches common English offer wording, and numbers and amounts that are not in the guest's details or your note. It does not understand other languages or everyday phrasing. Read every draft before you send it."
+    );
+    const sentences = [AI_PROMISE_CHECK_LIMITS, ...Object.values(AI_PROMISES_UNCHECKED_MESSAGES), AI_ERROR_MESSAGES.draft_rejected, AI_ERROR_MESSAGES.offer_changed];
+    for (const sentence of sentences) expect(sentence).not.toMatch(/\bsafe|verified|guarantee|approved|nothing wrong/i);
+    for (const message of Object.values(AI_PROMISES_UNCHECKED_MESSAGES)) expect(message).toMatch(/Read it before sending\.$/);
   });
 });

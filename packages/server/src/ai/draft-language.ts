@@ -20,7 +20,6 @@ const ENGLISH_ONLY_SHARE = 0.1;
 const EVERYDAY_SHARE = 0.5;
 const EVERYDAY_SHARE_IN_A_SENTENCE = 1 / 3;
 const NOTE_ENGLISH_ONLY_SHARE = 0.2;
-const ACCENTED_LETTERS_SHARE = 0.1;
 const OTHER_WORDS_SHARE_IN_NOTE = 1 / 3;
 
 const inAnotherScript = (word: string): boolean => /[^\p{Script=Latin}']/u.test(word);
@@ -35,17 +34,15 @@ const share = (words: readonly string[], test: (word: string) => boolean): numbe
  * would call a draft checked that was not.
  *
  * A text reads as English when it has no word in another script that the owner did not
- * type, few accented letters, enough words that only English uses, half its words everyday
- * English, and no sentence of three words or more, names aside, that is mostly something
- * else. A word or two of another Latin-script language, or a few inside an English
- * sentence, are not noticed.
+ * type, enough words that only English uses, half its words everyday English, and no
+ * sentence of three words or more, names aside, that is mostly something else. A word or
+ * two of another Latin-script language, or a few inside an English sentence, are not noticed.
  */
 export function readsAsEnglish(text: string, known: ReadonlySet<string> = new Set()): boolean {
   const all = wordsOf(text);
   if (all.some((word) => inAnotherScript(word) && !known.has(word))) return false;
   const words = all.filter((word) => !inAnotherScript(word));
   if (words.length === 0) return false;
-  if (share([...words.join("")], beyondPlainLetters) > ACCENTED_LETTERS_SHARE) return false;
   if (share(words, isEnglishOnly) < ENGLISH_ONLY_SHARE || share(words, isEnglish) < EVERYDAY_SHARE) return false;
   return text.split(/(?<=[.!?;:])\s+|\n+/).every((sentence) => {
     const inSentence = wordsOf(sentence).filter((word) => !inAnotherScript(word) && !known.has(word));
@@ -69,13 +66,14 @@ export function noteReadsAsEnglish(note: string): boolean {
   return words.length < FEWEST_WORDS_IN_A_NOTE && !words.includes("no");
 }
 
-const COMMON = new Set("the you your to a and we is in for of it at us our see be are have with from this that on hi hello dear soon visit visits back again been since come by".split(" "));
+const FEWEST_WORDS_IN_A_HOME_NOTE = 6;
+const HOME_NOTE_EVERYDAY_SHARE = 0.2;
 
 /**
- * A looser test, for the note on Home only: enough of the words are common English ones.
+ * A looser test, for the note on Home only: enough of the words are everyday English ones.
  * That note is thrown away when the test fails, so it must not lean towards "cannot".
  */
 export function looksEnglish(text: string): boolean {
   const words = wordsOf(text);
-  return words.length < 6 || words.filter((word) => COMMON.has(stem(word))).length / words.length >= 0.2;
+  return words.length < FEWEST_WORDS_IN_A_HOME_NOTE || share(words, isEnglish) >= HOME_NOTE_EVERYDAY_SHARE;
 }

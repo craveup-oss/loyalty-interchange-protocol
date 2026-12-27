@@ -45,11 +45,12 @@
   model (Ollama or a llama.cpp server), LM Studio, any OpenAI-compatible
   service, Anthropic, and Mistral. No model is chosen in advance. A guest
   message draft sends only a guest's first name, visit count, days since their
-  last visit and reward, and is checked against those facts and the owner's own
-  note before an owner sees it. A draft can be in the owner's language. The
-  check for promises reads English only, so a draft in another language is
-  checked for its numbers and amounts and handed over marked as not checked for
-  promises. A daily note for Home is written from three totals and nothing about any guest.
+  last visit and reward. A draft can be in the owner's language. A check in code
+  then refuses a draft whose numbers or amounts are not in those facts or the
+  owner's own note, or that uses common English offer wording the note does not
+  have. The check does not understand other languages or everyday phrasing, so
+  it is no substitute for reading the draft; a draft or a note that is not in
+  English is handed over marked as not checked. A daily note for Home is written from three totals and nothing about any guest.
   Nothing in Admin uses the library yet, and it sends nothing until an owner
   switches it on.
 

@@ -117,7 +117,6 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
       nextRunAt = nextNightlyRun(now());
       void backupNow().catch(() => undefined).finally(() => {
         if (started && settings.nightly) arm(nextNightlyRun(now()));
-        else nextRunAt = undefined;
       });
     }, Math.max(0, target.getTime() - now().getTime()));
   };

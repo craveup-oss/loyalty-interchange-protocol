@@ -497,13 +497,7 @@ export class LoyaltyEngine {
     }
     const snapshot = this.memberSnapshot(member);
     return {
-      erased:
-        snapshot.status === "closed" &&
-        snapshot.attributes === undefined &&
-        snapshot.identities.length === 1 &&
-        snapshot.identities[0]?.type === "loyalty_id" &&
-        snapshot.identities[0].value === memberId &&
-        snapshot.identities[0].issuer === "lip-erasure",
+      erased: this.isErased(memberId) && snapshot.attributes === undefined,
       member: snapshot
     };
   }
@@ -536,6 +530,9 @@ export class LoyaltyEngine {
   public setMemberMembership(memberId: string, membership?: ReferenceMembership): Member {
     const member = this.members.get(memberId);
     if (!member) throw new EngineError("member_not_found", `Member ${memberId} was not found`, 404);
+    if (this.isErased(memberId)) {
+      throw new EngineError("member_not_active", `Member ${memberId} was erased`, 409);
+    }
     const attributes = clone(member.attributes ?? {});
     if (membership) attributes["membership"] = clone(membership);
     else delete attributes["membership"];
@@ -548,14 +545,25 @@ export class LoyaltyEngine {
     return member ? this.memberSnapshot(member) : undefined;
   }
 
+  /** Whether a member was erased, even if something has since added details back. */
+  public isErased(memberId: string): boolean {
+    const member = this.members.get(memberId);
+    const [identity, ...others] = member?.identities ?? [];
+    return member?.status === "closed" && others.length === 0 && identity?.type === "loyalty_id" &&
+      identity.value === memberId && identity.issuer === "lip-erasure";
+  }
+
+  public erasedMemberIds(): Set<string> {
+    return new Set([...this.members.keys()].filter((memberId) => this.isErased(memberId)));
+  }
+
   /** Records whether a guest agreed to marketing. A closed account can only say no. */
   public setMarketingConsent(memberId: string, marketing: boolean): Member {
     const member = this.members.get(memberId);
     if (!member) throw new EngineError("member_not_found", `Member ${memberId} was not found`, 404);
     if (member.status === "closed") {
       if (marketing) throw new EngineError("member_not_active", `Member ${memberId} is closed`, 409);
-      // An erased member has no attributes, and must stay that way.
-      if (!member.attributes) return this.memberSnapshot(member);
+      if (this.isErased(memberId)) return this.memberSnapshot(member);
     }
     member.attributes = { ...clone(member.attributes ?? {}), marketing_consent: marketing };
     return this.memberSnapshot(member);

@@ -50,7 +50,8 @@ export class WebhookOutboxJournal implements WebhookOutboxStore {
   }
 
   public remove(deliveryId: string): Promise<void> {
-    if (!this.entries.delete(deliveryId)) return Promise.resolve();
+    // Saves even when nothing is left to remove, so a retry finishes a failed save.
+    this.entries.delete(deliveryId);
     return this.enqueueSave();
   }
 

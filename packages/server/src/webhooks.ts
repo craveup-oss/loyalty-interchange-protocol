@@ -143,6 +143,18 @@ function deliveryId(event: LoyaltyEvent, url: string): string {
     .digest("hex");
 }
 
+function enrolls({ event }: { event: LoyaltyEvent }, memberIds: ReadonlySet<string>): boolean {
+  return event.type === "org.loyalty-interchange.member.enrolled.v1" &&
+    event.subject !== undefined && memberIds.has(event.subject);
+}
+
+/** One running delivery. An erasure stops it even when its entry was replaced or removed. */
+interface DeliveryRun {
+  readonly delivery_id: string;
+  readonly event: LoyaltyEvent;
+  stopped: boolean;
+}
+
 class MemoryWebhookOutbox implements WebhookOutboxStore {
   private readonly entries = new Map<string, WebhookOutboxEntry>();
 
@@ -184,6 +196,12 @@ export class WebhookDispatcher {
   private readonly history: WebhookDeliveryArchiveEntry[] = [];
   private readonly pending = new Map<string, Promise<void>>();
   private persistTail: Promise<void> = Promise.resolve();
+  private readonly running = new Set<DeliveryRun>();
+  /** Each removal has its own token, so one requested during a save is not taken as saved. */
+  private readonly unsavedRemovals = new Map<string, symbol>();
+  /** Counts erasures from history, so one made during a save is not taken as saved. */
+  private historyErasures = 0;
+  private savedHistoryErasures = 0;
 
   private constructor(options: WebhookDispatcherOptions) {
     this.allowPrivateNetworks = options.allowPrivateNetworks === true;
@@ -236,6 +254,14 @@ export class WebhookDispatcher {
           `webhook persistence failed: ${error instanceof Error ? error.message : String(error)}`
         );
       });
+  }
+
+  private persistRemoval(id: string): void {
+    this.persist(() => this.outbox.remove(id).catch((error: unknown) => {
+      // Still stored, so the next erasure has to remove it.
+      this.unsavedRemovals.set(id, Symbol(id));
+      throw error;
+    }));
   }
 
   public emit(event: LoyaltyEvent): void {
@@ -405,8 +431,7 @@ export class WebhookDispatcher {
     for (const entry of this.queued.values()) {
       if (entry.url !== subscription.url) continue;
       this.queued.delete(entry.delivery_id);
-      const removedId = entry.delivery_id;
-      this.persist(() => this.outbox.remove(removedId));
+      this.persistRemoval(entry.delivery_id);
     }
     this.persistSubscriptions();
     return true;
@@ -455,6 +480,47 @@ export class WebhookDispatcher {
     return true;
   }
 
+  /**
+   * Drops enrollment events of erased members, the only events that carry
+   * member details, from pending deliveries and history.
+   */
+  public async forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
+    for (const entry of [...this.queued.values()].filter((candidate) => enrolls(candidate, memberIds))) {
+      this.queued.delete(entry.delivery_id);
+      this.unsavedRemovals.set(entry.delivery_id, Symbol(entry.delivery_id));
+    }
+    for (const run of [...this.running].filter((candidate) => enrolls(candidate, memberIds))) {
+      run.stopped = true;
+      // Lets a repeated enrollment, which no longer has details, be sent.
+      this.pending.delete(run.delivery_id);
+    }
+    const kept = this.history.filter((entry) => !enrolls(entry, memberIds));
+    if (kept.length !== this.history.length) this.historyErasures += 1;
+    this.history.splice(0, this.history.length, ...kept);
+    // Unlike persist(), the caller has to know when an erasure was not saved.
+    const write = this.persistTail.then(async () => {
+      for (const [id, token] of [...this.unsavedRemovals]) {
+        const repeated = this.queued.get(id);
+        await (repeated ? this.outbox.put(repeated) : this.outbox.remove(id));
+        if (this.unsavedRemovals.get(id) === token) this.unsavedRemovals.delete(id);
+      }
+      if (this.savedHistoryErasures !== this.historyErasures) {
+        const saving = this.historyErasures;
+        await this.historyStore?.save(structuredClone(this.history));
+        this.savedHistoryErasures = saving;
+      }
+    });
+    this.persistTail = write.catch(() => undefined);
+    await write;
+  }
+
+  /** True while details may still be stored, including after a failed save. */
+  public holdsDetails(memberId: string): boolean {
+    const memberIds = new Set([memberId]);
+    return this.unsavedRemovals.size > 0 || this.savedHistoryErasures !== this.historyErasures ||
+      [...this.queued.values(), ...this.history].some((entry) => enrolls(entry, memberIds));
+  }
+
   private record(record: WebhookDeliveryArchiveEntry): void {
     this.history.push(record);
     if (this.history.length > this.historyLimit) {
@@ -476,11 +542,16 @@ export class WebhookDispatcher {
 
   private schedule(entry: WebhookOutboxEntry, subscription: ManagedWebhookSubscription): void {
     if (this.pending.has(entry.delivery_id)) return;
-    const delivery = this.deliver(subscription, entry).catch((error: unknown) => {
+    const run: DeliveryRun = { delivery_id: entry.delivery_id, event: entry.event, stopped: false };
+    this.running.add(run);
+    const delivery = this.deliver(subscription, entry, run).catch((error: unknown) => {
       this.onError?.(`webhook delivery crashed: ${error instanceof Error ? error.message : String(error)}`);
     });
     this.pending.set(entry.delivery_id, delivery);
-    void delivery.finally(() => this.pending.delete(entry.delivery_id));
+    void delivery.finally(() => {
+      this.running.delete(run);
+      if (this.pending.get(entry.delivery_id) === delivery) this.pending.delete(entry.delivery_id);
+    });
   }
 
   private subscriptionDeliveryState(
@@ -496,7 +567,8 @@ export class WebhookDispatcher {
 
   private async deliver(
     subscription: ManagedWebhookSubscription,
-    entry: WebhookOutboxEntry
+    entry: WebhookOutboxEntry,
+    run: DeliveryRun
   ): Promise<void> {
     const body = JSON.stringify(entry.event);
     const maxAttempts = subscription.retry_policy?.max_attempts ?? this.maxAttempts;
@@ -509,7 +581,7 @@ export class WebhookDispatcher {
     // in the outbox is the state at enqueue time.
     const advance = (next: WebhookOutboxEntry): "active" | "paused" | "removed" => {
       const state = this.subscriptionDeliveryState(subscription);
-      if (state === "removed") {
+      if (state === "removed" || run.stopped) {
         return "removed";
       }
       current = next;
@@ -532,6 +604,7 @@ export class WebhookDispatcher {
           allowPrivateNetworks: this.allowPrivateNetworks,
           resolver: this.resolve
         });
+        if (run.stopped) return;
         const response = await this.fetchImpl(subscription.url, {
           method: "POST",
           headers: {
@@ -544,9 +617,9 @@ export class WebhookDispatcher {
           signal: AbortSignal.timeout(timeoutMs)
         });
         if (response.ok) {
+          if (run.stopped) return;
           this.queued.delete(current.delivery_id);
-          const deliveredId = current.delivery_id;
-          this.persist(() => this.outbox.remove(deliveredId));
+          this.persistRemoval(current.delivery_id);
           this.record({
             delivery_id: current.delivery_id,
             event: structuredClone(current.event),

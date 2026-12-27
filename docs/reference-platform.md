@@ -214,7 +214,8 @@ formula-safe CSV and filter out members without marketing consent by default.
 `POST /admin/api/v1/members/consent` with a `member_id` and `marketing` set to
 `true` or `false` records a guest's yes or no on the customer profile and the
 member record together. It never enrolls a guest. A closed account can be set to
-`false`, but `true` returns `409`. A guest nobody has asked has the consent
+`false`, but `true` returns `409`. An erased account always returns `409`. A
+guest nobody has asked has the consent
 source `not_asked`. Consent is checked again just before each marketing
 delivery, and closed accounts get no marketing.
 

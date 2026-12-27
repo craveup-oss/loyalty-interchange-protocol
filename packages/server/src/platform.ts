@@ -314,6 +314,7 @@ async function openDemoPlatform(options: DemoPlatformOptions): Promise<DemoPlatf
     });
     if (!state && options.seed !== false && !options.program) seedDemoData(engine);
     armed = true;
+    await dispatcher.forgetMembers(engine.erasedMemberIds());
     customerData = await CustomerDataService.create({
       store: new AsyncSqliteStateStore<CustomerDataState>({
         path: options.databasePath,
@@ -559,6 +560,7 @@ export async function createPostgresProtocolPlatform(
     if (!stored && options.seed !== false && !options.program) seedDemoData(engine);
     armed = true;
     if (!stored) await store.save(engine.exportState(), 0);
+    await dispatcher.forgetMembers(engine.erasedMemberIds());
 
     const engineStore = store;
     const executeEngineOperation = async <T>(operation: () => T | Promise<T>): Promise<T> => {

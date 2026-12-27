@@ -302,6 +302,8 @@ function validateProperties(value: Record<string, unknown> | undefined): Record<
   return properties;
 }
 
+const hasProperties = ({ properties }: CustomerEvent) => Object.keys(properties).length > 0;
+
 /** The source of a consent nobody has given or refused yet. */
 const CONSENT_NOT_ASKED = "not_asked";
 /** The source of a profile's yes that became a no because the member record said no. */
@@ -318,6 +320,8 @@ export class CustomerDataService {
   private readonly executeEngineOperation: <T>(operation: () => T | Promise<T>) => Promise<T>;
   private state: CustomerDataState;
   private revision: number;
+  private erasures: Promise<void> = Promise.resolve();
+  private unsavedErasures: ReadonlySet<string> = new Set();
 
   private constructor(
     options: CustomerDataServiceOptions,
@@ -347,6 +351,7 @@ export class CustomerDataService {
     }
     const service = new CustomerDataService(options, state, loaded?.revision ?? 0);
     if (!loaded) await service.save();
+    await service.finishErasures();
     await service.settleConsent();
     return service;
   }
@@ -403,7 +408,9 @@ export class CustomerDataService {
    */
   public async seedProfilesFromEngine(): Promise<number> {
     let created = 0;
+    const erased = this.engine.erasedMemberIds();
     for (const { member } of this.engine.inspectAdmin().members) {
+      if (erased.has(member.member_id)) continue;
       if (this.state.profiles.some(({ member_id }) => member_id === member.member_id)) continue;
       const attributes = member.attributes ?? {};
       const profile = this.upsertProfileInMemory({
@@ -426,6 +433,69 @@ export class CustomerDataService {
     }
     if (created > 0) await this.save();
     return created;
+  }
+
+  /**
+   * Deletes the profiles of erased members and the free-form details on their
+   * events. The events stay, under the pseudonymous member id, so reports add up.
+   */
+  public forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
+    // One at a time, so a repeated request sees whether the first one was saved.
+    const erasure = this.erasures.then(() => this.eraseDetails(memberIds));
+    this.erasures = erasure.catch(() => undefined);
+    return erasure;
+  }
+
+  private async eraseDetails(memberIds: ReadonlySet<string>): Promise<void> {
+    const profiles = this.state.profiles.filter(({ member_id }) => memberIds.has(member_id));
+    const events = new Map(this.state.events
+      .filter((event) => memberIds.has(event.member_id) && hasProperties(event))
+      .map((event) => [event.event_id, event]));
+    if (profiles.length === 0 && events.size === 0) return;
+    this.unsavedErasures = memberIds;
+    this.state = {
+      ...this.state,
+      profiles: this.state.profiles.filter(({ member_id }) => !memberIds.has(member_id)),
+      events: this.state.events.map((event) => events.has(event.event_id) ? { ...event, properties: {} } : event)
+    };
+    try {
+      await this.save();
+    } catch (error) {
+      // Still stored, so put back these members only: others may have changed meanwhile.
+      this.state = {
+        ...this.state,
+        profiles: [...this.state.profiles, ...profiles],
+        events: this.state.events.map((event) => events.get(event.event_id) ?? event)
+      };
+      throw error;
+    } finally {
+      this.unsavedErasures = new Set();
+    }
+  }
+
+  /** True while details may still be stored, including while an erasure is being saved. */
+  public holdsDetails(memberId: string): boolean {
+    return this.unsavedErasures.has(memberId) || this.state.profiles.some(({ member_id }) => member_id === memberId) ||
+      this.state.events.some((event) => event.member_id === memberId && hasProperties(event));
+  }
+
+  /** Earlier versions kept an erased member's profile, and a membership could put attributes back. */
+  private async finishErasures(): Promise<void> {
+    const erased = this.engine.erasedMemberIds();
+    const unfinished = [...erased].filter((memberId) => !this.engine.inspectMemberErasure(memberId).erased);
+    if (unfinished.length > 0) {
+      await this.executeEngineOperation(() => {
+        for (const memberId of unfinished) this.engine.eraseMember(memberId);
+        this.persistEngine(this.engine.exportState());
+      });
+    }
+    await this.forgetMembers(erased);
+  }
+
+  private assertNotErased(memberId: string): void {
+    if (this.engine.isErased(memberId)) {
+      throw new EngineError("member_not_active", `Member ${memberId} was erased`, 409);
+    }
   }
 
   /** Drops profiles, consent, and events for members that no longer exist. */
@@ -453,6 +523,8 @@ export class CustomerDataService {
     const idempotencyKey = requiredIdentifier(input.idempotency_key, "idempotency_key");
     const prior = this.state.events.find((event) => event.idempotency_key === idempotencyKey);
     if (prior) {
+      // Its properties are gone, so there is nothing left to compare.
+      if (this.engine.isErased(prior.member_id) && prior.member_id === input.member_id) return structuredClone(prior);
       const priorFacts = {
         member_id: prior.member_id,
         type: prior.type,
@@ -476,6 +548,7 @@ export class CustomerDataService {
     if (!this.engine.inspectAdmin().members.some(({ member }) => member.member_id === facts.member_id)) {
       throw new EngineError("not_found", "Customer member was not found", 404);
     }
+    this.assertNotErased(facts.member_id);
     const event: CustomerEvent = {
       event_id: input.event_id
         ? requiredIdentifier(input.event_id, "event_id")
@@ -634,6 +707,7 @@ export class CustomerDataService {
 
   private upsertProfileInMemory(input: CustomerProfileInput, enrollMember: boolean): CustomerProfile {
     const memberId = requiredIdentifier(input.member_id, "member_id");
+    this.assertNotErased(memberId);
     const externalId = optionalText(input.external_id, "external_id", 255);
     const displayName = optionalText(input.display_name, "display_name", 200);
     const email = optionalText(input.email, "email", 320);

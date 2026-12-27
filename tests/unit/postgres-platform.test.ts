@@ -70,6 +70,25 @@ postgresDescribe("Postgres protocol platform with admin services", () => {
     }
   });
 
+  it("cleans up a member erased by an earlier version when the server starts", async () => {
+    const options = {
+      connectionString: process.env["LIP_TEST_POSTGRES_URL"]!, tenantId: `test-erase-${randomUUID()}`, seed: false, program: makeMembershipProgram()
+    };
+    const first = await createPostgresProtocolPlatform(options);
+    await first.customerData.upsertProfile({ member_id: "guest-1", email: "ana@example.test" });
+    await first.executeEngineOperation(() => first.engine.eraseMember("guest-1"));
+    expect(first.customerData.profile("guest-1")).toBeDefined();
+    await first.close();
+
+    const second = await createPostgresProtocolPlatform(options);
+    try {
+      expect(second.customerData.profile("guest-1")).toBeUndefined();
+      expect(second.engine.inspectMemberErasure("guest-1").erased).toBe(true);
+    } finally {
+      await second.close();
+    }
+  });
+
   // Each start used to rewrite this state, which stopped other servers with a revision conflict.
   it("does not rewrite saved state when a server restarts", async () => {
     const connectionString = process.env["LIP_TEST_POSTGRES_URL"]!;

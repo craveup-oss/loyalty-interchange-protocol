@@ -1,11 +1,20 @@
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { LoyaltyEngine } from "@loyalty-interchange/reference";
+import type { AsyncStateStore } from "@loyalty-interchange/storage";
 import {
+  CustomerDataService,
+  type CustomerDataState,
   createDemoPlatform,
   startReferenceServer
 } from "@loyalty-interchange/server";
+import { makeProgram } from "../fixtures.js";
 
 describe("platform HTTP API", () => {
   it("runs a customer-to-campaign-to-attribution lifecycle outside /lip/v1", async () => {
@@ -308,6 +317,170 @@ describe("platform HTTP API", () => {
     }
   });
 
+  describe("erasing a guest", () => {
+    const personal = /Ana|ana@example|5550101|allergy|web-form/;
+    const stored = (path: string) => {
+      const database = new DatabaseSync(path, { readOnly: true });
+      try {
+        const tables = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>;
+        return JSON.stringify(tables.map(({ name }) => database.prepare(`SELECT * FROM "${name}"`).all()));
+      } finally {
+        database.close();
+      }
+    };
+    const addGuest = async ({ customerData }: Awaited<ReturnType<typeof createDemoPlatform>>) => {
+      await customerData.upsertProfile({
+        member_id: "guest-1", external_id: "Ana-external", display_name: "Ana", email: "ana@example.test", phone: "+15555550101",
+        attributes: { note: "allergy" }, consent: { marketing: true, source: "web-form" }
+      });
+      await customerData.ingestEvent({ idempotency_key: "visit-1", member_id: "guest-1", type: "visit.completed", value_minor_units: 900, properties: { table: "Ana" } });
+    };
+
+    it("removes personal details from storage, keeps pseudonymous history, and refuses new details", async () => {
+      const directory = mkdtempSync(join(tmpdir(), "lip-erase-"));
+      const databasePath = join(directory, "reference.db");
+      const receiver = createServer((_request, response) => response.end()).listen(0, "127.0.0.1");
+      await once(receiver, "listening");
+      const url = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}/hook`;
+      const platform = await createDemoPlatform({
+        databasePath, reset: true, seed: false, allowPrivateWebhookNetworks: true, webhooks: [{ url, secret: "sixteen-byte-secret" }]
+      });
+      const running = await startReferenceServer(platform.engine, {
+        apiKey: "erase-key", persistState: (state) => platform.store.save(state),
+        admin: {
+          campaigns: platform.campaigns, customerData: platform.customerData, engagement: platform.engagement,
+          access: platform.access, webhookManager: platform.webhooks
+        }
+      });
+      const post = (path: string, method = "POST", body: unknown = { member_id: "guest-1" }) => fetch(`${running.url}${path}`, {
+        method, headers: { authorization: "Bearer erase-key", "content-type": "application/json" }, body: JSON.stringify(body)
+      });
+      try {
+        await addGuest(platform);
+        await platform.webhooks.flush();
+        expect(stored(databasePath)).toMatch(personal);
+
+        expect(await (await post("/admin/api/v1/members/erase")).json()).toMatchObject({ erased: true });
+        await platform.webhooks.flush();
+        expect(stored(databasePath)).not.toMatch(personal);
+        expect(platform.customerData.profile("guest-1")).toBeUndefined();
+        expect(platform.customerData.listEvents({ member_id: "guest-1" })).toEqual([
+          expect.objectContaining({ type: "visit.completed", value_minor_units: 900, properties: {} })
+        ]);
+
+        const again = { member_id: "guest-1", email: "ana@example.test" };
+        expect((await post("/platform/v1/members", "PUT", again)).status).toBe(409);
+        expect((await platform.customerData.importMembers({ idempotency_key: "again", rows: [again] })).status).toBe("failed");
+        await expect(platform.customerData.ingestEvent({ idempotency_key: "late", member_id: "guest-1", type: "note", properties: { name: "Ana" } })).rejects.toMatchObject({ status: 409 });
+        const replayed = await platform.customerData.ingestEvent({ idempotency_key: "visit-1", member_id: "guest-1", type: "visit.completed", value_minor_units: 900, properties: { table: "Ana" } });
+        expect(replayed.properties).toEqual({});
+        const membership = { plan_id: "premium", status: "active", valid_from: "2026-01-01T00:00:00.000Z", valid_until: "2099-01-01T00:00:00.000Z" } as const;
+        expect(() => platform.engine.setMemberMembership("guest-1", membership)).toThrow(/erased/);
+        expect((await post("/admin/api/v1/members/erase")).status).toBe(200);
+        expect(await (await post("/admin/api/v1/members/inspect")).json()).toMatchObject({ erased: true });
+        expect(stored(databasePath)).not.toMatch(personal);
+      } finally {
+        await running.close();
+        await platform.close();
+        receiver.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it("reports a leftover profile and cleans it up at the next start", async () => {
+      const directory = mkdtempSync(join(tmpdir(), "lip-erase-old-"));
+      const databasePath = join(directory, "reference.db");
+      const before = await createDemoPlatform({ databasePath, reset: true, seed: false });
+      const running = await startReferenceServer(before.engine, { apiKey: "erase-key", admin: { customerData: before.customerData } });
+      await addGuest(before);
+      // Earlier versions erased only the member record.
+      before.engine.eraseMember("guest-1");
+      // They also let a membership put attributes back.
+      const state = before.engine.exportState();
+      for (const [, member] of state.members) member.attributes = { membership: { billing_reference: "Ana" } };
+      before.store.save(state);
+      const inspected = await fetch(`${running.url}/admin/api/v1/members/inspect`, {
+        method: "POST", headers: { authorization: "Bearer erase-key", "content-type": "application/json" }, body: JSON.stringify({ member_id: "guest-1" })
+      });
+      expect(await inspected.json()).toMatchObject({ erased: false });
+      await running.close();
+      await before.close();
+
+      const after = await createDemoPlatform({ databasePath, seed: false });
+      try {
+        expect(after.customerData.profile("guest-1")).toBeUndefined();
+        expect(after.engine.inspectMemberErasure("guest-1").erased).toBe(true);
+        expect(stored(databasePath)).not.toMatch(personal);
+      } finally {
+        await after.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it("keeps another guest's change when saving an erasure fails", async () => {
+      const engine = new LoyaltyEngine(makeProgram());
+      let fail = false;
+      let duringSave: (() => Promise<unknown>) | undefined;
+      let revision = 0;
+      const service = await CustomerDataService.create({
+        engine, persistEngine: () => undefined,
+        store: {
+          load: async () => undefined, clear: async () => undefined, close: async () => undefined,
+          save: async () => {
+            if (!fail) return ++revision;
+            fail = false;
+            await duringSave?.();
+            throw new Error("disk full");
+          }
+        } as unknown as AsyncStateStore<CustomerDataState>
+      });
+      for (const id of ["gone", "stays"]) await service.upsertProfile({ member_id: id, email: `${id}@example.test`, consent: { marketing: true } });
+      engine.eraseMember("gone");
+      duringSave = () => service.setMarketingConsent("stays", false, "admin");
+      fail = true;
+      await expect(service.forgetMembers(new Set(["gone"]))).rejects.toThrow("disk full");
+      expect(service.holdsDetails("gone")).toBe(true);
+      expect(service.profile("stays")?.consent.marketing).toBe(false);
+      await service.forgetMembers(new Set(["gone"]));
+      expect(service.holdsDetails("gone")).toBe(false);
+    });
+
+    it("does not report an erasure as finished while it is still being saved", async () => {
+      const engine = new LoyaltyEngine(makeProgram());
+      let revision = 0;
+      let reject: ((error: Error) => void) | undefined;
+      let hold = false;
+      const service = await CustomerDataService.create({
+        engine, persistEngine: () => undefined,
+        store: {
+          load: async () => undefined, clear: async () => undefined, close: async () => undefined,
+          save: async () => {
+            if (!hold) return ++revision;
+            hold = false;
+            return new Promise((_resolve, fail) => { reject = fail; });
+          }
+        } as unknown as AsyncStateStore<CustomerDataState>
+      });
+      await service.upsertProfile({ member_id: "gone", email: "gone@example.test" });
+      engine.eraseMember("gone");
+      hold = true;
+      const first = service.forgetMembers(new Set(["gone"]));
+      const failed = expect(first).rejects.toThrow("disk full");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(service.holdsDetails("gone")).toBe(true);
+      let secondDone = false;
+      const second = service.forgetMembers(new Set(["gone"])).then(() => { secondDone = true; });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(secondDone).toBe(false);
+      const before = revision;
+      reject!(new Error("disk full"));
+      await failed;
+      await second;
+      expect(revision).toBe(before + 1);
+      expect(service.holdsDetails("gone")).toBe(false);
+    });
+  });
+
   describe("marketing consent on the profile and the member record", () => {
     const setup = async (databasePath: string, reset = true) => createDemoPlatform({ databasePath, reset, seed: false });
     const recorded = ({ customerData, engine }: Awaited<ReturnType<typeof setup>>, id: string) => ({
@@ -389,7 +562,7 @@ describe("platform HTTP API", () => {
         await expect(platform.customerData.setMarketingConsent("admin", true, "admin")).rejects.toMatchObject({ status: 409 });
 
         platform.engine.eraseMember("admin");
-        await platform.customerData.setMarketingConsent("admin", false, "admin");
+        await expect(platform.customerData.setMarketingConsent("admin", false, "admin")).rejects.toMatchObject({ status: 409 });
         expect(platform.engine.inspectMemberErasure("admin").erased).toBe(true);
       } finally {
         await platform.close();

@@ -2,7 +2,7 @@ import { useId, useState, type FormEvent } from "react";
 import { messageOf } from "../admin-api.js";
 import { SaveNote } from "./SaveNote.js";
 import type { SaveState } from "./autosave.js";
-import { useCanEdit } from "./can-edit.js";
+import { useCanEdit } from "./page-context.js";
 import { secretSummary } from "./secret-state.js";
 import type { SecretState, SecretStorage } from "./types.js";
 

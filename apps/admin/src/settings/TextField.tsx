@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type HTMLInputTypeAttribute } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type HTMLInputTypeAttribute } from "react";
 import { messageOf } from "../admin-api.js";
 import { Field } from "./controls.js";
 import { delayedSave } from "./delayed-save.js";
+import { SettingsTyping } from "./page-context.js";
 
 const SAVE_AFTER_MS = 700;
 
@@ -23,8 +24,9 @@ export function TextField({ label, helper, value, onSave, type = "text", placeho
   const [text, setText] = useState(value);
   const [error, setError] = useState("");
   const typing = useRef(false);
-  const latest = useRef({ value, onSave });
-  latest.current = { value, onSave };
+  const report = useContext(SettingsTyping);
+  const latest = useRef({ value, onSave, report });
+  latest.current = { value, onSave, report };
 
   useEffect(() => {
     if (!typing.current) setText(value);
@@ -32,11 +34,14 @@ export function TextField({ label, helper, value, onSave, type = "text", placeho
 
   const saver = useMemo(() => delayedSave<string>((next) => {
     typing.current = false;
-    if (next === latest.current.value) return;
-    latest.current.onSave(next).catch((cause: unknown) => {
-      setError(messageOf(cause, "Try again."));
-      if (!typing.current) setText(latest.current.value);
-    });
+    if (next !== latest.current.value) {
+      latest.current.onSave(next).catch((cause: unknown) => {
+        setError(messageOf(cause, "Try again."));
+        if (!typing.current) setText(latest.current.value);
+      });
+    }
+    // After the save has started, so the page never says "saved" in between.
+    latest.current.report("typed");
   }, SAVE_AFTER_MS), []);
   useEffect(() => () => saver.flush(), [saver]);
 
@@ -48,6 +53,7 @@ export function TextField({ label, helper, value, onSave, type = "text", placeho
           disabled={control.disabled || disabled === true}
           onBlur={() => saver.flush()}
           onChange={(event) => {
+            if (!typing.current) report("typing");
             typing.current = true;
             setError("");
             setText(event.target.value);

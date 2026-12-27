@@ -7,3 +7,9 @@ export const SettingsCanEdit = createContext(true);
 export function useCanEdit(): boolean {
   return useContext(SettingsCanEdit);
 }
+
+/**
+ * How a text field tells the page it holds typed text not yet sent ("typing"),
+ * and that it has handed that text over or dropped it ("typed").
+ */
+export const SettingsTyping = createContext<(step: "typing" | "typed") => void>(() => undefined);

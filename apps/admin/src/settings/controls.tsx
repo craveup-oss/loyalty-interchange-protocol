@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import { useCanEdit } from "./can-edit.js";
+import { useCanEdit } from "./page-context.js";
 
 /** A bordered card in the middle column. Give it a title when it holds more than one thing. */
 export function SettingsCard({ title, children }: { title?: string; children: ReactNode }) {

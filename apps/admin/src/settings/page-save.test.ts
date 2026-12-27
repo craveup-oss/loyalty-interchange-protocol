@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { initialPageSave, pageSaveLabel, pageSaveReducer, type PageSave } from "./page-save.js";
 
-const after = (...steps: Array<"started" | "saved" | "failed">): PageSave =>
+const after = (...steps: Array<"started" | "saved" | "failed" | "typing" | "typed">): PageSave =>
   steps.reduce((state, type) => pageSaveReducer(state, { type }), initialPageSave);
 
 describe("the page's one save indicator", () => {
@@ -23,5 +23,16 @@ describe("the page's one save indicator", () => {
 
   it("does not hide a failure behind another change that worked at the same time", () => {
     expect(pageSaveLabel(after("started", "started", "failed", "saved"))).toBe("Could not save");
+  });
+
+  it("says saving from the first key typed in a field until that text is saved", () => {
+    expect(pageSaveLabel(after("typing"))).toBe("Saving…");
+    expect(pageSaveLabel(after("typing", "started", "typed"))).toBe("Saving…");
+    expect(pageSaveLabel(after("typing", "started", "typed", "saved"))).toBe("All changes saved");
+    expect(pageSaveLabel(after("typing", "started", "typed", "failed"))).toBe("Could not save");
+  });
+
+  it("goes back to saved when what was typed turned out to be no change", () => {
+    expect(pageSaveLabel(after("typing", "typed"))).toBe("All changes saved");
   });
 });

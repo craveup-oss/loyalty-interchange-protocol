@@ -3,9 +3,9 @@ import { Settings as SettingsIcon } from "lucide-react";
 import { messageOf } from "../admin-api.js";
 import type { AdminBootstrap, AdminSnapshot } from "../types.js";
 import { ABOUT_SECTION_ID, needsOpeningRecorded } from "./about.js";
-import { SettingsCanEdit } from "./can-edit.js";
+import { SettingsCanEdit, SettingsTyping } from "./page-context.js";
 import { problemsHeading, settingsOverview, stateWord, type OverviewSection, type SettingsOverview } from "./overview.js";
-import { initialPageSave, pageSaveLabel, pageSaveReducer } from "./page-save.js";
+import { initialPageSave, pageSaveLabel, pageSaveReducer, type PageSaveStep } from "./page-save.js";
 import { settingsRegistry } from "./registry.js";
 import { searchWithSection, sectionFromSearch, showSectionInAddress } from "./section-url.js";
 import { loadSettings, runSectionAction, saveSection } from "./settings-api.js";
@@ -135,7 +135,7 @@ export function Settings({ snapshot, bootstrap }: { snapshot: AdminSnapshot; boo
   const [error, setError] = useState("");
   const [opened, setOpened] = useState(() => sectionFromSearch(window.location.search));
   const [pageSave, reportSave] = useReducer(pageSaveReducer, initialPageSave);
-  const onSave = useCallback((type: "started" | "saved" | "failed") => reportSave({ type }), []);
+  const onSave = useCallback((type: PageSaveStep) => reportSave({ type }), []);
 
   const load = useCallback(async () => {
     setError("");
@@ -184,53 +184,55 @@ export function Settings({ snapshot, bootstrap }: { snapshot: AdminSnapshot; boo
   const label = pageSaveLabel(pageSave);
   return (
     <SettingsCanEdit.Provider value={canEdit}>
-      <div className="home settings">
-        <header className="settings-header">
-          <div>
-            <nav aria-label="Breadcrumb" className="settings-crumbs">
-              <ol>
-                <li>{current ? <SectionLink id={undefined} open={setOpened}>Settings</SectionLink> : <span aria-current="page">Settings</span>}</li>
-                {current ? <li aria-current="page">{current.label}</li> : null}
-              </ol>
-            </nav>
-            <h1><SettingsIcon aria-hidden="true" size={30} strokeWidth={1.6} />Settings</h1>
-            <p className="home-lead">
-              {canEdit
-                ? "This is your own server. Every change you make here saves by itself."
-                : "This is your restaurant's own server. Only an owner or admin can change these settings, so you can look but not change them."}
+      <SettingsTyping.Provider value={onSave}>
+        <div className="home settings">
+          <header className="settings-header">
+            <div>
+              <nav aria-label="Breadcrumb" className="settings-crumbs">
+                <ol>
+                  <li>{current ? <SectionLink id={undefined} open={setOpened}>Settings</SectionLink> : <span aria-current="page">Settings</span>}</li>
+                  {current ? <li aria-current="page">{current.label}</li> : null}
+                </ol>
+              </nav>
+              <h1><SettingsIcon aria-hidden="true" size={30} strokeWidth={1.6} />Settings</h1>
+              <p className="home-lead">
+                {canEdit
+                  ? "This is your own server. Every change you make here saves by itself."
+                  : "This is your restaurant's own server. Only an owner or admin can change these settings, so you can look but not change them."}
+              </p>
+            </div>
+            {settings && canEdit ? (
+              <p className={`settings-page-save${label === "Could not save" ? " failed" : ""}`} role="status">{label}</p>
+            ) : null}
+          </header>
+          {error ? (
+            <p className="marketing-notice failed" role="alert">
+              {error} <button className="home-link" onClick={() => void load()} type="button">Try again</button>
             </p>
-          </div>
-          {settings && canEdit ? (
-            <p className={`settings-page-save${label === "Could not save" ? " failed" : ""}`} role="status">{label}</p>
           ) : null}
-        </header>
-        {error ? (
-          <p className="marketing-notice failed" role="alert">
-            {error} <button className="home-link" onClick={() => void load()} type="button">Try again</button>
-          </p>
-        ) : null}
-        {overview && overview.problems.length > 0 ? (
-          <section aria-labelledby="settings-problems" className="settings-problems">
-            <h2 id="settings-problems">{problemsHeading(overview.problems.length)}</h2>
-            <ul>
-              {overview.problems.map((problem) => (
-                <li key={problem.id}>
-                  <span><strong>{problem.label}.</strong> {problem.message} {problem.fix}</span>
-                  {problem.id === current?.id ? null : (
-                    <SectionLink id={problem.id} open={setOpened}>Open {problem.label}</SectionLink>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {overview && settings ? current && entry ? (
-          <div className={entry.side ? "settings-layout with-side" : "settings-layout"}>
-            <SectionList current={current.id} open={setOpened} overview={overview} />
-            <OpenSection bootstrap={bootstrap} entry={entry} key={entry.id} onSave={onSave} onSection={onSection} settings={settings} snapshot={snapshot} />
-          </div>
-        ) : <Overview open={setOpened} overview={overview} /> : null}
-      </div>
+          {overview && overview.problems.length > 0 ? (
+            <section aria-labelledby="settings-problems" className="settings-problems">
+              <h2 id="settings-problems">{problemsHeading(overview.problems.length)}</h2>
+              <ul>
+                {overview.problems.map((problem) => (
+                  <li key={problem.id}>
+                    <span><strong>{problem.label}.</strong> {problem.message} {problem.fix}</span>
+                    {problem.id === current?.id ? null : (
+                      <SectionLink id={problem.id} open={setOpened}>Open {problem.label}</SectionLink>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {overview && settings ? current && entry ? (
+            <div className={entry.side ? "settings-layout with-side" : "settings-layout"}>
+              <SectionList current={current.id} open={setOpened} overview={overview} />
+              <OpenSection bootstrap={bootstrap} entry={entry} key={entry.id} onSave={onSave} onSection={onSection} settings={settings} snapshot={snapshot} />
+            </div>
+          ) : <Overview open={setOpened} overview={overview} /> : null}
+        </div>
+      </SettingsTyping.Provider>
     </SettingsCanEdit.Provider>
   );
 }

@@ -66,9 +66,12 @@ guest who opts out after a job is queued, or while it is running, is skipped.
 Closed accounts get no marketing. Delivery state, attempts, bounded exponential
 backoff, and the most recent error are persisted across restarts.
 
-An erased member gets no message of either purpose. Their deliveries that were
-not sent are marked skipped with `member_erased`, and
-[erasure](customer-identity.md#deletion) removes what the job stored about them.
+Nothing new is sent to an erased member, for either purpose. Deliveries that
+were waiting are marked skipped with `member_erased`. A request already handed
+to the connector when the erasure arrives completes and is recorded as
+delivered. [Erasure](customer-identity.md#deletion) removes what the job stored
+about them. With more than one server on one database, a server that has not
+restarted can still send to them.
 
 Custom providers implement `MessagingConnectorAdapter` and are registered when
 constructing `EngagementService`. This keeps provider-specific SDKs and

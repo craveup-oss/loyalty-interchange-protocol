@@ -8,17 +8,16 @@ pipeline with provenance attestations.
 ## One-time npm setup
 
 1. Create or claim the `@loyalty-interchange` npm organization.
-2. Bootstrap packages that do not exist yet with the granular `NPM_TOKEN`
-   required by `.github/workflows/release.yml`.
-3. After each package exists, configure npm trusted publishing for this GitHub
-   repository and `.github/workflows/release.yml`, then remove the token path in
-   a reviewed workflow change.
+2. A brand-new package must exist on npm before it can use trusted publishing.
+   A maintainer publishes its first version, then continues with step 3.
+3. For each package, add a trusted publisher on npm: repository
+   `craveup-oss/openregulars`, workflow `release.yml`, environment `npm`, with
+   `npm publish` allowed. A new trusted publisher expires unless it publishes
+   within two days.
 4. Protect the GitHub `npm` environment with required reviewers.
 
-The current workflow deliberately requires `NPM_TOKEN` and validates that its
-account can publish before building release artifacts. GitHub OIDC supplies npm
-provenance, but trusted publishing does not replace the token until every
-package is configured and the workflow is updated accordingly.
+The workflow stores no npm token. GitHub proves its identity to npm for each
+package, and npm returns a short-lived credential.
 
 ## Verify without publishing
 
@@ -110,15 +109,16 @@ proof before this manifest contract changes.
 
 Bump changed package versions and internal dependency ranges together, then
 publish a GitHub release. The release workflow verifies the repository and
-publishes `adapter-kit` first, because it is new to npm, and skips any version
+publishes each package after the ones it depends on, and skips any version
 already published. Rerun a failed job to finish a partial publish.
 
 The immutable GitHub `v0.2.0` release exists, but its two publish attempts
 stopped at the first npm package because the `npm` environment supplied no
 `NPM_TOKEN`. No `0.2.0` package exists in the live registry, and its changes
 ship in `0.3.0`. Do not move or recreate that tag. Before creating a release,
-run the workflow with `dry_run` enabled, which also checks the token.
+run the workflow with `dry_run` enabled, which also checks that npm trusts the
+workflow for every package.
 
-Publishing is intentionally not performed from a developer laptop. A failed
-package stops the workflow to avoid silently producing a partially ordered
+Apart from a new package's first version, publishing is intentionally not
+performed from a developer laptop. A failed package stops the workflow to avoid silently producing a partially ordered
 release.

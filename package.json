@@ -4,7 +4,7 @@
   "private": true,
   "description": "An open interoperability protocol for loyalty, starting with foodservice.",
   "type": "module",
-  "packageManager": "npm@10.9.4",
+  "packageManager": "npm@11.21.3",
   "workspaces": [
     "packages/*",
     "apps/*"

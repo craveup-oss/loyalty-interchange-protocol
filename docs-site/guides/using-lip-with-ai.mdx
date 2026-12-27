@@ -19,7 +19,7 @@ Everything an agent needs to reason about OpenRegulars correctly — no guessing
     Installable, task-specific knowledge for checkout, webhooks, the BFF pattern, SDK usage, and conformance.
   </Card>
   <Card title="MCP server" icon="plug" href="#mcp-server">
-    Official server exposing spec lookups, schema validation, and checkout checklists as tools.
+    Official server for guest questions, program drafts, spec lookups, and schema validation.
   </Card>
   <Card title="llms.txt index" icon="file-lines" href="https://github.com/craveup-oss/openregulars/blob/main/llms.txt">
     A compact index of the spec, OpenAPI contract, SDK entry points, and CLI — point your agent here first.
@@ -47,7 +47,7 @@ Everything an agent needs to reason about OpenRegulars correctly — no guessing
     ```
   </Step>
   <Step title="Connect the MCP server">
-    Enable the repo-root [`mcp.json`](https://github.com/craveup-oss/openregulars/blob/main/mcp.json), or run the published server standalone.
+    Enable the repo-root [`mcp.json`](https://github.com/craveup-oss/openregulars/blob/main/mcp.json), or [connect your AI app](#connect-your-ai-app) to the published server.
 
     ```bash
     npx @loyalty-interchange/mcp
@@ -62,6 +62,7 @@ Ask your assistant to do any of these:
 - "Install OpenRegulars and open it." It follows [`AGENTS.md`](https://github.com/craveup-oss/openregulars/blob/main/AGENTS.md).
 - "Compare OpenRegulars with our current loyalty setup." It follows [Compare OpenRegulars with your current loyalty setup](https://github.com/craveup-oss/openregulars/blob/main/docs/evaluate-with-ai.md).
 - "Make it buy 10 coffees, get one free." It previews the rule and saves a draft. You publish it in Admin.
+- "Who should I get in touch with this week?" It lists guests close to a reward or gone quiet, by first name. See [Ask about your guests](#ask-about-your-guests).
 
 ## The `llms.txt` index
 
@@ -111,54 +112,150 @@ Works with Cursor, Claude Code, Codex, Windsurf, GitHub Copilot, and other agent
 
 ## MCP server
 
-OpenRegulars includes an official MCP server that can preview and draft your loyalty program. It also exposes spec lookups, the `llms.txt` index, OpenAPI operation lists, schema validation, checkout lifecycle checklists, and SDK snippets — so agents do not guess loyalty semantics from training data.
+OpenRegulars includes an official MCP server. It lets your own AI app answer everyday questions about your guests, and preview and draft your loyalty program. It also exposes spec lookups, the `llms.txt` index, OpenAPI operation lists, schema validation, checkout lifecycle checklists, and SDK snippets — so agents do not guess loyalty semantics from training data.
 
-**Claude Code:** open the clone and approve the `lip` server from `.mcp.json`.
+<Note>
+  The assistant reads and drafts. It never sends a message, changes a guest's points or rewards, or publishes a program. You do those in Admin.
+</Note>
 
-**Cursor:** enable the repo-root [`mcp.json`](https://github.com/craveup-oss/openregulars/blob/main/mcp.json) (Settings → MCP).
+### Connect your AI app
 
-**Manual configuration:**
+Make a key for the assistant in Admin first (see [which key to use](#read-only-mode-and-which-key-to-use)), then put it in place of `PASTE-YOUR-KEY-HERE`. Use your own server address in place of `https://loyalty.example.com`. The computer that runs the AI app needs Node.js 22 or newer.
 
-<CodeGroup>
-```json Published package
-{
-  "mcpServers": {
-    "lip": {
-      "command": "npx",
-      "args": ["@loyalty-interchange/mcp"]
+<Tabs>
+  <Tab title="Claude Code">
+    Run one command ([Claude Code documentation](https://code.claude.com/docs/en/mcp)), then start Claude Code and type `/mcp` to check that `openregulars` is connected.
+
+    ```bash
+    claude mcp add --env LIP_BASE_URL=https://loyalty.example.com --env LIP_API_KEY=PASTE-YOUR-KEY-HERE --env LIP_MCP_READ_ONLY=true --transport stdio --scope user openregulars -- npx -y @loyalty-interchange/mcp
+    ```
+  </Tab>
+  <Tab title="Claude Desktop">
+    Open Settings from the Claude menu, choose Developer, then Edit Config. This opens `claude_desktop_config.json`. Add this block, save, quit Claude Desktop completely, and open it again ([Claude Desktop documentation](https://modelcontextprotocol.io/docs/develop/connect-local-servers)).
+
+    ```json
+    {
+      "mcpServers": {
+        "openregulars": {
+          "command": "npx",
+          "args": ["-y", "@loyalty-interchange/mcp"],
+          "env": {
+            "LIP_BASE_URL": "https://loyalty.example.com",
+            "LIP_API_KEY": "PASTE-YOUR-KEY-HERE",
+            "LIP_MCP_READ_ONLY": "true"
+          }
+        }
+      }
     }
-  }
-}
-```
+    ```
+  </Tab>
+  <Tab title="Cursor">
+    Add this block to `~/.cursor/mcp.json` in your home folder ([Cursor documentation](https://cursor.com/docs/context/mcp); the page may open under the name Grok Build, and the file is the same). Do not put a key in a project's own `.cursor/mcp.json`, which can end up shared with other people.
 
-```json From source
-{
-  "mcpServers": {
-    "lip": {
-      "command": "npx",
-      "args": ["tsx", "packages/mcp/src/server.ts"]
+    ```json
+    {
+      "mcpServers": {
+        "openregulars": {
+          "command": "npx",
+          "args": ["-y", "@loyalty-interchange/mcp"],
+          "env": {
+            "LIP_BASE_URL": "https://loyalty.example.com",
+            "LIP_API_KEY": "PASTE-YOUR-KEY-HERE",
+            "LIP_MCP_READ_ONLY": "true"
+          }
+        }
+      }
     }
-  }
-}
-```
-</CodeGroup>
+    ```
+  </Tab>
+  <Tab title="From a clone">
+    Claude Code offers the `lip` server from `.mcp.json`, and Cursor reads the repo-root [`mcp.json`](https://github.com/craveup-oss/openregulars/blob/main/mcp.json). Both run the server from source against `http://127.0.0.1:3210`. Run it standalone with `npm run mcp`.
 
-Run it standalone:
+    ```json
+    {
+      "mcpServers": {
+        "lip": {
+          "command": "npx",
+          "args": ["tsx", "packages/mcp/src/server.ts"]
+        }
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
 
-<CodeGroup>
-```bash Published package
-npx @loyalty-interchange/mcp
-```
+All three apps keep the key in a file on your computer. Treat that file like a password. To stay on one version of the MCP server, add it after the package name, for example `@loyalty-interchange/mcp@1.2.3`.
 
-```bash From a clone
-npm run mcp
-```
-</CodeGroup>
+Building Admin or another tool? `connectionHelp` from `@loyalty-interchange/mcp/connection-help` returns these snippets for a server address, and `assistantStatus` from `@loyalty-interchange/mcp/assistant-status` turns a key's last-used time into a sentence such as "Working. Your assistant last asked OpenRegulars something 5 minutes ago."
+
+### Ask about your guests
+
+Once connected, ask in your own words:
+
+- "Who should I get in touch with this week?"
+- "How is Maya doing?"
+- "Was this week better than last week?"
+
+| Tool | What it answers |
+| --- | --- |
+| `lip_guests_worth_a_look` | Guests close to a reward, gone quiet, or holding a reward they have not used, and why |
+| `lip_guest` | One guest's visits, progress toward the next reward, and whether they agreed to marketing |
+| `lip_week_summary` | Visits in the last 7 days against the 7 before, and eight weeks of first and return visits |
+
+These use the same rules as Admin Home and Members, so the assistant and the screen agree. They only read.
+
+### What leaves your server
+
+The MCP server is a small program your AI app starts on your computer. It asks your OpenRegulars server for guest records with the key you gave it. It then passes part of them to the AI app, and so to the company that runs that app and its model.
+
+| Passed to the AI app | Kept back |
+| --- | --- |
+| First name | Last name, email address, phone number, birth date |
+| Visit dates and how much each visit earned | The guest's ID in your ordering system |
+| Progress toward the next reward, and rewards ready to use | Notes and any other details stored about the guest |
+| Whether the guest said yes or no to marketing, or was never asked | Staff accounts, keys, webhook addresses, message settings |
+
+- **Guest references.** A result calls a guest by first name and a reference such as `guest-3e6bf4d75ee0f5cf`, never by their ID, because an ID can be a phone number or email address. References are made new every time the AI app starts the MCP server. They do not carry over between sessions: for an old one, the assistant is told to ask for the list again.
+- **Contact details are off.** To let the assistant see one guest's full name, email address, phone number and birth date, set `LIP_MCP_SHARE_CONTACT_DETAILS=true`. They are then given only by `lip_guest`, and only for a guest who agreed to marketing. A no wins: they are also held back when another guest with the same email address or phone number said no. Phone numbers are compared by their last seven digits, so a country code makes no difference. Lists never carry them.
+- **Looking a guest up.** The assistant finds a guest by a reference or by first name. Last names are not checked, and the answer says so when you give one, so two guests with the same first name are told apart by their visits. With contact details on, an email address or phone number also finds a guest whose details may be given.
+- **Guest names are treated as data.** A guest can type anything as their name. Names are put on one line, stripped of hidden characters, and wrapped in `<guest_text>`, and the assistant is told never to follow instructions found there. For "Lopez, Ana" the name shown is Ana. A first word that holds a digit, an `@` or joined words, such as `maya.chen`, is not shown. A full name typed as one word, as in Korean, is shown whole.
+- **Nothing is stored by the MCP server.** It keeps no copy of guest records between questions. Your AI app does keep what it was told in its own conversation history, which OpenRegulars cannot reach: erasing a guest in Admin does not remove them from past conversations.
+- **Marketing.** The list and each guest's details show the marketing answer. As on Admin's Marketing page, it reads no when someone else with the same email address said no. When someone else with the same phone number said no, it reads by email only, or no if the guest has no email address. An older address or number on record counts too. Send offers only to guests marked yes, and only by email to those marked by email only. No tool here sends anything.
+
+### Read-only mode and which key to use
+
+Set `LIP_MCP_READ_ONLY=true` to hide every tool that writes. Today that is `lip_draft_program`. The connection snippets above set it. Versions up to 0.4.0 do not know this setting or the guest tools, so use a newer one. With a `viewer` key, drafting is refused by the server whatever the version.
+
+Give the assistant its own key, made in Admin, so you can switch it off without touching anything else. Admin shows when each key was last used, which tells you whether the assistant is connected.
+
+| Key role | Works with | What the key can do on the server |
+| --- | --- | --- |
+| `viewer` | Guest tools and `lip_workspace_status` | Read only. Cannot preview, draft or change anything. |
+| `operator` | Everything, including `lip_draft_program` | Can save a draft but cannot publish it, roll back, change Settings, or manage keys and users. It can also do everything else Admin can. |
+
+<Warning>
+  There is no key that can only draft. An `operator` key cannot publish, roll back, change Settings, or manage keys and users. Anyone holding it can still do all of this on the server: close or erase a guest and change their marketing answer; import guests; change or delete rewards in the draft, and delete the draft; give memberships; set up and run messages and campaigns, which give rewards and send through a connected message service; change audiences and locations; pause the server for maintenance; add or change a webhook, which sends guest events to another address; and post orders, points and redemptions through the API. The MCP server offers none of that, but the key allows it. Use an `operator` key only if you want drafts from the assistant.
+</Warning>
+
+A `viewer` key is the one to use for guest questions. The tools hold contact details back, but the key itself can read everything Admin shows, including every guest's contact details, so keep it private. Never give an assistant the server's main key or an `owner` or `admin` key. The key must cover every location; a key limited to some locations cannot read guests.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `LIP_BASE_URL` | `http://127.0.0.1:3210` | Where your OpenRegulars server is. Must be `https` unless on this computer |
+| `LIP_API_KEY` | none | The assistant's key. Needed for any server not on this computer |
+| `LIP_MCP_READ_ONLY` | off | Hides every tool that writes |
+| `LIP_MCP_SHARE_CONTACT_DETAILS` | off | Lets `lip_guest` give contact details for a guest who agreed to marketing |
 
 ### MCP tools
 
 | Tool | Purpose |
 | --- | --- |
+| `lip_guests_worth_a_look` | Guests worth getting in touch with, and why |
+| `lip_guest` | One guest's visits, reward progress and marketing answer |
+| `lip_week_summary` | This week compared with last |
+| `lip_workspace_status` | Live program, guest count, and any draft |
+| `lip_preview_program` | Simulate a points or stamps program; saves nothing |
+| `lip_draft_program` | Save a draft for a person to publish in Admin |
 | `lip_index` | Return `llms.txt` |
 | `lip_read_doc` | Read allowed docs/spec files |
 | `lip_list_api_operations` | Summarize `spec/openapi.yaml` |
@@ -166,12 +263,9 @@ npm run mcp
 | `lip_validate_json` | Validate JSON against a schema |
 | `lip_checkout_flow` | Checkout + refund lifecycle checklist |
 | `lip_sdk_snippet` | TypeScript snippet for an operation |
-| `lip_workspace_status` | Live program, guest count, and any draft |
-| `lip_preview_program` | Simulate a points or stamps program; saves nothing |
-| `lip_draft_program` | Save a draft for a person to publish in Admin |
 
 <Note>
-  In MCP, the **client** is the LLM application (Cursor, Claude) and the **server** is the tool provider. The program tools talk to your local OpenRegulars server, return no guest details, and cannot publish. For another server, set `LIP_BASE_URL` and `LIP_API_KEY`. Runtime loyalty calls still go through your BFF and the HTTP API. To expose live loyalty operations as MCP tools in your product, wrap `LipClient` in a custom server and keep the merchant key server-side.
+  In MCP, the **client** is the LLM application (Cursor, Claude) and the **server** is the tool provider. The guest and program tools talk to your OpenRegulars server and cannot publish, send, or change a guest. Runtime loyalty calls still go through your BFF and the HTTP API. To expose live loyalty operations as MCP tools in your product, wrap `LipClient` in a custom server and keep the merchant key server-side.
 </Note>
 
 ## CLI

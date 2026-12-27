@@ -1,7 +1,7 @@
 {
   "name": "@loyalty-interchange/mcp",
   "version": "0.4.0",
-  "description": "Model Context Protocol server for OpenRegulars docs and validation.",
+  "description": "Model Context Protocol server for OpenRegulars: guest questions, program drafts, docs and validation.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -31,9 +31,21 @@
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js"
     },
+    "./tools": {
+      "types": "./dist/tools.d.ts",
+      "import": "./dist/tools.js"
+    },
     "./lib": {
       "types": "./dist/lib.d.ts",
       "import": "./dist/lib.js"
+    },
+    "./connection-help": {
+      "types": "./dist/connection-help.d.ts",
+      "import": "./dist/connection-help.js"
+    },
+    "./assistant-status": {
+      "types": "./dist/assistant-status.d.ts",
+      "import": "./dist/assistant-status.js"
     }
   },
   "bin": {

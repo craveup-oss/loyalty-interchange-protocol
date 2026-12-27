@@ -70,6 +70,13 @@ describe("which drafts the promise check can read", () => {
     }
   );
 
+  it.each([
+    ["a sign-off with a name", { subject: "We miss you, Dana", body: "Hi Dana,\n\nIt has been 41 days since your last visit. We would love to see you again.\n\nChef Marco" }],
+    ["a subject that is the guest and a dish", { subject: "Ramen night, Dana", body: "Hi Dana, it has been 41 days since your last visit. We would love to see you again." }]
+  ])("still reads an English draft with %s", (_name, draft) => {
+    expect(reviewGuestDraft(draft, context)).toEqual({ promises: "checked" });
+  });
+
   it("cannot read a draft with nothing in it but another script, even words the owner typed", () => {
     const draft = { subject: "비빔밥", body: "비빔밥 무료" };
     expect(reviewGuestDraft(draft, withNote("비빔밥 무료")).promises).toBe("draft_not_english");
@@ -107,6 +114,11 @@ describe("which drafts the promise check can read", () => {
     expect(reviewGuestDraft(body("Hi Dana, a free dessert is on the menu for you."), note)).toMatchObject({ problem: { kind: "draft_rejected" } });
   });
 
+  it.each(["No discounts.", "No 10% off.", "No freebies"])("still reads the short English note \"%s\" as ruling the offer out", (note) => {
+    expect(reviewGuestDraft(body("Hi Dana, it has been 41 days since your last visit."), withNote(note))).toEqual({ promises: "checked" });
+    expect(reviewGuestDraft(body("Hi Dana, come by for 10% off."), withNote(note))).toMatchObject({ promises: "checked", problem: { kind: "draft_rejected" } });
+  });
+
   it.each(["10% off", "BOGO ramen", "Ramen special", "Double points all weekend long", "Tell Dana the patio is open again."])("reads the English note \"%s\"", (note) => {
     expect(reviewGuestDraft(body("Hi Dana, it has been 41 days since your last visit."), withNote(note)).promises).toBe("checked");
   });
@@ -118,6 +130,26 @@ describe("a draft the promise check cannot read", () => {
       expect(findGuestDraftProblem(draft, context), language).toBeUndefined();
       expect(findGuestDraftProblem(draft, { ...context, onlyPromiseFromFacts: false }), language).toBeUndefined();
     }
+  });
+
+  it.each([
+    ["an English offer word inside a longer word", "Hola Dana, te extrañamos mucho. Han pasado 41 días desde tu última visita."],
+    ["an English number word inside a longer word", "Hola Dana, teníamos ganas de verte. Han pasado 41 días desde tu última visita."],
+    ["a word that is an English number", "Hola Dana, han pasado 41 días desde tu última visita. Ten un lindo día."],
+    ["another word that is an English number", "Bonjour Dana, cela fait 41 jours. Notre pain est cuit au four chaque matin."],
+    ["an English day word inside a longer word", "Hallo Dana, es ist 41 Tage her. Unser Maybach-Abend war schön, bis bald."]
+  ])("is not refused for %s", (_name, text) => {
+    expect(reviewGuestDraft({ subject: "Dana", body: text }, context)).toEqual({ promises: "draft_not_english" });
+    expect(reviewGuestDraft({ subject: "Dana", body: text }, { ...context, onlyPromiseFromFacts: false })).toEqual({ promises: "switched_off" });
+  });
+
+  it.each([
+    ["10% de desconto no jantar", { subject: "Sentimos sua falta, Dana", body: "Olá Dana, já se passaram 41 dias. Venha aproveitar 10% de desconto no jantar." }],
+    ["No te pierdas el 10% de descuento", { subject: spanish.subject, body: "Hola Dana, han pasado 41 días. No te pierdas el 10% de descuento." }],
+    ["10% no jantar", { subject: "Sentimos sua falta, Dana", body: "Olá Dana, já se passaram 41 dias. Venha aproveitar 10% no jantar." }]
+  ])("takes the amount in the note \"%s\" as given, though an English \"no\" stands in it", (note, draft) => {
+    expect(reviewGuestDraft(draft, withNote(note))).toEqual({ promises: "draft_not_english" });
+    expect(reviewGuestDraft({ ...draft, body: draft.body.replace("10%", "15%") }, withNote(note))).toMatchObject({ problem: { kind: "draft_rejected" } });
   });
 
   it.each([

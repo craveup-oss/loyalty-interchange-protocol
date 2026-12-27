@@ -15,7 +15,7 @@ const ENGLISH_ONLY = new Set(
 );
 
 const FEWEST_WORDS_IN_A_NOTE = 4;
-const FEWEST_WORDS_IN_A_SENTENCE = 2;
+const FEWEST_WORDS_IN_A_SENTENCE = 3;
 const ENGLISH_ONLY_SHARE = 0.1;
 const EVERYDAY_SHARE = 0.5;
 const EVERYDAY_SHARE_IN_A_SENTENCE = 1 / 3;
@@ -36,8 +36,9 @@ const share = (words: readonly string[], test: (word: string) => boolean): numbe
  *
  * A text reads as English when it has no word in another script that the owner did not
  * type, few accented letters, enough words that only English uses, half its words everyday
- * English, and no sentence of two words or more that is mostly something else. One word of
- * another Latin-script language, or a few inside an English sentence, are not noticed.
+ * English, and no sentence of three words or more, names aside, that is mostly something
+ * else. A word or two of another Latin-script language, or a few inside an English
+ * sentence, are not noticed.
  */
 export function readsAsEnglish(text: string, known: ReadonlySet<string> = new Set()): boolean {
   const all = wordsOf(text);
@@ -47,7 +48,7 @@ export function readsAsEnglish(text: string, known: ReadonlySet<string> = new Se
   if (share([...words.join("")], beyondPlainLetters) > ACCENTED_LETTERS_SHARE) return false;
   if (share(words, isEnglishOnly) < ENGLISH_ONLY_SHARE || share(words, isEnglish) < EVERYDAY_SHARE) return false;
   return text.split(/(?<=[.!?;:])\s+|\n+/).every((sentence) => {
-    const inSentence = wordsOf(sentence).filter((word) => !inAnotherScript(word));
+    const inSentence = wordsOf(sentence).filter((word) => !inAnotherScript(word) && !known.has(word));
     return inSentence.length < FEWEST_WORDS_IN_A_SENTENCE || share(inSentence, isEnglish) >= EVERYDAY_SHARE_IN_A_SENTENCE;
   });
 }
@@ -56,13 +57,16 @@ export function readsAsEnglish(text: string, known: ReadonlySet<string> = new Se
  * Whether the owner's note can be read for what it offers and rules out. Notes are short, so
  * this counts words rather than letters and leans the other way: a note is set aside only
  * when it is plainly not English, because a note wrongly read costs a refused draft while a
- * note wrongly set aside switches the promise check off.
+ * note wrongly set aside leaves the draft marked as not checked. A short note with nothing English
+ * in it but "no" is set aside, because "no" is an everyday word in Spanish and Portuguese
+ * and would otherwise be read as ruling the note's own offer out.
  */
 export function noteReadsAsEnglish(note: string): boolean {
   const words = wordsOf(note);
   if (words.length === 0) return true;
   if (share(words, beyondPlainLetters) > OTHER_WORDS_SHARE_IN_NOTE) return false;
-  return words.length < FEWEST_WORDS_IN_A_NOTE || share(words, isEnglishOnly) >= NOTE_ENGLISH_ONLY_SHARE || readsAs(OFFER, note) || readsAs(WHEN, note);
+  if (share(words, isEnglishOnly) >= NOTE_ENGLISH_ONLY_SHARE || readsAs(OFFER, note) || readsAs(WHEN, note)) return true;
+  return words.length < FEWEST_WORDS_IN_A_NOTE && !words.includes("no");
 }
 
 const COMMON = new Set("the you your to a and we is in for of it at us our see be are have with from this that on hi hello dear soon visit visits back again been since come by".split(" "));

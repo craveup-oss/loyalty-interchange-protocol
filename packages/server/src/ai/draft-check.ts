@@ -41,14 +41,16 @@ const MARKER = "\u0000";
  * Whether every number in the draft is one the facts or the owner's note gave, used as it
  * was given. Where the draft or the note is not in English, a number from the note may sit
  * beside any word, because other languages join a number to the word after it differently.
+ * Counts written as words are looked for in an English draft only: "ten" and "four" are
+ * everyday words in Spanish and French.
  */
-function numbersHold(draft: DraftTerms, offer: OwnerOffer, facts: GuestDraftFacts, sameWordAfter: boolean): boolean {
+function numbersHold(draft: DraftTerms, offer: OwnerOffer, facts: GuestDraftFacts, sameWordAfter: boolean, countsInWords: boolean): boolean {
   const known = new Set([facts.visitCount, facts.daysSinceLastVisit, facts.reward?.remaining].filter((value) => value !== undefined).map(String));
   const inNote = ({ value, next }: { value: string; next: string }): boolean => offer.numbers.some((given) => given.value === value && (!sameWordAfter || given.next === next));
   return (
     draft.amounts.every((amount) => offer.amounts.includes(amount)) &&
     draft.numbers.every((number) => known.has(number.value) || inNote(number)) &&
-    draft.numberWords.every((value) => known.has(value) || offer.numberWords.includes(value))
+    (!countsInWords || draft.numberWords.every((value) => known.has(value) || offer.numberWords.includes(value)))
   );
 }
 
@@ -128,8 +130,8 @@ function problemIn(draft: { subject: string; body: string }, reading: DraftReadi
   if (LINK.test(whole)) return rejected("It included a link or an address. Leave those out.");
 
   const said = termsIn(text);
-  const offer = ownerOfferIn(reading.ownerNote, reading.ownerNames);
-  if (!numbersHold(said, offer, reading.facts, draftReadable && noteReadable)) {
+  const offer = ownerOfferIn(reading.ownerNote, reading.ownerNames, noteReadable);
+  if (!numbersHold(said, offer, reading.facts, draftReadable && noteReadable, draftReadable)) {
     return rejected("It used a number, a price or a percentage that is not in the facts or the owner's note. Use only the ones given, exactly as given.");
   }
   if (readsAs(REWARD_TALK, text)) {
@@ -154,8 +156,8 @@ function problemIn(draft: { subject: string; body: string }, reading: DraftReadi
     }
   }
 
-  // What a note asks for can only be told when the note can be read, and its words only looked for in an English draft.
-  const required = !noteReadable ? [] : draftReadable ? offer.mustAppear : [...new Set(offer.amounts)];
+  // The words a note asks for can only be looked for in an English draft. Its amounts can be looked for in any.
+  const required = draftReadable ? offer.mustAppear : offer.mustAppear.filter((term) => offer.amounts.includes(term));
   const missing = required.filter((term) => ![...said.amounts, ...said.offers, ...said.days].includes(term));
   return missing.length === 0
     ? undefined

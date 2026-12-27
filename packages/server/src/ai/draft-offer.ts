@@ -51,9 +51,15 @@ export interface OwnerOffer extends DraftTerms {
  * What the owner's note for this message allows a draft to say and requires it to keep.
  * A sentence that rules something out ("no discounts") gives no permission and asks for
  * nothing. Only text the owner typed for this message may be passed in.
+ *
+ * A note that is not in English cannot be read for what it rules out or asks for: "no" is
+ * an everyday word in Spanish and Portuguese. Everything in such a note counts as given and
+ * nothing in it as required.
  */
-export function ownerOfferIn(note: string, names: readonly string[]): OwnerOffer {
-  const said = plainText(note, names)
+export function ownerOfferIn(note: string, names: readonly string[], readable = true): OwnerOffer {
+  const plain = plainText(note, names);
+  if (!readable) return { ...termsIn(plain), words: new Set(wordsOf(note)), mustAppear: [] };
+  const said = plain
     .split(/(?<=[.!?;])\s+|\n+/)
     .filter((sentence) => !RULED_OUT.test(sentence.replace(NOT_A_REFUSAL, " ")))
     .join("\n");

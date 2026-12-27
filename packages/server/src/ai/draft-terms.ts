@@ -63,13 +63,29 @@ export function plainText(text: string, names: readonly string[] = []): string {
     .replace(HARMLESS, " ");
 }
 
-/** Every match, lower-cased with single spaces, so the same wording compares equal. */
-export function matchesOf(pattern: RegExp, text: string): string[] {
+const LETTER = /^[\p{L}\p{M}]$/u;
+const isLetter = (character: string | undefined): boolean => character !== undefined && LETTER.test(character);
+
+/**
+ * The matches that stand as whole words. A plain word boundary only knows the letters a to
+ * z, so it would find "extra" in "extrañamos" and "ten" in "teníamos".
+ */
+function wholeWordMatches(pattern: RegExp, text: string): string[] {
   const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
-  return [...text.matchAll(new RegExp(pattern.source, flags))].map(([found]) => found.toLowerCase().replace(/\s+/g, " "));
+  return [...text.matchAll(new RegExp(pattern.source, flags))]
+    .filter(({ 0: match, index }) => {
+      const end = index + match.length;
+      return !(isLetter(match[0]) && isLetter(text[index - 1])) && !(isLetter(match[match.length - 1]) && isLetter(text[end]));
+    })
+    .map(([match]) => match);
 }
 
-const found = (pattern: RegExp, text: string): boolean => new RegExp(pattern.source, pattern.flags.replace("g", "")).test(text);
+/** Every match, lower-cased with single spaces, so the same wording compares equal. */
+export function matchesOf(pattern: RegExp, text: string): string[] {
+  return wholeWordMatches(pattern, text).map((match) => match.toLowerCase().replace(/\s+/g, " "));
+}
+
+const found = (pattern: RegExp, text: string): boolean => wholeWordMatches(pattern, text).length > 0;
 
 /** Whether a word or phrase would itself be read as an offer, a reward or a day. */
 export function readsAsOfferOrDay(text: string): boolean {

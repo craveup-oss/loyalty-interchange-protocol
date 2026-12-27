@@ -43,6 +43,9 @@
   operator enables it and sets an address.
 - Enforce tenant isolation inside Postgres. A failed upgrade now rolls back
   completely and says what the database administrator needs to run.
+- Fix Postgres servers crashing when several start on an empty database at once.
+- Call Postgres built-in functions by their full name, so another database user
+  cannot substitute their own version.
 - Block webhook delivery to private, local, and reserved network addresses.
 - Update dependencies to clear every known moderate, high, and critical `npm audit` finding.
   The MCP server now uses Zod 4.

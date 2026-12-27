@@ -4,6 +4,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   assertTenantIsolationEnforced,
+  PostgresEngineRepository,
   PostgresMigrator,
   TENANT_RUNTIME_ROLE
 } from "@loyalty-interchange/storage-postgres";
@@ -19,7 +20,9 @@ postgresDescribe("Postgres upgrade from 0.1.2", () => {
     prepared: `lip_prepared_${suffix}`,
     guest: `lip_guest_${suffix}`,
     personal: `lip_personal_${suffix}`,
-    hardened: `lip_hardened_${suffix}`
+    hardened: `lip_hardened_${suffix}`,
+    shared: `lip_shared_${suffix}`,
+    empty: `lip_empty_${suffix}`
   };
   let admin: pg.Pool;
 
@@ -127,6 +130,43 @@ postgresDescribe("Postgres upgrade from 0.1.2", () => {
     try {
       await new PostgresMigrator(pool).migrate();
       expect(await assertTenantIsolationEnforced(pool)).toMatchObject({ enforced: true });
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("never runs functions another database user added to the search path", async () => {
+    const pool = await openAs(owners.shared);
+    try {
+      await inDatabase(owners.shared, `
+        CREATE FUNCTION public.quote_ident(name) RETURNS text LANGUAGE plpgsql
+          AS $$ BEGIN RAISE EXCEPTION 'hijacked quote_ident'; END $$;
+        CREATE FUNCTION public.unnest(name[]) RETURNS SETOF name LANGUAGE plpgsql
+          AS $$ BEGIN RAISE EXCEPTION 'hijacked unnest'; END $$;
+        CREATE FUNCTION public.hashtextextended(text, integer) RETURNS bigint LANGUAGE plpgsql
+          AS $$ BEGIN RAISE EXCEPTION 'hijacked hashtextextended'; END $$;
+      `);
+      await new PostgresMigrator(pool).migrate();
+      expect(await assertTenantIsolationEnforced(pool)).toMatchObject({ enforced: true });
+      const engine = new PostgresEngineRepository({ pool, tenantId: "t", programId: "p" });
+      expect(await engine.withLease("job", () => "ran")).toEqual({ acquired: true, result: "ran" });
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("lets several servers start on an empty database at the same time", async () => {
+    const url = new URL(postgresUrl!);
+    url.username = owners.empty;
+    url.password = "test";
+    url.pathname = `/${owners.empty}`;
+    const pool = new pg.Pool({ connectionString: url.toString(), max: 8 });
+    try {
+      await Promise.all(Array.from({ length: 8 }, () => pool.query("SELECT pg_sleep(0.05)")));
+      const starts = await Promise.allSettled(
+        Array.from({ length: 8 }, () => new PostgresMigrator(pool).migrate())
+      );
+      expect(starts.filter((start) => start.status === "rejected")).toEqual([]);
     } finally {
       await pool.end();
     }

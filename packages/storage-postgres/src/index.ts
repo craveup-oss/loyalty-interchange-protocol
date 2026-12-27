@@ -132,7 +132,7 @@ async function inTransaction<T>(
 }
 
 async function lockTransaction(client: PoolClient, key: string): Promise<void> {
-  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+  await client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))", [key]);
 }
 
 /**
@@ -165,13 +165,15 @@ export async function withTenantTransaction<T>(
  *
  * `"$user"` in search_path follows the current role. The path is resolved
  * before the switch so tables in a schema named after the login stay visible.
+ * Functions called before it are schema-qualified, because other users may be
+ * able to create functions in the search path.
  */
 async function assumeTenantScope(client: PoolClient, tenantId: string): Promise<void> {
   await client.query(`
     SELECT set_config('lip.tenant_id', $1, true),
            set_config('search_path', COALESCE(
-             (SELECT string_agg(quote_ident(name), ', ' ORDER BY position)
-              FROM unnest(current_schemas(false)) WITH ORDINALITY AS path(name, position)),
+             (SELECT pg_catalog.string_agg(pg_catalog.quote_ident(name), ', ' ORDER BY position)
+              FROM pg_catalog.unnest(pg_catalog.current_schemas(false)) WITH ORDINALITY AS path(name, position)),
              current_setting('search_path')
            ), true)
   `, [tenantId]);
@@ -300,6 +302,7 @@ export class PostgresMigrator {
       }))
     );
     await inTransaction(this.pool, async (client) => {
+      await lockTransaction(client, "lip:schema-migrations");
       await client.query(`
         CREATE TABLE IF NOT EXISTS lip_schema_migrations (
           version INTEGER PRIMARY KEY,
@@ -307,7 +310,6 @@ export class PostgresMigrator {
           applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `);
-      await lockTransaction(client, "lip:schema-migrations");
       const existing = await client.query<{ version: number }>(
         "SELECT version FROM lip_schema_migrations"
       );
@@ -334,8 +336,8 @@ interface RuntimeRoleTarget {
 
 async function describeRuntimeRole(client: PoolClient): Promise<RuntimeRoleTarget> {
   const result = await client.query<RuntimeRoleTarget>(`
-    SELECT quote_ident(current_user) AS login,
-           quote_ident(current_schema()) AS schema,
+    SELECT pg_catalog.quote_ident(current_user) AS login,
+           pg_catalog.quote_ident(current_schema()) AS schema,
            EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1) AS role_exists
   `, [TENANT_RUNTIME_ROLE]);
   return result.rows[0]!;
@@ -523,14 +525,14 @@ export class PostgresEngineRepository {
     client.on("error", rememberConnectionError);
     try {
       const acquired = await client.query<{ acquired: boolean }>(
-        "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired",
+        "SELECT pg_catalog.pg_try_advisory_lock(pg_catalog.hashtextextended($1, 0)) AS acquired",
         [key]
       );
       if (!acquired.rows[0]?.acquired) return { acquired: false };
       try {
         return { acquired: true, result: await operation() };
       } finally {
-        await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [key]);
+        await client.query("SELECT pg_catalog.pg_advisory_unlock(pg_catalog.hashtextextended($1, 0))", [key]);
       }
     } catch (error) {
       if (error instanceof Error) connectionError ??= error;

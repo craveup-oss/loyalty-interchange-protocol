@@ -279,6 +279,128 @@ describe("connecting a Google account", () => {
     expect((await failure(connection.accessToken())).code).toBe("setup_incomplete");
   });
 
+  describe("when the owner disconnects or changes the client while Google is still answering", () => {
+    const nothingLeft = async (): Promise<void> => {
+      expect(await secrets.read("google.refresh_token")).toBeUndefined();
+      expect(settings.current.connection).toBeUndefined();
+      expect((await connection.status()).permissions.send_mail).toBe(false);
+      // Nothing Google issued can still be used, by this server or anyone holding a copy.
+      expect(google.liveRefreshTokens()).toEqual([]);
+      for (const token of google.issuedAccessTokens) expect(google.acceptsAccessToken(token)).toBe(false);
+    };
+
+    it("does not connect when a disconnect arrives during the token exchange, and hands the late token back", async () => {
+      await connect();
+      const earlier = await secrets.read("google.refresh_token");
+      const answer = await google.consent((await connection.begin({ redirect_uri: REDIRECT, binding: SESSION })).url);
+      const paused = google.pause("/token");
+      const completing = failure(connection.complete({ ...answer, binding: SESSION }));
+      await paused.reached;
+      const disconnecting = connection.disconnect();
+      paused.resume();
+
+      const error = await completing;
+      expect(error.code).toBe("authorization_expired");
+      expect(error.message).toMatch(/Start again/);
+      await disconnecting;
+      expect((await connection.status()).state).toBe("ready_to_connect");
+      expect((await failure(connection.accessToken())).code).toBe("setup_incomplete");
+      expect(google.requests.refresh).toBe(0);
+      const late = google.issuedRefreshTokens.at(-1);
+      expect(late).not.toBe(earlier);
+      expect([...google.revoked].sort()).toEqual([earlier, late].sort());
+      await nothingLeft();
+    });
+
+    it("does not connect a first account when a disconnect arrives during the token exchange", async () => {
+      const answer = await google.consent((await connection.begin({ redirect_uri: REDIRECT, binding: SESSION })).url);
+      const paused = google.pause("/token");
+      const completing = failure(connection.complete({ ...answer, binding: SESSION }));
+      await paused.reached;
+      const disconnecting = connection.disconnect();
+      paused.resume();
+      expect((await completing).code).toBe("authorization_expired");
+      expect(await disconnecting).toEqual({ revoked: false });
+      expect(google.revoked).toEqual(google.issuedRefreshTokens);
+      await nothingLeft();
+    });
+
+    it("does not connect under a client that was replaced during the token exchange", async () => {
+      const answer = await google.consent((await connection.begin({ redirect_uri: REDIRECT, binding: SESSION })).url);
+      const paused = google.pause("/token");
+      const completing = failure(connection.complete({ ...answer, binding: SESSION }));
+      await paused.reached;
+      const saving = connection.saveClient({ client_id: "999-other.apps.googleusercontent.com", client_secret: "other-secret" });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      paused.resume();
+      expect((await completing).code).toBe("authorization_expired");
+      expect(await saving).toMatchObject({ state: "ready_to_connect", client_id: "999-other.apps.googleusercontent.com" });
+      expect(google.revoked).toEqual(google.issuedRefreshTokens);
+      await nothingLeft();
+    });
+
+    it("throws away a refresh that was under way when the disconnect arrived", async () => {
+      await connect();
+      const stored = await secrets.read("google.refresh_token");
+      clock += 3600_000;
+      const paused = google.pause("/token");
+      const refreshing = failure(connection.accessToken());
+      await paused.reached;
+      const disconnecting = connection.disconnect();
+      paused.resume();
+
+      expect((await refreshing).code).toBe("reconnect_needed");
+      expect(await disconnecting).toEqual({ revoked: true });
+      expect(google.revoked).toEqual([stored]);
+      // The access token Google issued late was never kept, so nothing asks Google again.
+      expect(google.issuedAccessTokens).toHaveLength(2);
+      expect((await failure(connection.accessToken())).code).toBe("setup_incomplete");
+      expect(google.requests.refresh).toBe(1);
+      await nothingLeft();
+    });
+
+    it("removes the stored token before asking Google to revoke it, so nothing can refresh meanwhile", async () => {
+      await connect();
+      const stored = await secrets.read("google.refresh_token");
+      clock += 3600_000;
+      const paused = google.pause("/revoke");
+      const disconnecting = connection.disconnect();
+      await paused.reached;
+      // Google has not answered yet, and the token is already gone from this server.
+      expect(await secrets.read("google.refresh_token")).toBeUndefined();
+      expect(settings.current.connection).toBeUndefined();
+      const during = failure(connection.accessToken());
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(google.requests.refresh).toBe(0);
+      paused.resume();
+
+      expect(await disconnecting).toEqual({ revoked: true });
+      expect((await during).code).toBe("setup_incomplete");
+      expect(google.requests.refresh).toBe(0);
+      expect(google.revoked).toEqual([stored]);
+      await nothingLeft();
+    });
+
+    it("runs a disconnect and a new sign-in one after the other, never mixing their writes", async () => {
+      await connect();
+      const answer = await google.consent((await connection.begin({ redirect_uri: REDIRECT, binding: SESSION })).url);
+      const paused = google.pause("/revoke");
+      const disconnecting = connection.disconnect();
+      await paused.reached;
+      // The sign-in was started before the disconnect, so it is refused instead of surviving it.
+      const completing = failure(connection.complete({ ...answer, binding: SESSION }));
+      paused.resume();
+      await disconnecting;
+      expect((await completing).code).toBe("authorization_expired");
+      await nothingLeft();
+
+      // A sign-in started afterwards works as usual.
+      await connect();
+      expect((await connection.status()).state).toBe("connected");
+      expect(await connection.accessToken()).toBe(google.issuedAccessTokens.at(-1));
+    });
+  });
+
   it("forgets unfinished sign-ins beyond a small number", async () => {
     const first = await connection.begin({ redirect_uri: REDIRECT, binding: SESSION });
     for (let index = 0; index < 20; index += 1) await connection.begin({ redirect_uri: REDIRECT, binding: SESSION });

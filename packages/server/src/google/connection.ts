@@ -58,6 +58,7 @@ const EXPIRED = "That sign-in was not finished in time or was already used. Star
 const UNAVAILABLE = "Google could not be reached. Nothing was changed. Try again in a few minutes.";
 const CLIENT_REJECTED = "Google did not accept the client ID and client secret. Check both in Settings.";
 const RECONNECT = "Google ended the connection to the mail account. Open Settings and choose Connect again.";
+const ENDED = "The mail account was disconnected or changed just now. Check the connection in Settings.";
 
 function hashed(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -85,8 +86,13 @@ export class GoogleConnection {
   private readonly pending = new Map<string, PendingAuthorization>();
   private access: { token: string; expiresAt: number } | undefined;
   private refreshing: Promise<string> | undefined;
-  /** Changes whenever the connection is replaced or ended, so a slow refresh cannot bring an old one back. */
+  /**
+   * Changes whenever the connection is replaced or ended. Work that began under
+   * an earlier number must not store or hand out what Google answered.
+   */
   private generation = 0;
+  /** Sign-in, refresh, disconnect and client changes run one at a time, so their writes never interleave. */
+  private queue: Promise<unknown> = Promise.resolve();
 
   public constructor(options: GoogleConnectionOptions) {
     this.secrets = options.secrets;
@@ -125,15 +131,25 @@ export class GoogleConnection {
   public async saveClient(input: { client_id: string; client_secret?: string }): Promise<GoogleConnectionStatus> {
     const clientId = clean(input.client_id, "client ID");
     const clientSecret = input.client_secret === undefined ? undefined : clean(input.client_secret, "client secret");
-    const previous = (await this.settings.read()).client_id;
-    const changed = previous !== undefined && previous !== clientId;
-    if ((changed || !(await this.secrets.read("google.client_secret"))) && !clientSecret) {
-      throw new GoogleConnectorError("setup_incomplete", "Paste the client secret that belongs to this client ID.", 422);
-    }
-    if (changed) await this.disconnect();
-    if (clientSecret) await this.secrets.write("google.client_secret", clientSecret);
-    await this.updateSettings((settings) => ({ ...settings, client_id: clientId }));
-    return this.status();
+    const changes = async (): Promise<boolean> => {
+      const previous = (await this.settings.read()).client_id;
+      const changed = previous !== undefined && previous !== clientId;
+      if ((changed || !(await this.secrets.read("google.client_secret"))) && !clientSecret) {
+        throw new GoogleConnectorError("setup_incomplete", "Paste the client secret that belongs to this client ID.", 422);
+      }
+      return changed;
+    };
+    // Checked once before waiting in line, so a sign-in or refresh already under way is cut off now.
+    if (await changes()) this.supersede();
+    return this.exclusive(async () => {
+      if (await changes()) {
+        this.supersede();
+        await this.endConnection();
+      }
+      if (clientSecret) await this.secrets.write("google.client_secret", clientSecret);
+      await this.updateSettings((settings) => ({ ...settings, client_id: clientId }));
+      return this.status();
+    });
   }
 
   /**
@@ -177,12 +193,20 @@ export class GoogleConnection {
   }
 
   /** Finishes the sign-in with what Google sent back to the redirect address. */
-  public async complete(input: {
+  public complete(input: {
     state: string;
     code?: string;
     error?: string;
     binding: string;
   }): Promise<GoogleConnectionStatus> {
+    const generation = this.generation;
+    return this.exclusive(() => this.finishSignIn(input, generation));
+  }
+
+  private async finishSignIn(
+    input: { state: string; code?: string; error?: string; binding: string },
+    generation: number
+  ): Promise<GoogleConnectionStatus> {
     const pending = await this.takePending(input.state, input.binding);
     if (input.error || !input.code) {
       throw new GoogleConnectorError(
@@ -228,13 +252,22 @@ export class GoogleConnection {
     const replaced = settings.connection && settings.connection.email !== email
       ? await this.secrets.read("google.refresh_token")
       : undefined;
-    this.generation += 1;
+    if (generation !== this.generation) {
+      // The owner disconnected or changed the client while Google was answering.
+      await revokeGoogleToken(this.http, refreshToken);
+      throw new GoogleConnectorError("authorization_expired", EXPIRED, 409);
+    }
+    this.supersede();
+    const connected = this.generation;
     await this.secrets.write("google.refresh_token", refreshToken);
     await this.updateSettings((current) => ({
       ...current,
       connection: { email, scopes, connected_at: new Date(this.now()).toISOString(), state: "connected" }
     }));
-    this.access = { token: accessToken, expiresAt: this.now() + expiresInSeconds * 1000 };
+    // Not kept if a disconnect arrived during the two writes; it runs next and removes what they stored.
+    if (connected === this.generation) {
+      this.access = { token: accessToken, expiresAt: this.now() + expiresInSeconds * 1000 };
+    }
     // A different account's old access is no longer needed. The same account's is left alone:
     // revoking it could end the access that was just granted.
     if (replaced) await revokeGoogleToken(this.http, replaced);
@@ -244,9 +277,13 @@ export class GoogleConnection {
   /** An access token for the connected account, refreshed when it is about to run out. */
   public accessToken(): Promise<string> {
     if (this.access && this.access.expiresAt - 60_000 > this.now()) return Promise.resolve(this.access.token);
-    this.refreshing ??= this.refresh().finally(() => {
-      this.refreshing = undefined;
-    });
+    if (!this.refreshing) {
+      const generation = this.generation;
+      const refreshing: Promise<string> = this.exclusive(() => this.refresh(generation)).finally(() => {
+        if (this.refreshing === refreshing) this.refreshing = undefined;
+      });
+      this.refreshing = refreshing;
+    }
     return this.refreshing;
   }
 
@@ -255,20 +292,37 @@ export class GoogleConnection {
     if (this.access?.token === token) this.access = undefined;
   }
 
-  /** Asks Google to end the access, then forgets the connection whether or not Google answered. */
-  public async disconnect(): Promise<{ revoked: boolean }> {
-    this.generation += 1;
-    this.access = undefined;
-    this.pending.clear();
-    const refreshToken = await this.secrets.read("google.refresh_token");
-    const revoked = refreshToken ? await revokeGoogleToken(this.http, refreshToken) : false;
-    await this.secrets.remove("google.refresh_token");
-    await this.updateSettings(({ connection: _connection, ...rest }) => rest);
-    return { revoked };
+  /** Forgets the connection, then asks Google to end the access. It is forgotten whether or not Google answers. */
+  public disconnect(): Promise<{ revoked: boolean }> {
+    this.supersede();
+    return this.exclusive(() => this.endConnection());
   }
 
-  private async refresh(): Promise<string> {
-    const generation = this.generation;
+  /** Cuts off everything under way: nothing started before this may store or return a token. */
+  private supersede(): void {
+    this.generation += 1;
+    this.access = undefined;
+    this.refreshing = undefined;
+    this.pending.clear();
+  }
+
+  /** Removes the token from this server first, so nothing can use it while Google is being asked to revoke it. */
+  private async endConnection(): Promise<{ revoked: boolean }> {
+    const refreshToken = await this.secrets.read("google.refresh_token");
+    await this.secrets.remove("google.refresh_token");
+    await this.updateSettings(({ connection: _connection, ...rest }) => rest);
+    this.access = undefined;
+    return { revoked: refreshToken ? await revokeGoogleToken(this.http, refreshToken) : false };
+  }
+
+  private exclusive<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(operation);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async refresh(generation: number): Promise<string> {
+    if (generation !== this.generation) throw new GoogleConnectorError("reconnect_needed", ENDED, 409);
     const settings = await this.settings.read();
     const clientSecret = await this.secrets.read("google.client_secret");
     const refreshToken = await this.secrets.read("google.refresh_token");
@@ -283,7 +337,8 @@ export class GoogleConnection {
       clientSecret,
       refreshToken
     });
-    if (generation !== this.generation) throw new GoogleConnectorError("reconnect_needed", RECONNECT, 409);
+    // Whatever Google answered belongs to a connection that has since ended, so it is dropped.
+    if (generation !== this.generation) throw new GoogleConnectorError("reconnect_needed", ENDED, 409);
     if (!refreshed.ok) {
       if (refreshed.failure === "invalid_grant") {
         // Only this answer means the token is dead. Anything else may pass, so the token is kept.

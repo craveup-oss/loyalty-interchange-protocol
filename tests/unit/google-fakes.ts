@@ -80,11 +80,14 @@ export class FakeGoogle {
   public readonly requests = { authorization: 0, token: 0, refresh: 0, revoke: 0, userinfo: 0, send: 0 };
   public readonly revoked: string[] = [];
   public lastAuthorization: URLSearchParams | undefined;
+  public readonly issuedAccessTokens: string[] = [];
+  public readonly issuedRefreshTokens: string[] = [];
 
   private readonly codes = new Map<string, { challenge: string; redirectUri: string; scope: string }>();
   private readonly refreshTokens = new Map<string, string>();
   private readonly accessTokens = new Map<string, { scope: string; expiresAt: number }>();
   private readonly hanging = new Set<ServerResponse>();
+  private readonly pauses = new Map<string, { reached: () => void; gate: Promise<void> }>();
   private server: Server | undefined;
   private origin = "";
 
@@ -136,11 +139,41 @@ export class FakeGoogle {
     return this.refreshTokens.has(token);
   }
 
+  /** Refresh tokens Google would still honour. */
+  public liveRefreshTokens(): string[] {
+    return [...this.refreshTokens.keys()];
+  }
+
+  public acceptsAccessToken(token: string): boolean {
+    return (this.accessTokens.get(token)?.expiresAt ?? 0) > Date.now();
+  }
+
+  /**
+   * Holds the next request to one endpoint after it has arrived, so a test can
+   * do something else while Google is "still answering".
+   */
+  public pause(path: "/token" | "/revoke"): { reached: Promise<void>; resume: () => void } {
+    let reached = (): void => undefined;
+    let resume = (): void => undefined;
+    const arrived = new Promise<void>((resolve) => { reached = resolve; });
+    const gate = new Promise<void>((resolve) => { resume = resolve; });
+    this.pauses.set(path, { reached, gate });
+    return { reached: arrived, resume };
+  }
+
   private async route(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", this.origin);
     if (request.method === "GET" && url.pathname === "/o/oauth2/v2/auth") return this.authorize(url, response);
-    if (request.method === "POST" && url.pathname === "/token") return this.token(await form(request), response);
-    if (request.method === "POST" && url.pathname === "/revoke") return this.revoke(await form(request), response);
+    if (request.method === "POST" && (url.pathname === "/token" || url.pathname === "/revoke")) {
+      const body = await form(request);
+      const pause = this.pauses.get(url.pathname);
+      if (pause) {
+        this.pauses.delete(url.pathname);
+        pause.reached();
+        await pause.gate;
+      }
+      return url.pathname === "/token" ? this.token(body, response) : this.revoke(body, response);
+    }
     if (request.method === "GET" && url.pathname === "/v1/userinfo") return this.userinfo(request, response);
     if (request.method === "POST" && url.pathname === "/gmail/v1/users/me/messages/send") {
       return this.send(request, response);
@@ -189,7 +222,10 @@ export class FakeGoogle {
         return json(response, 400, { error: "invalid_grant", error_description: "Bad Request" });
       }
       const refreshToken = `fake-refresh-${randomUUID()}`;
-      if (!this.omitRefreshToken) this.refreshTokens.set(refreshToken, code.scope);
+      if (!this.omitRefreshToken) {
+        this.refreshTokens.set(refreshToken, code.scope);
+        this.issuedRefreshTokens.push(refreshToken);
+      }
       return json(response, 200, {
         access_token: this.issueAccessToken(code.scope),
         expires_in: this.accessTokenLifetimeSeconds,
@@ -271,6 +307,7 @@ export class FakeGoogle {
 
   private issueAccessToken(scope: string): string {
     const token = `fake-access-${randomUUID()}`;
+    this.issuedAccessTokens.push(token);
     this.accessTokens.set(token, { scope, expiresAt: Date.now() + this.accessTokenLifetimeSeconds * 1000 });
     return token;
   }

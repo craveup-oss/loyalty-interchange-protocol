@@ -36,8 +36,10 @@ import { adminWrite, startAdminSession } from "./admin-api.js";
 import { Guests } from "./guests/Guests.js";
 import { OwnerHome } from "./home/OwnerHome.js";
 import { Marketing } from "./marketing/Marketing.js";
+import { sidebarFooter } from "./settings/about.js";
 import { Settings } from "./settings/Settings.js";
 import { sectionFromSearch } from "./settings/section-url.js";
+import { UpdateNotice } from "./settings/UpdateNotice.js";
 import { ConnectAi } from "./setup/ConnectAi.js";
 import { DraftReview } from "./setup/DraftReview.js";
 import { ProgramRulesForm } from "./setup/ProgramRulesForm.js";
@@ -1330,7 +1332,8 @@ export function App() {
           {snapshot.settings_available ? <button aria-current={view === "settings" ? "page" : undefined} className={view === "settings" ? "nav-end active" : "nav-end"} onClick={() => openView("settings")} title="Settings"><SettingsIcon size={17} /><span>Settings</span></button> : null}
         </nav>
         {snapshot.workspace?.needs_setup ? <button className="setup-link" onClick={() => setGuideOpen(true)} type="button"><Sparkles size={16} /><span>Set up my restaurant</span></button> : null}
-        <div className="sidebar-footer"><span className="environment-dot" />Local workspace</div>
+        {snapshot.update_notice ? <UpdateNotice notice={snapshot.update_notice} /> : null}
+        <div className="sidebar-footer"><span className="environment-dot" />{sidebarFooter(snapshot.product_version)}</div>
       </aside>
       <div className="workspace">
         <header className="topbar">

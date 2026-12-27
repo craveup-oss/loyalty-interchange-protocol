@@ -33,6 +33,8 @@ export interface SectionView {
 
 export interface SettingsView {
   revision: number;
+  /** Whether the person signed in may change settings: an owner or admin. */
+  can_edit: boolean;
   secret_storage: SecretStorage;
   sections: Record<string, SectionView>;
 }
@@ -45,6 +47,10 @@ export interface SectionChange {
 
 export interface SectionProps {
   section: SectionView;
+  /** Every section as the server sees it, for a section that mentions another. */
+  settings: SettingsView;
+  /** False for people who may look but not change. The shared controls already follow it. */
+  canEdit: boolean;
   secretStorage: SecretStorage;
   snapshot: AdminSnapshot;
   bootstrap: AdminBootstrap | undefined;
@@ -54,12 +60,21 @@ export interface SectionProps {
   run(action: string, input?: Record<string, unknown>): Promise<unknown>;
 }
 
+/** The groups Settings shows, in this order. A group with no section stays hidden. */
+export const SETTINGS_GROUPS = ["Writing", "Connected", "Your data · About"] as const;
+export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
+
 export interface SettingsEntry {
   id: string;
   label: string;
-  /** Heading the card sits under on the overview. */
-  group: string;
+  group: SettingsGroup;
+  /** One sentence under the section's heading saying what it is for. */
+  purpose: string;
   component: ComponentType<SectionProps>;
+  /** Fills the column beside the section with facts the owner should always see. */
+  side?: ComponentType<SectionProps>;
   /** Reads the section's status. Leave out to use the server's. */
   status?: (section: SectionView) => SectionStatus;
+  /** The few words under the name in the list. Leave out for the status line, or "Off". */
+  note?: (section: SectionView) => string;
 }

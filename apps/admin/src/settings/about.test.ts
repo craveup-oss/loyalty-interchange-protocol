@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
+  aboutNote,
+  aboutStatus,
   checkedLabel,
   databaseLine,
+  firstCheckWaits,
   formatBytes,
+  needsOpeningRecorded,
   secretKeyLine,
+  sidebarFooter,
   signInLine,
   telemetryLine,
-  updateSentence
+  updateSentence,
+  usageReportsNote
 } from "./about.js";
+import type { SectionView, SettingsView } from "./types.js";
 
 const now = new Date(2026, 11, 26, 18, 0);
 const at = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).toISOString();
@@ -32,7 +39,7 @@ describe("About wording", () => {
       latest_version: "0.4.0",
       release_url: "https://example.test/notes",
       newer: true
-    }, now)).toBe("Version 0.4.0 is available. You have 0.3.2. Checked yesterday at 9:05 AM.");
+    }, now)).toBe("Version 0.4.0 is out. You have 0.3.2. Checked yesterday at 9:05 AM.");
   });
 
   it("only reports the latest release when the two cannot be compared", () => {
@@ -81,7 +88,7 @@ describe("About wording", () => {
   it("says honestly whether usage reports are sent", () => {
     expect(telemetryLine({ enabled: false })).toBe("Off. OpenRegulars sends no usage reports.");
     expect(telemetryLine({ enabled: true, endpoint_host: "telemetry.example.test" })).toBe(
-      "On. At most once a day it sends an anonymous heartbeat to telemetry.example.test: a random install number, the Node.js version, the database kind and the list of features. Nothing about guests, orders or your restaurant."
+      "On. At most once a day this server sends an anonymous report to telemetry.example.test: a random install number, the Node.js version, the database kind and the list of features. Nothing about guests, orders or your restaurant."
     );
     expect(telemetryLine({
       enabled: true,
@@ -103,5 +110,100 @@ describe("About wording", () => {
     );
     expect(secretKeyLine({ available: false, source: "missing", message: "Set LIP_SECRET_KEY." })).toBe("Set LIP_SECRET_KEY.");
     expect(secretKeyLine({ available: false, source: "missing" })).toBe("Passwords and keys cannot be saved on this server yet.");
+  });
+
+  it("says why the usage reports switch cannot be changed here", () => {
+    expect(usageReportsNote({ enabled: false })).toBe(
+      "This is decided where the server is set up, so it cannot be changed here. It stays off unless whoever runs the server sets LIP_TELEMETRY_ENABLED and LIP_TELEMETRY_ENDPOINT."
+    );
+    expect(usageReportsNote({ enabled: true, endpoint_host: "telemetry.example.test" })).toBe(
+      "This is decided where the server is set up, so it cannot be changed here. Whoever runs the server can switch it off with LIP_TELEMETRY_ENABLED."
+    );
+  });
+});
+
+const section = (values: Record<string, unknown>, info: Record<string, unknown> = {}): SectionView => ({
+  values,
+  secrets: {},
+  status: { tone: "on", main: "OpenRegulars 0.3.2", quiet: "Not checked for updates yet" },
+  info: { version: "0.3.2", ...info }
+});
+
+describe("About on the overview and in the list", () => {
+  const check = (newer: boolean | undefined) => ({
+    checked_at: at(26, 3, 0),
+    latest_version: newer === false ? "0.3.2" : "0.4.0",
+    release_url: "https://example.test/notes",
+    ...(newer === undefined ? {} : { newer })
+  });
+
+  it("says when it last checked, in this browser's own time", () => {
+    expect(aboutStatus(section({ check_daily: true }, { update: check(false) }), now)).toEqual({
+      tone: "on",
+      main: "OpenRegulars 0.3.2",
+      quiet: "Up to date. Last checked today at 3:00 AM"
+    });
+  });
+
+  it("mentions a newer version quietly, never as something wrong", () => {
+    expect(aboutStatus(section({ check_daily: true }, { update: check(true) }), now)).toEqual({
+      tone: "on",
+      main: "OpenRegulars 0.3.2",
+      quiet: "Version 0.4.0 is out"
+    });
+    expect(aboutStatus(section({ check_daily: true }, { update: check(undefined) }), now).quiet)
+      .toBe("The latest release is 0.4.0");
+  });
+
+  it("says whether it checks by itself before the first check", () => {
+    expect(aboutStatus(section({ check_daily: true }), now).quiet).toBe("Checks for updates daily");
+    expect(aboutStatus(section({ check_daily: false }), now).quiet).toBe("Not checking for updates");
+  });
+
+  it("shows the version as the short note", () => {
+    expect(aboutNote(section({}))).toBe("v0.3.2");
+    expect(aboutNote(section({}, { version: "unknown" }))).toBe("Version unknown");
+  });
+});
+
+describe("the first automatic check", () => {
+  const opened = at(26, 12, 0);
+
+  it("waits a day after Settings is first opened, and About says so until then", () => {
+    expect(firstCheckWaits({ check_daily: true }, now)).toBe(true);
+    expect(firstCheckWaits({ check_daily: true, settings_opened_at: opened }, new Date(2026, 11, 27, 11, 59))).toBe(true);
+    expect(firstCheckWaits({ check_daily: true, settings_opened_at: opened }, new Date(2026, 11, 27, 12, 0))).toBe(false);
+  });
+
+  it("has nothing to wait for when the daily check is off", () => {
+    expect(firstCheckWaits({ check_daily: false }, now)).toBe(false);
+  });
+
+  it("is recorded once, by someone who may change settings", () => {
+    const view = (canEdit: boolean, values: Record<string, unknown>): SettingsView => ({
+      revision: 0,
+      can_edit: canEdit,
+      secret_storage: { available: true, source: "key_file" },
+      sections: { about: section(values) }
+    });
+
+    expect(needsOpeningRecorded(view(true, { check_daily: true }))).toBe(true);
+    expect(needsOpeningRecorded(view(false, { check_daily: true }))).toBe(false);
+    expect(needsOpeningRecorded(view(true, { check_daily: true, settings_opened_at: opened }))).toBe(false);
+    expect(needsOpeningRecorded({ ...view(true, {}), sections: {} })).toBe(false);
+  });
+});
+
+describe("sidebar footer", () => {
+  it("names the version of a self-hosted server", () => {
+    expect(sidebarFooter("0.3.2")).toBe("Self-hosted · v0.3.2");
+  });
+
+  it("never prints a version it does not know", () => {
+    expect(sidebarFooter("unknown")).toBe("Self-hosted");
+  });
+
+  it("keeps the old words where the server says nothing about a version", () => {
+    expect(sidebarFooter(undefined)).toBe("Local workspace");
   });
 });

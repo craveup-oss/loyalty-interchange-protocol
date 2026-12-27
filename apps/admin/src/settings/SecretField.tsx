@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from "react";
 import { messageOf } from "../admin-api.js";
 import { SaveNote } from "./SaveNote.js";
 import type { SaveState } from "./autosave.js";
+import { useCanEdit } from "./can-edit.js";
 import { secretSummary } from "./secret-state.js";
 import type { SecretState, SecretStorage } from "./types.js";
 
@@ -22,7 +23,8 @@ export function SecretField({ label, hint, state, storage, onSave }: {
   const [text, setText] = useState("");
   const [replacing, setReplacing] = useState(false);
   const [saving, setSaving] = useState<SaveState>({ phase: "idle" });
-  const entering = summary.canEnter && (!summary.saved || replacing);
+  const canEdit = useCanEdit();
+  const entering = canEdit && summary.canEnter && (!summary.saved || replacing);
 
   async function commit(value: string | null) {
     setSaving({ phase: "saving" });
@@ -60,7 +62,7 @@ export function SecretField({ label, hint, state, storage, onSave }: {
           {replacing ? <button className="home-link" onClick={() => { setReplacing(false); setText(""); }} type="button">Cancel</button> : null}
         </div>
       ) : null}
-      {summary.saved && !replacing ? (
+      {canEdit && summary.saved && !replacing ? (
         <div className="settings-secret-entry">
           <button className="home-secondary" onClick={() => setReplacing(true)} type="button">Replace</button>
           <button className="home-link" disabled={saving.phase === "saving"} onClick={() => void commit(null)} type="button">Remove</button>

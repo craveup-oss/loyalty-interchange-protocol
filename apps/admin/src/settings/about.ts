@@ -1,5 +1,15 @@
 import { formatNumber } from "../format.js";
-import type { SecretStorage } from "./types.js";
+import type { SecretStorage, SectionStatus, SectionView, SettingsView } from "./types.js";
+
+export const ABOUT_SECTION_ID = "about";
+/** The AI provider section, once it exists: About lists what it is set to. */
+export const AI_SECTION_ID = "ai";
+
+/** What About keeps on the server, as far as the browser uses it. */
+export interface AboutValues {
+  check_daily?: boolean;
+  settings_opened_at?: string;
+}
 
 export interface AboutUpdate {
   checked_at: string;
@@ -40,7 +50,7 @@ export function updateSentence(version: string, update: AboutUpdate | undefined,
   const checked = `Checked ${checkedLabel(update.checked_at, now)}.`;
   if (update.newer === undefined) return `The latest release is ${update.latest_version}. ${checked}`;
   return update.newer
-    ? `Version ${update.latest_version} is available. You have ${version}. ${checked}`
+    ? `Version ${update.latest_version} is out. You have ${version}. ${checked}`
     : `You have ${version}, the latest. ${checked}`;
 }
 
@@ -74,7 +84,51 @@ export function telemetryLine(telemetry: AboutInfo["telemetry"]): string {
   const sent = telemetry.last_sent_at
     ? ` Last sent ${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(telemetry.last_sent_at))}.`
     : "";
-  return `On. At most once a day it sends an anonymous heartbeat to ${telemetry.endpoint_host ?? "the address set on the server"}: a random install number, the Node.js version, the database kind and the list of features. Nothing about guests, orders or your restaurant.${sent}`;
+  return `On. At most once a day this server sends an anonymous report to ${telemetry.endpoint_host ?? "the address set on the server"}: a random install number, the Node.js version, the database kind and the list of features. Nothing about guests, orders or your restaurant.${sent}`;
+}
+
+/** Usage reports are switched by the server's environment, never from Settings. */
+export function usageReportsNote(telemetry: AboutInfo["telemetry"]): string {
+  const fixed = "This is decided where the server is set up, so it cannot be changed here.";
+  return telemetry?.enabled
+    ? `${fixed} Whoever runs the server can switch it off with LIP_TELEMETRY_ENABLED.`
+    : `${fixed} It stays off unless whoever runs the server sets LIP_TELEMETRY_ENABLED and LIP_TELEMETRY_ENDPOINT.`;
+}
+
+/** The overview card: the server's words, with the last check in this browser's time. */
+export function aboutStatus(section: SectionView, now: Date = new Date()): SectionStatus {
+  const { update } = (section.info ?? {}) as AboutInfo;
+  const daily = (section.values as AboutValues).check_daily !== false;
+  const quiet = !update
+    ? daily ? "Checks for updates daily" : "Not checking for updates"
+    : update.newer === undefined
+      ? `The latest release is ${update.latest_version}`
+      : update.newer
+        ? `Version ${update.latest_version} is out`
+        : `Up to date. Last checked ${checkedLabel(update.checked_at, now)}`;
+  return { tone: section.status.tone, main: section.status.main, quiet };
+}
+
+export function aboutNote(section: SectionView): string {
+  const { version } = (section.info ?? {}) as AboutInfo;
+  return version && version !== "unknown" ? `v${version}` : "Version unknown";
+}
+
+/** True until a day after Settings was first opened: no automatic check has been possible yet. */
+export function firstCheckWaits(values: AboutValues, now: Date): boolean {
+  if (values.check_daily === false) return false;
+  return !values.settings_opened_at || now.getTime() - Date.parse(values.settings_opened_at) < DAY_MS;
+}
+
+/** The server waits for this before it ever checks for updates by itself. */
+export function needsOpeningRecorded(settings: SettingsView): boolean {
+  const about = settings.sections[ABOUT_SECTION_ID];
+  return settings.can_edit && about !== undefined && !(about.values as AboutValues).settings_opened_at;
+}
+
+export function sidebarFooter(version: string | undefined): string {
+  if (version === undefined) return "Local workspace";
+  return version === "unknown" ? "Self-hosted" : `Self-hosted · v${version}`;
 }
 
 export function secretKeyLine(storage: SecretStorage): string {

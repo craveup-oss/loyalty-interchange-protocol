@@ -1,53 +1,132 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useReducer, useState, type MouseEvent, type ReactNode } from "react";
+import { Settings as SettingsIcon } from "lucide-react";
 import { messageOf } from "../admin-api.js";
 import type { AdminBootstrap, AdminSnapshot } from "../types.js";
-import { settingsOverview, type OverviewSection } from "./overview.js";
+import { ABOUT_SECTION_ID, needsOpeningRecorded } from "./about.js";
+import { SettingsCanEdit } from "./can-edit.js";
+import { problemsHeading, settingsOverview, stateWord, type OverviewSection, type SettingsOverview } from "./overview.js";
+import { initialPageSave, pageSaveLabel, pageSaveReducer } from "./page-save.js";
 import { settingsRegistry } from "./registry.js";
-import { sectionFromSearch, showSectionInAddress } from "./section-url.js";
+import { searchWithSection, sectionFromSearch, showSectionInAddress } from "./section-url.js";
 import { loadSettings, runSectionAction, saveSection } from "./settings-api.js";
 import type { SectionChange, SectionView, SettingsEntry, SettingsTone, SettingsView } from "./types.js";
 
-const toneWords: Record<SettingsTone, string> = { on: "Working", attention: "Needs a look", off: "Off" };
+type Open = (id: string | undefined) => void;
 
-function Tone({ tone }: { tone: SettingsTone }) {
-  return <span className={`settings-tone ${tone}`}><span className="visually-hidden">{toneWords[tone]}</span></span>;
+function Dot({ tone }: { tone: SettingsTone }) {
+  return <span className={`settings-dot ${tone}`}><span className="visually-hidden">{stateWord(tone)}:</span></span>;
 }
 
-function OpenSection({ entry, section, settings, snapshot, bootstrap, onSection }: {
+/** A real link, so a section opens in a new tab too; a plain click stays on the page. */
+function SectionLink({ id, open, className, current, children }: {
+  id: string | undefined;
+  open: Open;
+  className?: string;
+  current?: boolean;
+  children: ReactNode;
+}) {
+  function follow(event: MouseEvent) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    open(id);
+  }
+  return (
+    <a aria-current={current ? "page" : undefined} className={className} href={searchWithSection(window.location.search, id ?? "overview")} onClick={follow}>
+      {children}
+    </a>
+  );
+}
+
+function Overview({ overview, open }: { overview: SettingsOverview; open: Open }) {
+  return (
+    <div className="settings-overview">
+      {overview.groups.map((group) => (
+        <section aria-label={group.label} key={group.label}>
+          <h2 className="settings-group">{group.label}</h2>
+          <ul className="settings-cards">
+            {group.sections.map((section) => (
+              <li key={section.id}>
+                <SectionLink className="settings-link-card" id={section.id} open={open}>
+                  <span className="settings-card-top">
+                    <strong>{section.label}</strong>
+                    <span className={`settings-state ${section.status.tone}`}>{stateWord(section.status.tone)}</span>
+                  </span>
+                  <span className="settings-card-main">{section.status.main}</span>
+                  {section.status.quiet ? <span className="settings-card-quiet">{section.status.quiet}</span> : null}
+                </SectionLink>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function SectionList({ overview, current, open }: { overview: SettingsOverview; current: string; open: Open }) {
+  return (
+    <nav aria-label="Settings sections" className="settings-list">
+      <SectionLink id={undefined} open={open}>Overview</SectionLink>
+      {overview.groups.map((group) => (
+        <Fragment key={group.label}>
+          <p>{group.label}</p>
+          {group.sections.map((section) => (
+            <SectionLink current={section.id === current} id={section.id} key={section.id} open={open}>
+              <Dot tone={section.status.tone} />
+              <span><strong>{section.label}</strong><small>{section.note}</small></span>
+            </SectionLink>
+          ))}
+        </Fragment>
+      ))}
+    </nav>
+  );
+}
+
+function OpenSection({ entry, settings, snapshot, bootstrap, onSection, onSave }: {
   entry: SettingsEntry;
-  section: OverviewSection;
   settings: SettingsView;
   snapshot: AdminSnapshot;
   bootstrap: AdminBootstrap | undefined;
   onSection: (id: string, revision: number, next: SectionView) => void;
+  onSave: (type: "started" | "saved" | "failed") => void;
 }) {
-  const Component = entry.component;
+  // Every save a section makes goes through here, so the page's one indicator follows them all.
   const save = useCallback(async (change: SectionChange) => {
-    const saved = await saveSection(entry.id, change);
-    onSection(entry.id, saved.revision, saved.section);
-    return saved.section;
-  }, [entry.id, onSection]);
+    onSave("started");
+    try {
+      const saved = await saveSection(entry.id, change);
+      onSection(entry.id, saved.revision, saved.section);
+      onSave("saved");
+      return saved.section;
+    } catch (cause) {
+      onSave("failed");
+      throw cause;
+    }
+  }, [entry.id, onSection, onSave]);
   const run = useCallback(async (action: string, input?: Record<string, unknown>) => {
     const outcome = await runSectionAction(entry.id, action, input);
     onSection(entry.id, outcome.revision, outcome.section);
     return outcome.result;
   }, [entry.id, onSection]);
+  const props = {
+    bootstrap,
+    canEdit: settings.can_edit,
+    run,
+    save,
+    secretStorage: settings.secret_storage,
+    section: settings.sections[entry.id]!,
+    settings,
+    snapshot
+  };
   return (
-    <section aria-labelledby="settings-section" className="home-card settings-section">
-      <div className="home-card-heading">
+    <>
+      <section aria-labelledby="settings-section" className="settings-section">
         <h2 id="settings-section">{entry.label}</h2>
-        <p className="settings-status"><Tone tone={section.status.tone} />{section.status.main}</p>
-      </div>
-      <Component
-        bootstrap={bootstrap}
-        run={run}
-        save={save}
-        secretStorage={settings.secret_storage}
-        section={settings.sections[entry.id]!}
-        snapshot={snapshot}
-      />
-    </section>
+        <p className="settings-purpose">{entry.purpose}</p>
+        <entry.component {...props} />
+      </section>
+      {entry.side ? <div className="settings-side"><entry.side {...props} /></div> : null}
+    </>
   );
 }
 
@@ -55,6 +134,8 @@ export function Settings({ snapshot, bootstrap }: { snapshot: AdminSnapshot; boo
   const [settings, setSettings] = useState<SettingsView>();
   const [error, setError] = useState("");
   const [opened, setOpened] = useState(() => sectionFromSearch(window.location.search));
+  const [pageSave, reportSave] = useReducer(pageSaveReducer, initialPageSave);
+  const onSave = useCallback((type: "started" | "saved" | "failed") => reportSave({ type }), []);
 
   const load = useCallback(async () => {
     setError("");
@@ -66,11 +147,29 @@ export function Settings({ snapshot, bootstrap }: { snapshot: AdminSnapshot; boo
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  const onSection = useCallback((id: string, revision: number, next: SectionView) => {
+    setSettings((previous) => previous && {
+      ...previous,
+      revision,
+      sections: { ...previous.sections, [id]: next }
+    });
+  }, []);
+
+  // The server never checks for updates by itself until this has been recorded.
+  // If recording fails it simply keeps not checking, so there is nothing to tell the owner.
+  const unrecorded = settings !== undefined && needsOpeningRecorded(settings);
+  useEffect(() => {
+    if (!unrecorded) return;
+    runSectionAction(ABOUT_SECTION_ID, "opened")
+      .then((outcome) => onSection(ABOUT_SECTION_ID, outcome.revision, outcome.section))
+      .catch(() => undefined);
+  }, [unrecorded, onSection]);
+
   const overview = useMemo(
     () => settings ? settingsOverview(settingsRegistry, settings) : undefined,
     [settings]
   );
-  const sections = overview?.groups.flatMap((group) => group.sections) ?? [];
+  const sections: OverviewSection[] = overview?.groups.flatMap((group) => group.sections) ?? [];
   const current = sections.find(({ id }) => id === opened);
   const entry = settingsRegistry.find(({ id }) => id === current?.id);
 
@@ -81,77 +180,57 @@ export function Settings({ snapshot, bootstrap }: { snapshot: AdminSnapshot; boo
     return () => showSectionInAddress(undefined);
   }, [shown]);
 
-  const onSection = useCallback((id: string, revision: number, next: SectionView) => {
-    setSettings((previous) => previous && {
-      ...previous,
-      revision,
-      sections: { ...previous.sections, [id]: next }
-    });
-  }, []);
-
+  const canEdit = settings?.can_edit !== false;
+  const label = pageSaveLabel(pageSave);
   return (
-    <div className="home settings">
-      <header>
-        <h1>Settings</h1>
-        {overview ? <p className="home-lead">{overview.lead}</p> : null}
-      </header>
-      {error ? (
-        <p className="marketing-notice failed" role="alert">
-          {error} <button className="home-link" onClick={() => void load()} type="button">Try again</button>
-        </p>
-      ) : null}
-      {overview && overview.problems.length > 0 ? (
-        <ul aria-label="Things that need your attention" className="settings-problems">
-          {overview.problems.map((problem) => (
-            <li key={problem.id}>
-              <span><strong>{problem.label}.</strong> {problem.message} {problem.fix}</span>
-              {problem.id === current?.id ? null : (
-                <button className="home-secondary" onClick={() => setOpened(problem.id)} type="button">Open {problem.label}</button>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {overview && settings ? (
-        <div className="settings-layout">
-          <nav aria-label="Settings sections" className="settings-list">
-            <button aria-current={current ? undefined : "page"} onClick={() => setOpened(undefined)} type="button">Overview</button>
-            {overview.groups.map((group) => (
-              <Fragment key={group.label}>
-                <p>{group.label}</p>
-                {group.sections.map((section) => (
-                  <button aria-current={section.id === current?.id ? "page" : undefined} key={section.id} onClick={() => setOpened(section.id)} type="button">
-                    <Tone tone={section.status.tone} />{section.label}
-                  </button>
-                ))}
-              </Fragment>
-            ))}
-          </nav>
-          <div className="settings-main">
-            {current && entry ? (
-              <>
-                <button className="home-link settings-back" onClick={() => setOpened(undefined)} type="button"><ArrowLeft aria-hidden="true" size={15} />All settings</button>
-                <OpenSection bootstrap={bootstrap} entry={entry} onSection={onSection} section={current} settings={settings} snapshot={snapshot} />
-              </>
-            ) : overview.groups.map((group) => (
-              <section aria-label={group.label} key={group.label}>
-                <h2 className="settings-group">{group.label}</h2>
-                <ul className="settings-cards">
-                  {group.sections.map((section) => (
-                    <li key={section.id}>
-                      <button className="home-card" onClick={() => setOpened(section.id)} type="button">
-                        <span className="settings-card-name"><Tone tone={section.status.tone} />{section.label}</span>
-                        <strong>{section.status.main}</strong>
-                        {section.status.quiet ? <span>{section.status.quiet}</span> : null}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
+    <SettingsCanEdit.Provider value={canEdit}>
+      <div className="home settings">
+        <header className="settings-header">
+          <div>
+            <nav aria-label="Breadcrumb" className="settings-crumbs">
+              <ol>
+                <li>{current ? <SectionLink id={undefined} open={setOpened}>Settings</SectionLink> : <span aria-current="page">Settings</span>}</li>
+                {current ? <li aria-current="page">{current.label}</li> : null}
+              </ol>
+            </nav>
+            <h1><SettingsIcon aria-hidden="true" size={30} strokeWidth={1.6} />Settings</h1>
+            <p className="home-lead">
+              {canEdit
+                ? "This is your own server. Every change you make here saves by itself."
+                : "This is your restaurant's own server. Only an owner or admin can change these settings, so you can look but not change them."}
+            </p>
           </div>
-        </div>
-      ) : null}
-    </div>
+          {settings && canEdit ? (
+            <p className={`settings-page-save${label === "Could not save" ? " failed" : ""}`} role="status">{label}</p>
+          ) : null}
+        </header>
+        {error ? (
+          <p className="marketing-notice failed" role="alert">
+            {error} <button className="home-link" onClick={() => void load()} type="button">Try again</button>
+          </p>
+        ) : null}
+        {overview && overview.problems.length > 0 ? (
+          <section aria-labelledby="settings-problems" className="settings-problems">
+            <h2 id="settings-problems">{problemsHeading(overview.problems.length)}</h2>
+            <ul>
+              {overview.problems.map((problem) => (
+                <li key={problem.id}>
+                  <span><strong>{problem.label}.</strong> {problem.message} {problem.fix}</span>
+                  {problem.id === current?.id ? null : (
+                    <SectionLink id={problem.id} open={setOpened}>Open {problem.label}</SectionLink>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+        {overview && settings ? current && entry ? (
+          <div className={entry.side ? "settings-layout with-side" : "settings-layout"}>
+            <SectionList current={current.id} open={setOpened} overview={overview} />
+            <OpenSection bootstrap={bootstrap} entry={entry} key={entry.id} onSave={onSave} onSection={onSection} settings={settings} snapshot={snapshot} />
+          </div>
+        ) : <Overview open={setOpened} overview={overview} /> : null}
+      </div>
+    </SettingsCanEdit.Provider>
   );
 }

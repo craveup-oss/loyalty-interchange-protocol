@@ -466,6 +466,10 @@ export interface AdminSnapshot {
   };
   /** True when this server has the Settings API. */
   settings_available?: boolean;
+  /** The server's version, on servers that have Settings. */
+  product_version?: string;
+  /** Present only while a newer version is out and nobody has pressed "Not now". */
+  update_notice?: { latest_version: string; release_url: string };
   members: AdminMember[];
   ledger: LedgerEntry[];
   issued_rewards: Array<{

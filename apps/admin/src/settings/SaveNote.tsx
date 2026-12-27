@@ -1,10 +1,10 @@
 import type { SaveState } from "./autosave.js";
 
-/** The visible "Saved" or "Could not save" beside controls that save on their own. */
+/**
+ * Says why a switch or choice went back to what it was. That a save is under
+ * way, or worked, is shown once for the whole page in its header.
+ */
 export function SaveNote({ state }: { state: SaveState }) {
-  if (state.phase === "idle") return null;
-  if (state.phase === "failed") {
-    return <p className="settings-save failed" role="alert">Could not save. {state.message}</p>;
-  }
-  return <p className="settings-save" role="status">{state.phase === "saving" ? "Saving…" : "Saved"}</p>;
+  if (state.phase !== "failed") return null;
+  return <p className="settings-save failed" role="alert">Could not save. {state.message}</p>;
 }

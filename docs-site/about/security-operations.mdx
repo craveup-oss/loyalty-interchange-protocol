@@ -29,7 +29,9 @@ until you copy them elsewhere. A backup can need free space of up to three
 times the database's size while it is made. `lip backup restore` works only on a stopped
 server, asks you to type `restore` first (or takes `--yes` in a script), keeps
 the database it replaces, and loses anything earned or redeemed after the
-backup. Backups made before a guest was erased keep that guest until they age
+backup. It also undoes every marketing opt-out made since the backup, and can
+send a waiting message twice, so follow the restore steps in the full document.
+Backups made before a guest was erased keep that guest until they age
 out. Postgres installs use the database's own backups.
 
 See the complete [security and operations document on GitHub](https://github.com/craveup-oss/openregulars/blob/main/docs/security-and-operations.md).

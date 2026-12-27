@@ -24,7 +24,7 @@ function workspace(): WorkspaceClient {
 
 export function createLipMcpServer(): McpServer {
   const server = new McpServer(
-    { name: "lip", version: "0.3.2" },
+    { name: "lip", version: "0.4.0" },
     {
       instructions: [
         "OpenRegulars MCP server.",

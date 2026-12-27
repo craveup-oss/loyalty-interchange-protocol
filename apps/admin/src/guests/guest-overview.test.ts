@@ -49,6 +49,9 @@ describe("overviewGuests", () => {
     expect(only(snapshot([guest("ana", 1)], [], consent(true))).marketingConsent).toBe(true);
     expect(only(snapshot([guest("ana", 1)], [], consent(false))).marketingConsent).toBe(false);
     expect(only(snapshot([guest("ana", 1)], [])).marketingConsent).toBeUndefined();
+    // Guests who join at checkout carry it on the member record.
+    expect(only(snapshot([guest("ana", 1, { attributes: { marketing_consent: true } })], [])).marketingConsent).toBe(true);
+    expect(only(snapshot([guest("ana", 1, { attributes: { marketing_consent: true } })], [], consent(false))).marketingConsent).toBe(false);
   });
 
   it("uses the imported name when the member record has none, here and on the home screen", () => {

@@ -57,7 +57,8 @@ export function WriteToGuests({ group, restaurant, onOpenGuest, children }: {
               );
             })}
           </ul>
-          {reachable.length < guests.length ? <p className="home-note">Guests without permission are left out of the email. You can still say hello when they visit.</p> : null}
+          {reachable.length > 0 ? <p className="home-note">If someone asks you to stop, open their name and press Stop marketing.</p> : null}
+        {reachable.length < guests.length ? <p className="home-note">Guests without permission are left out of the email. You can still say hello when they visit.</p> : null}
         </section>
         {children}
       </div>

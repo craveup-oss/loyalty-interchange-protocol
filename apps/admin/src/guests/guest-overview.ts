@@ -30,12 +30,13 @@ function overviewOf(member: AdminMember, visits: Visit[], snapshot: AdminSnapsho
   const affordable = snapshot.program.rewards
     .filter(({ cost }) => cost.unit === member.balance.unit && cost.amount <= member.balance.available)
     .map(({ name }) => name);
+  const consent = profile?.consent.marketing ?? attributes?.marketing_consent;
   const email = typeof attributes?.email === "string" ? attributes.email : profile?.email;
   return {
     member,
     name: guestName(member.member, snapshot),
     ...(email ? { email } : {}),
-    ...(profile ? { marketingConsent: profile.consent.marketing } : {}),
+    ...(typeof consent === "boolean" ? { marketingConsent: consent } : {}),
     visits: visits.length,
     ...(first && last ? { firstVisitAt: new Date(first.at).toISOString(), lastVisitAt: new Date(last.at).toISOString() } : {}),
     ...(first && last && visits.length > 1 ? { usualGapDays: Math.max(1, Math.round((last.at - first.at) / DAY / (visits.length - 1))) } : {}),

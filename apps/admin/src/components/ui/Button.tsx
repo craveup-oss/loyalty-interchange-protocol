@@ -18,7 +18,7 @@ export function CommandButton({
       className={classNames(
         variant === "text"
           ? "text-command inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-gray-700 transition hover:bg-gray-100 hover:text-gray-950"
-          : "primary-command inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-gray-900 px-4 text-sm font-medium text-white transition hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-gray-400 disabled:pointer-events-none disabled:opacity-60",
+          : "primary-command inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-white transition focus:outline-none focus:ring-2 focus:ring-gray-400 disabled:pointer-events-none disabled:opacity-60",
         className
       )}
       {...props}

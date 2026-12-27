@@ -28,6 +28,13 @@
   --text-font: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Every page wears the same colors, including the ones before the dashboard. */
+.primary-command:hover { background: var(--seaweed-hover); }
+:is(.setup-page, .login-page, .loading-page) { accent-color: var(--seaweed); background: var(--page); color: var(--ink); font-family: var(--text-font); }
+.setup-page .brand-mark { background: var(--seaweed); }
+:is(.setup-card, .auth-card) h1 { font-family: var(--display); font-weight: 460; letter-spacing: -.01em; }
+.setup-card h1 { font-size: 30px; }
+
 .app-shell { background: var(--page); color: var(--ink); font-family: var(--text-font); }
 .app-shell .sidebar { background: var(--shell); border-color: var(--line); }
 .sidebar .sidebar-brand .brand-mark { background: var(--seaweed); }

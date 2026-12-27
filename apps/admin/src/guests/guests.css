@@ -59,11 +59,19 @@
 .guest-advice.reward-ready { background: var(--mint-soft); }
 .guest-contact .home-secondary { min-height: 38px; }
 .guest-contact .guest-note { margin-top: 8px; }
+.guest-permission { align-items: center; background: var(--page); border-radius: 10px; display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; padding: 10px 14px; }
+.guest-permission p { flex: 1 1 150px; margin: 0; }
+.guest-permission .home-link { margin: 0; }
+.guest-permission .guest-error { color: #7a3315; flex-basis: 100%; }
 .guest-facts { margin: 0; }
 .guest-facts div, .guest-history li { align-items: baseline; border-top: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between; padding: 9px 0; }
 .guest-facts dt, .guest-history time { color: var(--ink-soft); flex-shrink: 0; }
 .guest-facts dd { font-weight: 500; margin: 0; text-align: right; }
 
+/* Beside the details there is room for either the last visit or the tag, and the details repeat the visit. */
+@media (max-width: 1320px) {
+  .guests.has-detail :is(th, td):nth-child(3) { display: none; }
+}
 @media (max-width: 1050px) {
   .guests.has-detail .guests-layout { grid-template-columns: minmax(0, 1fr); }
   .guests.has-detail .guests-list, .guests.has-detail > header, .guest-detail .guest-close { display: none; }

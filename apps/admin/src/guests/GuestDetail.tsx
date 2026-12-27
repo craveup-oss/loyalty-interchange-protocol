@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Copy, X } from "lucide-react";
+import { adminWrite, messageOf } from "../admin-api.js";
 import { formatDate, formatNumber, percentage } from "../format.js";
 import { IconButton } from "../components/ui/index.js";
 import type { AdminSnapshot } from "../types.js";
@@ -10,8 +11,36 @@ import { amountOf, describeEntry } from "./ledger-words.js";
 const ENTRIES_SHOWN = 6;
 
 function consentNote({ marketingConsent }: GuestOverview): string {
-  if (marketingConsent === undefined) return "No marketing permission on record. Check before sending offers.";
+  if (marketingConsent === undefined) return "No marketing permission on record. Ask before sending offers.";
   return marketingConsent ? "Agreed to marketing messages." : "No permission for marketing messages.";
+}
+
+function Permission({ guest, onChanged }: { guest: GuestOverview; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const { member_id: memberId, status } = guest.member.member;
+  const agreed = guest.marketingConsent === true;
+
+  async function change() {
+    setBusy(true);
+    setError("");
+    try {
+      await adminWrite("/admin/api/v1/members/consent", "POST", { member_id: memberId, marketing: !agreed });
+      await onChanged();
+    } catch (cause) {
+      setError(messageOf(cause, "That was not saved. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="guest-permission">
+      <p role="status">{consentNote(guest)}</p>
+      {status === "closed" ? null : <button className="home-link" disabled={busy} onClick={() => void change()} type="button">{agreed ? "Stop marketing" : "Guest said yes"}</button>}
+      {error ? <p className="guest-error" role="alert">{error}</p> : null}
+    </div>
+  );
 }
 
 function Contact({ guest }: { guest: GuestOverview }) {
@@ -31,7 +60,7 @@ function Contact({ guest }: { guest: GuestOverview }) {
       <button className="home-secondary" onClick={() => void copy()} type="button">
         {copied === "yes" ? <Check aria-hidden="true" size={16} /> : <Copy aria-hidden="true" size={16} />}{copied === "yes" ? "Email copied" : "Copy email"}
       </button>
-      <p className="guest-note" role="status">{copied === "failed" ? `Could not copy. The address is ${email}` : consentNote(guest)}</p>
+      {copied === "failed" ? <p className="guest-note" role="status">Could not copy. The address is {email}</p> : null}
     </div>
   );
 }
@@ -52,10 +81,11 @@ function Tier({ guest, snapshot }: { guest: GuestOverview; snapshot: AdminSnapsh
   );
 }
 
-export function GuestDetail({ guest, snapshot, at, onClose }: {
+export function GuestDetail({ guest, snapshot, at, onChanged, onClose }: {
   guest: GuestOverview;
   snapshot: AdminSnapshot;
   at: Date;
+  onChanged: () => Promise<void>;
   onClose: () => void;
 }) {
   const [all, setAll] = useState(false);
@@ -78,6 +108,7 @@ export function GuestDetail({ guest, snapshot, at, onClose }: {
       <div className={`guest-advice ${advice.tone ?? ""}`}><strong>{advice.title}</strong><p>{advice.detail}</p></div>
       {guest.next ? <div className="guest-card"><GuestProgress have={guest.next.have} large={guest.next.name} need={guest.next.need} unit={member.balance.unit} /></div> : null}
       <Contact guest={guest} />
+      <Permission guest={guest} onChanged={onChanged} />
 
       <dl className="guest-facts">
         <div><dt>Visits</dt><dd>{formatNumber(guest.visits)}</dd></div>

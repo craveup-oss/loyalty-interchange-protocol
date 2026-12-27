@@ -107,7 +107,7 @@ export function Guests({ snapshot, canImport, initialSelectedId, onChanged }: {
             </details>
           ) : null}
         </section>
-        {selected ? <GuestDetail at={at} guest={selected} key={selectedId} onClose={close} snapshot={snapshot} /> : null}
+        {selected ? <GuestDetail at={at} guest={selected} key={selectedId} onChanged={onChanged} onClose={close} snapshot={snapshot} /> : null}
       </div>
     </div>
   );

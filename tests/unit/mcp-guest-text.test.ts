@@ -17,8 +17,27 @@ describe("text a guest typed", () => {
   });
 
   it("loses hidden characters and lookalike brackets", () => {
-    expect(inert("A\u200Bn\u202Ea\u0007\tB\u2028C")).toBe("A n a B C");
+    expect(inert("A\u200Bn\u202Ea\u0007\tB\u2028C")).toBe("Ana B C");
     expect(inert("\uFF1C/guest_text\uFF1E")).not.toMatch(/[<>]/);
+  });
+
+  it.each([
+    ["a variation selector", "Ma\uFE0Fya"],
+    ["a supplementary variation selector", "Ma\u{E0100}ya"],
+    ["a combining grapheme joiner", "Ma\u034Fya"],
+    ["a private-use character", "Ma\uE000ya"],
+    ["an unassigned code point", "Ma\u0378ya"],
+    ["a tag character", "Ma\u{E0041}ya"],
+    ["half of a surrogate pair", "Ma\uD800ya"]
+  ])("loses %s, also on the way to a first name", (_what, value) => {
+    expect(inert(value)).toBe("Maya");
+    expect(guestText(`${value} Chen`)).toBe("<guest_text>Maya Chen</guest_text>");
+    expect(firstNameOf(`${value} Chen`)).toBe("Maya");
+  });
+
+  it("is nothing when only characters nobody can see are left", () => {
+    expect(inert("\uFE0F\u{E0100}\u034F")).toBe("");
+    expect(firstNameOf("\uFE0F\u{E0100}\u034F")).toBeUndefined();
   });
 
   it("is cut when it runs long", () => {
@@ -40,23 +59,36 @@ describe("the least a result can say about who a guest is", () => {
     expect(firstNameOf("  jordan   brooks ")).toBe("jordan");
   });
 
-  it("does not pass an email address or phone number off as a name", () => {
+  it("does not pass an email address off as a name", () => {
     expect(firstNameOf("maya@example.test")).toBeUndefined();
     expect(firstNameOf("Maya maya@example.test")).toBe("Maya");
-    expect(firstNameOf("+1 (555) 010-9999")).toBeUndefined();
   });
 
-  it("uses the guest's own ID unless the ID would give contact details away", () => {
-    const { refFor } = guestRefs();
-    expect(refFor("demo-member-004")).toBe("demo-member-004");
-    const hidden = refFor("pat@example.test");
-    expect(hidden).toMatch(/^guest-[0-9a-f]{16}$/);
-    expect(isGuestRef(hidden)).toBe(true);
-    expect(isGuestRef("demo-member-004")).toBe(false);
-    expect(refFor("pat@example.test")).toBe(hidden);
-    expect(refFor("5550109999")).toMatch(/^guest-[0-9a-f]{16}$/);
-    expect(refFor("id with\nnew line")).toMatch(/^guest-[0-9a-f]{16}$/);
+  it.each([
+    "+1 (555) 010-9999", "5550109999", "555-0109", "tel:15550109999", "member-5550109999", "Maya2",
+    "\uFF15\uFF15\uFF15\uFF10\uFF11\uFF10\uFF19", "\u0665\u0665\u0665\u0660\u0661\u0660\u0669", "555\u20110109", "\u2167"
+  ])("has no first name for %j, whose first word holds a digit", (value) => {
+    expect(firstNameOf(value)).toBeUndefined();
+    expect(firstNameOf(`${value} Chen`)).toBeUndefined();
   });
+
+  it("keeps a first name with a dash or an accent", () => {
+    expect(firstNameOf("Anne\u2011Marie Dubois")).toBe("Anne-Marie");
+    expect(firstNameOf("Zo\u00EB Kim")).toBe("Zo\u00EB");
+  });
+
+  it.each(["demo-member-004", "pat@example.test", "5550109999", "tel:15550109999", "member-5550109999", "id with\nnew line"])(
+    "never calls a guest by the ID %j",
+    (id) => {
+      const { refFor } = guestRefs();
+      const reference = refFor(id);
+      expect(reference).toMatch(/^guest-[0-9a-f]{16}$/);
+      expect(isGuestRef(reference)).toBe(true);
+      expect(isGuestRef(id)).toBe(false);
+      expect(refFor(id)).toBe(reference);
+      expect(reference).not.toContain(id);
+    }
+  );
 
   it("makes references nobody can check a guessed ID against", () => {
     const id = "pat@example.test";

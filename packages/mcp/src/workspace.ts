@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { GuestSnapshot } from "./guest-rules.js";
+import { parseGuestSnapshot } from "./guest-snapshot.js";
 
 const LOCAL_DEVELOPMENT_KEY = "lip-dev-key";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -81,6 +83,11 @@ export class WorkspaceClient {
     ].join("\n");
   }
 
+  /** Guests as Admin sees them, cut down to what the guest tools read. Nothing is kept between calls. */
+  public async guests(keepContactDetails: boolean): Promise<GuestSnapshot> {
+    return parseGuestSnapshot(await this.request("GET", "snapshot"), keepContactDetails);
+  }
+
   public async preview(answers: SetupAnswers): Promise<string> {
     return this.describe(await this.requestPreview(answers));
   }
@@ -143,12 +150,25 @@ export class WorkspaceClient {
       throw new Error(`No OpenRegulars workspace answered at ${this.connection.baseUrl}. Start one with npm start`);
     }
     if (!response.ok) {
-      const problem = await response.json().catch(() => undefined) as { detail?: string; title?: string } | undefined;
+      const problem = await response.json().catch(() => undefined) as { detail?: string; title?: string; code?: string } | undefined;
       throw new WorkspaceRequestError(
-        problem?.detail ?? problem?.title ?? `OpenRegulars returned HTTP ${response.status}`,
+        refusal(response.status, method, problem?.code) ??
+          problem?.detail ?? problem?.title ?? `OpenRegulars returned HTTP ${response.status}`,
         response.status
       );
     }
     return await response.json() as T;
   }
+}
+
+/** Why the server turned a key away, in words an owner can act on. */
+function refusal(status: number, method: string, code: string | undefined): string | undefined {
+  if (status === 401) {
+    return "OpenRegulars did not accept this key. Check LIP_API_KEY, or make a new key in Admin with the viewer or operator role.";
+  }
+  if (status !== 403) return undefined;
+  if (method === "GET" || code === "location_scoped_forbidden") {
+    return "Guest tools need a key that covers every location. This key is limited to some locations.";
+  }
+  return "This key is not allowed to preview or save a draft. Use a key with the operator role that covers every location, or keep to the tools that only read.";
 }

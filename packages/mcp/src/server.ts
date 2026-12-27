@@ -5,6 +5,11 @@ import { schemaRegistry } from "@loyalty-interchange/protocol";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { summarizeGuests } from "./guest-rules.js";
+import { GUEST_TEXT_NOTICE, guestRefs } from "./guest-text.js";
+import { registerGuestTools } from "./guest-tools.js";
+import { mcpSettings } from "./settings.js";
+import { MCP_VERSION } from "./version.js";
 import { WorkspaceClient, setupAnswersShape, workspaceConnection } from "./workspace.js";
 import {
   CHECKOUT_FLOW,
@@ -18,17 +23,28 @@ function textResult(body: string) {
   return { content: [{ type: "text" as const, text: body }] };
 }
 
-function workspace(): WorkspaceClient {
-  return new WorkspaceClient(workspaceConnection());
-}
+const READ_ONLY = { readOnlyHint: true } as const;
 
-export function createLipMcpServer(): McpServer {
+/**
+ * `referenceKey` keys the references results use for guests. Leave it out:
+ * each server then makes its own, which lasts until the server stops.
+ */
+export function createLipMcpServer(
+  environment: Record<string, string | undefined> = process.env,
+  referenceKey?: Uint8Array
+): McpServer {
+  const settings = mcpSettings(environment);
+  const workspace = () => new WorkspaceClient(workspaceConnection(environment));
   const server = new McpServer(
-    { name: "lip", version: "0.3.2" },
+    { name: "lip", version: MCP_VERSION },
     {
       instructions: [
         "OpenRegulars MCP server.",
-        "To set up or change a restaurant's program, call lip_workspace_status, then lip_preview_program, then lip_draft_program. Publishing is always done by a person in Admin.",
+        settings.readOnly
+          ? "This connection is read-only. To look at a restaurant's program, call lip_workspace_status and lip_preview_program. Changes are made by a person in Admin."
+          : "To set up or change a restaurant's program, call lip_workspace_status, then lip_preview_program, then lip_draft_program. Publishing is always done by a person in Admin.",
+        "For questions about guests, call lip_guests_worth_a_look, lip_guest and lip_week_summary. They only read. No tool sends a message or changes a guest's points or rewards; the owner does that in Admin. Marketing may go only to guests whose marketing answer is yes.",
+        GUEST_TEXT_NOTICE,
         "Use lip_index and lip_read_doc before implementing loyalty features.",
         "OpenRegulars is a transaction protocol — customer auth lives in the app BFF, not OpenRegulars.",
         "When docs and spec/ disagree, spec/ is canonical."
@@ -40,7 +56,8 @@ export function createLipMcpServer(): McpServer {
     "lip_index",
     {
       description: "Return llms.txt — the compact OpenRegulars repo index for agents. Call this first.",
-      inputSchema: z.object({})
+      inputSchema: z.object({}),
+      annotations: READ_ONLY
     },
     async () => textResult(await readRepoFile("llms.txt"))
   );
@@ -52,7 +69,8 @@ export function createLipMcpServer(): McpServer {
         "Read an allowed doc or spec file from the OpenRegulars repo (docs/, spec/, skills/, examples/typescript/, llms.txt, llms-full.txt).",
       inputSchema: z.object({
         path: z.string().describe("Repo-relative path, e.g. docs/using-lip-with-ai.md")
-      })
+      }),
+      annotations: READ_ONLY
     },
     async ({ path }) => textResult(await readRepoFile(path))
   );
@@ -61,7 +79,8 @@ export function createLipMcpServer(): McpServer {
     "lip_list_api_operations",
     {
       description: "List HTTP operations from spec/openapi.yaml with method, path, tag, and summary.",
-      inputSchema: z.object({})
+      inputSchema: z.object({}),
+      annotations: READ_ONLY
     },
     async () => textResult(await listApiOperations())
   );
@@ -70,7 +89,8 @@ export function createLipMcpServer(): McpServer {
     "lip_list_schemas",
     {
       description: "List JSON schema names accepted by lip validate and lip_validate_json.",
-      inputSchema: z.object({})
+      inputSchema: z.object({}),
+      annotations: READ_ONLY
     },
     async () => textResult(Object.keys(schemaRegistry).sort().join("\n"))
   );
@@ -82,7 +102,8 @@ export function createLipMcpServer(): McpServer {
       inputSchema: z.object({
         schema: z.string().describe("Schema name, e.g. FoodserviceOrder"),
         json: z.string().describe("JSON payload string")
-      })
+      }),
+      annotations: READ_ONLY
     },
     async ({ schema, json }) => {
       const result = validateJsonPayload(schema, json);
@@ -95,7 +116,8 @@ export function createLipMcpServer(): McpServer {
     "lip_checkout_flow",
     {
       description: "Return the normative foodservice checkout and refund lifecycle checklist.",
-      inputSchema: z.object({})
+      inputSchema: z.object({}),
+      annotations: READ_ONLY
     },
     async () => textResult(CHECKOUT_FLOW)
   );
@@ -116,7 +138,8 @@ export function createLipMcpServer(): McpServer {
           "adjust",
           "webhook"
         ])
-      })
+      }),
+      annotations: READ_ONLY
     },
     async ({ operation }) => textResult(SDK_SNIPPETS[operation] ?? "Unknown operation")
   );
@@ -126,7 +149,7 @@ export function createLipMcpServer(): McpServer {
     {
       description: "Show the running workspace: live program rules, guest count, and any unpublished draft. Returns no guest details.",
       inputSchema: z.object({}),
-      annotations: { readOnlyHint: true }
+      annotations: READ_ONLY
     },
     async () => textResult(await workspace().status())
   );
@@ -136,10 +159,19 @@ export function createLipMcpServer(): McpServer {
     {
       description: "Simulate a loyalty program from plain answers, for example 'buy 10 coffees, get one free'. Saves nothing.",
       inputSchema: z.object(setupAnswersShape),
-      annotations: { readOnlyHint: true }
+      annotations: READ_ONLY
     },
     async (answers) => textResult(await workspace().preview(answers))
   );
+
+  registerGuestTools(
+    server,
+    { shareContactDetails: settings.shareContactDetails, refs: guestRefs(referenceKey) },
+    async () => summarizeGuests(await workspace().guests(settings.shareContactDetails))
+  );
+
+  // Every tool that changes something is registered below this line, so read-only mode leaves it out.
+  if (settings.readOnly) return server;
 
   server.registerTool(
     "lip_draft_program",
@@ -149,7 +181,8 @@ export function createLipMcpServer(): McpServer {
         ...setupAnswersShape,
         replace_draft: z.boolean().optional()
           .describe("Set only after the user agrees to replace an existing draft")
-      })
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
     },
     async ({ replace_draft: replaceDraft, ...answers }) =>
       textResult(await workspace().draft(answers, replaceDraft ?? false))

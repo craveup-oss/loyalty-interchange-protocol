@@ -1,0 +1,81 @@
+import { z } from "zod";
+import type { GuestSnapshot } from "./guest-rules.js";
+
+// Only what the guest tools read is named here. zod drops every other field,
+// so staff accounts, API keys, webhook addresses and guest notes in the Admin
+// snapshot never reach a tool.
+const snapshotSchema = z.object({
+  generated_at: z.iso.datetime(),
+  program: z.object({
+    name: z.string(),
+    earning: z.object({ rate: z.object({ unit: z.string() }) }),
+    rewards: z.array(z.object({
+      reward_id: z.string(),
+      name: z.string(),
+      cost: z.object({ amount: z.number(), unit: z.string() })
+    }))
+  }),
+  members: z.array(z.object({
+    member: z.object({
+      member_id: z.string(),
+      status: z.string(),
+      joined_at: z.string(),
+      identities: z.array(z.object({ issuer: z.string().optional() })).optional(),
+      attributes: z.object({
+        name: z.unknown().optional(),
+        email: z.unknown().optional(),
+        marketing_consent: z.unknown().optional()
+      }).optional()
+    }),
+    balance: z.object({ unit: z.string(), available: z.number() })
+  })),
+  ledger: z.array(z.object({
+    entry_id: z.string(),
+    member_id: z.string(),
+    operation: z.string(),
+    amount: z.number(),
+    unit: z.string().optional(),
+    occurred_at: z.string(),
+    related_entry_id: z.string().optional(),
+    order_id: z.string().optional()
+  })),
+  issued_rewards: z.array(z.object({
+    member_id: z.string(),
+    reward_id: z.string(),
+    status: z.string(),
+    expires_at: z.string().optional()
+  })),
+  customer_data: z.object({
+    profiles: z.array(z.object({
+      member_id: z.string(),
+      display_name: z.string().optional(),
+      email: z.string().optional(),
+      phone: z.string().optional(),
+      birth_date: z.string().optional(),
+      consent: z.object({ marketing: z.boolean(), source: z.string() })
+    }))
+  })
+});
+
+/**
+ * Checks the server's answer and keeps the least the guest tools need. Unless
+ * the owner turned contact details on, email, phone and birth date are dropped
+ * here, before any tool can read them.
+ */
+export function parseGuestSnapshot(raw: unknown, keepContactDetails: boolean): GuestSnapshot {
+  const parsed = snapshotSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error("This OpenRegulars server did not answer in a way the guest tools understand. Update OpenRegulars and the assistant connection to the same version.");
+  }
+  if (keepContactDetails) return parsed.data;
+  return {
+    ...parsed.data,
+    members: parsed.data.members.map(({ member, balance }) => ({
+      member: { ...member, ...(member.attributes ? { attributes: { ...member.attributes, email: undefined } } : {}) },
+      balance
+    })),
+    customer_data: {
+      profiles: parsed.data.customer_data.profiles.map(({ member_id, display_name, consent }) => ({ member_id, display_name, consent }))
+    }
+  };
+}

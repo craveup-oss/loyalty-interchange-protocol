@@ -136,7 +136,8 @@ const running = await startReferenceServer(platform.engine, {
           memberships: platform.memberships,
           access: platform.access,
           engagement: platform.engagement,
-          locations: platform.locations
+          locations: platform.locations,
+          settings: platform.settings
         }
       : {}),
     webhookManager: platform.webhooks

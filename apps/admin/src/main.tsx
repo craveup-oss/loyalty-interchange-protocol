@@ -6,6 +6,7 @@ import "./styles.css";
 import "./home/home.css";
 import "./guests/guests.css";
 import "./marketing/marketing.css";
+import "./settings/settings.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

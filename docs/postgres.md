@@ -28,6 +28,10 @@ URLs carrying `pgbouncer=true` are rejected without echoing credentials.
 Transaction pooling remains unsupported until a separately reviewed lease
 design passes concurrency and failover conformance.
 
+Set `LIP_SECRET_KEY` as well before saving a provider password or key in Admin
+Settings. Postgres servers keep no key file, so without it those secrets cannot
+be saved. See [Saved passwords and keys](reference-platform.md#saved-passwords-and-keys).
+
 Startup applies numbered migrations from
 `@loyalty-interchange/storage-postgres`, which is available on npm.
 `LIP_RESET=true` explicitly deletes the selected tenant/program engine state

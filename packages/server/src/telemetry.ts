@@ -21,6 +21,13 @@ export interface TelemetryHeartbeat {
   features: string[];
 }
 
+export interface TelemetryStatus {
+  enabled: boolean;
+  /** Only the host: the full address is the installer's business. */
+  endpoint_host?: string;
+  last_sent_at?: string;
+}
+
 export type TelemetrySendResult = "disabled" | "throttled" | "sent" | "failed";
 
 export interface TelemetryServiceOptions {
@@ -149,6 +156,16 @@ export class TelemetryService {
     } catch {
       return "failed";
     }
+  }
+
+  /** What Settings shows. Reading it sends nothing and changes nothing. */
+  public status(): TelemetryStatus {
+    const sending = this.enabled && this.endpoint !== undefined;
+    return {
+      enabled: sending,
+      ...(sending ? { endpoint_host: this.endpoint.host } : {}),
+      ...(sending && this.state.last_sent_at ? { last_sent_at: this.state.last_sent_at } : {})
+    };
   }
 
   public async close(): Promise<void> {

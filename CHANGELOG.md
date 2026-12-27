@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- Add Settings to Admin, at the bottom of the sidebar. It shows a card per
+  section, lists anything that needs fixing with the one thing to do about it,
+  and opens on a section from a link such as `/admin/?section=about`. Every
+  change saves on its own.
+- Add Settings > About: the OpenRegulars version, the server address, the
+  database kind and size, how sign-in is set up, the number of guests, and
+  whether usage reports are sent. The sidebar footer shows the version.
+- **OpenRegulars now checks for a newer version once a day, on by default.** On
+  a day when Admin is used, the server asks GitHub for the latest release and
+  sends nothing about the owner or the install. A new install cannot make this
+  request until 24 hours after an owner or admin first opens Settings, and it
+  never asks within 20 hours of the last attempt. Switch
+  it off with "Check for updates daily" in Settings > About.
+  [docs/telemetry.md](docs/telemetry.md#update-check) has the exact request.
+  Telemetry itself stays off by default.
+- Add `LIP_UPDATE_CHECK=false` for whoever runs the server to turn update
+  checks off entirely: no daily check, no check from the button, no notice.
+- Add `GET /admin/api/v1/settings` and `PUT /admin/api/v1/settings/<section>`.
+  Only an owner or admin of the whole workspace can change settings; other
+  roles see them read-only, without the last characters of saved secrets.
+  Every answer carries the `revision` it was read at, and a save that keeps
+  losing to another server answers 409 `settings_conflict`.
+- Settings can store provider passwords and keys encrypted. The key is
+  `LIP_SECRET_KEY`, or a `.secret-key` file created beside a SQLite database.
+  Postgres servers need `LIP_SECRET_KEY`. Back the key up: without it, saved
+  connections must be entered again.
+
 ## 0.4.0 - 2026-12-27
 
 ### Upgrade from 0.3

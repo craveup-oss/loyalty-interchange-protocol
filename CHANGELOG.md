@@ -45,12 +45,19 @@
   model (Ollama or a llama.cpp server), LM Studio, any OpenAI-compatible
   service, Anthropic, and Mistral. No model is chosen in advance. A guest
   message draft sends only a guest's first name, visit count, days since their
-  last visit and reward. A draft can be in the owner's language. A check in code
-  then refuses a draft whose numbers or amounts are not in those facts or the
-  owner's own note, or that uses common English offer wording the note does not
-  have. The check does not understand other languages or everyday phrasing, so
-  it is no substitute for reading the draft; a draft or a note that is not in
-  English is handed over marked as not checked. A daily note for Home is written from three totals and nothing about any guest.
+  last visit and reward, and can be in the owner's language. A check in code
+  refuses a draft only for what code can decide in any language: an unfilled
+  blank, a link or email address the owner did not give, a number or amount
+  written in digits that is in neither those facts nor the owner's own note,
+  and a reward the facts do not show. It cannot tell whether a draft makes a
+  promise in words, so every draft comes with the same sentence telling the
+  owner to read it before sending, and with a list of offer-like phrases a
+  short English word list noticed. An empty list means nothing either way. The
+  switch for promising nothing beyond the facts changes what the model is
+  asked, not the check. Each request is counted against the monthly limit
+  before it is sent. Nothing is described as staying on the owner's network,
+  and an Ollama model with "cloud" in its name is named as leaving it. A daily
+  note for Home is written from three totals and nothing about any guest.
   Nothing in Admin uses the library yet, and it sends nothing until an owner
   switches it on.
 

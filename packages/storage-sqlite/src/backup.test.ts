@@ -1,0 +1,110 @@
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  SqliteStateStore,
+  copySqliteDatabase,
+  settleSqliteCopy,
+  sqliteFileIsComplete,
+  verifySqliteStateDatabase
+} from "./index.js";
+
+let directory: string;
+let source: string;
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "lip-sqlite-backup-"));
+  source = join(directory, "state.db");
+});
+afterEach(() => rmSync(directory, { recursive: true, force: true }));
+
+function filled(path: string, rows: number, bytesPerRow = 50_000): SqliteStateStore<string>[] {
+  return Array.from({ length: rows }, (_, index) => {
+    const store = new SqliteStateStore<string>({ path, key: `key-${index}` });
+    store.save(String(index).padEnd(bytesPerRow, "x"));
+    return store;
+  });
+}
+
+describe("copySqliteDatabase", () => {
+  it("copies a database into one self-contained file", async () => {
+    const stores = filled(source, 3);
+    const copy = join(directory, "copy.db");
+    await copySqliteDatabase(source, copy);
+    for (const store of stores) store.close();
+
+    expect(verifySqliteStateDatabase(copy)).toEqual({ stateKeys: 3 });
+    expect(sqliteFileIsComplete(copy)).toBe(true);
+    expect(readdirSync(directory).filter((name) => name.startsWith("copy.db"))).toEqual(["copy.db"]);
+    const restored = new SqliteStateStore<string>({ path: copy, key: "key-2" });
+    expect(restored.load()?.startsWith("2xxx")).toBe(true);
+    restored.close();
+  });
+
+  it("finishes while another connection keeps writing", async () => {
+    const stores = filled(source, 300, 100_000);
+    const writer = stores[0]!;
+    let writes = 0;
+    const timer = setInterval(() => { writer.save(`during-${++writes}`); }, 0);
+    const copy = join(directory, "copy.db");
+    try {
+      await copySqliteDatabase(source, copy);
+    } finally {
+      clearInterval(timer);
+      for (const store of stores) store.close();
+    }
+    expect(writes).toBeGreaterThan(0);
+    expect(verifySqliteStateDatabase(copy)).toEqual({ stateKeys: 300 });
+  });
+
+  it("refuses a database that does not exist, and never creates it", async () => {
+    const missing = join(directory, "missing.db");
+    await expect(copySqliteDatabase(missing, join(directory, "copy.db"))).rejects.toThrow(/no database at/);
+    await expect(copySqliteDatabase(":memory:", join(directory, "copy.db"))).rejects.toThrow(/no database/);
+    expect(readdirSync(directory)).toEqual([]);
+  });
+});
+
+describe("verifySqliteStateDatabase", () => {
+  it("rejects a file that is not a database", () => {
+    const path = join(directory, "notes.db");
+    writeFileSync(path, "this is a text file, not a database of any kind");
+    expect(() => verifySqliteStateDatabase(path)).toThrow(/not a readable database/);
+    expect(() => verifySqliteStateDatabase(join(directory, "absent.db"))).toThrow(/not a readable database/);
+  });
+
+  it("rejects a damaged database", async () => {
+    for (const store of filled(source, 20)) store.close();
+    const copy = join(directory, "copy.db");
+    await copySqliteDatabase(source, copy);
+    const bytes = readFileSync(copy);
+    bytes.fill(0x41, 5_000, 12_000);
+    writeFileSync(copy, bytes);
+    expect(() => verifySqliteStateDatabase(copy)).toThrow(/damaged/);
+  });
+
+  it("rejects a sound database without the OpenRegulars state table", () => {
+    const empty = join(directory, "empty.db");
+    writeFileSync(empty, "");
+    expect(() => verifySqliteStateDatabase(empty)).toThrow(/does not hold OpenRegulars data/);
+
+    const unused = join(directory, "unused.db");
+    new SqliteStateStore<string>({ path: unused, key: "only" }).close();
+    settleSqliteCopy(unused);
+    expect(verifySqliteStateDatabase(unused)).toEqual({ stateKeys: 0 });
+  });
+});
+
+describe("sqliteFileIsComplete", () => {
+  it("notices a file that lost its end", async () => {
+    for (const store of filled(source, 5)) store.close();
+    const copy = join(directory, "copy.db");
+    await copySqliteDatabase(source, copy);
+    expect(sqliteFileIsComplete(copy)).toBe(true);
+    truncateSync(copy, statSync(copy).size - 4_096);
+    expect(sqliteFileIsComplete(copy)).toBe(false);
+    truncateSync(copy, 10);
+    expect(sqliteFileIsComplete(copy)).toBe(false);
+    expect(sqliteFileIsComplete(join(directory, "absent.db"))).toBe(false);
+  });
+});

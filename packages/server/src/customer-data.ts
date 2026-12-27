@@ -304,7 +304,7 @@ function validateProperties(value: Record<string, unknown> | undefined): Record<
 
 /** The source of a consent nobody has given or refused yet. */
 const CONSENT_NOT_ASKED = "not_asked";
-/** The source of a consent set to no because older records disagreed. */
+/** The source of a profile's yes that became a no because the member record said no. */
 const CONSENT_SETTLED = "settled";
 
 function profileFingerprint(input: CustomerProfileInput): string {
@@ -738,6 +738,8 @@ export class CustomerDataService {
         if (missing(profile)) this.shareConsent(profile.member_id, true);
         if (!disagrees(profile)) return profile;
         this.shareConsent(profile.member_id, false);
+        // Keep how and when a guest refused.
+        if (!profile.consent.marketing) return profile;
         return { ...profile, consent: { marketing: false, source: CONSENT_SETTLED, updated_at: now }, updated_at: now };
       });
       this.state = { ...this.state, profiles };

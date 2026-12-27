@@ -9,9 +9,9 @@
   `POST /admin/api/v1/members/consent`.
 - Fix marketing consent changes for existing guests not reaching message
   connectors and the member export. Records that already disagree are settled at
-  startup, and a no wins. **Some guests who agreed at checkout may become a no**,
-  because earlier versions stored an unanswered profile as a no. Their profile
-  has the consent source `settled`, so you can ask them again. Marketing messages are also skipped if the guest opts
+  startup, and a no wins. **Some guests who agreed at checkout or opted in later
+  may become a no**, because earlier versions stored an unanswered question as a
+  no. Existing refusals keep their source and date. Marketing messages are also skipped if the guest opts
   out before their own message goes out, and closed accounts get no marketing.
 - Profiles created without a consent answer now have the source `not_asked`, and
   no longer write `marketing_consent: false` to the member record.

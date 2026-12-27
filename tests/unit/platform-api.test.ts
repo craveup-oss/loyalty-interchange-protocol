@@ -402,7 +402,7 @@ describe("platform HTTP API", () => {
       const databasePath = join(directory, "reference.db");
       const before = await setup(databasePath);
       for (const [id, marketing] of [["refused", false], ["agreed", true], ["mixed", true]] as const) {
-        await before.customerData.upsertProfile({ member_id: id, consent: { marketing } });
+        await before.customerData.upsertProfile({ member_id: id, consent: { marketing, source: "web-form", updated_at: "2026-03-01T00:00:00.000Z" } });
       }
       // Earlier versions changed only the profile.
       const state = before.engine.exportState();
@@ -419,8 +419,9 @@ describe("platform HTTP API", () => {
         expect(recorded(after, "refused")).toEqual({ profile: false, member: false });
         expect(recorded(after, "agreed")).toEqual({ profile: true, member: true });
         expect(recorded(after, "mixed")).toEqual({ profile: false, member: false });
-        // The source shows whose answer was settled, so they can be asked again.
-        expect(["refused", "mixed", "agreed"].map((id) => after.customerData.profile(id)?.consent.source)).toEqual(["settled", "settled", "api"]);
+        // How and when a guest refused is evidence, so it is never rewritten.
+        expect(after.customerData.profile("refused")?.consent).toEqual({ marketing: false, source: "web-form", updated_at: "2026-03-01T00:00:00.000Z" });
+        expect(after.customerData.profile("mixed")?.consent.source).toBe("settled");
       } finally {
         await after.close();
         rmSync(directory, { recursive: true, force: true });

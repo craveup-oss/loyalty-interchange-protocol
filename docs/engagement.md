@@ -36,7 +36,9 @@ the same control on each open account under **Members**.
 
 A guest nobody has asked has `consent.source` set to `not_asked`. If an older
 database holds two different answers, they are settled at startup and a no wins.
-Those guests have `consent.source` set to `settled`, so you can ask them again.
+A profile that already said no keeps its source and date. A profile whose yes
+became a no has `consent.source` set to `settled`. Treat it as a real no unless
+you know otherwise.
 `marketing_consent` inside free-form `attributes` is ignored on platform writes
 and CSV imports.
 

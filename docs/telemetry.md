@@ -45,21 +45,28 @@ telemetry it is on by default, so it is described here in full.
 
 **The request.** The server sends
 `GET https://api.github.com/repos/craveup-oss/openregulars/releases/latest`
-with two fixed headers, `accept: application/vnd.github+json` and
-`user-agent: openregulars-update-check`. It has no body, no query, no cookie,
-no install identifier and no version number, and nothing about the restaurant,
-its guests or the server. As with any request, GitHub sees the IP address it
-came from and the time. The request times out after five seconds, follows no
-redirects, and is not retried.
+and sets two headers itself, `accept: application/vnd.github+json` and
+`user-agent: openregulars-update-check`. Node.js adds the ones it sends with
+every request: `host`, `connection`, `accept-encoding`, `accept-language: *`
+and `sec-fetch-mode: cors`. None of them describes the install. The request has
+no body, no query, no cookie, no install identifier and no version number, and
+nothing about the restaurant, its guests or the server. As with any request,
+GitHub sees the IP address it came from and the time. The whole exchange,
+answer included, is given five seconds. At most 64 KB of the answer is read.
+The request follows no redirects and is not retried.
 
 **When it is sent.**
 
-- When someone presses **Check for updates** in Settings > About.
+- When someone presses **Check for updates** in Settings > About. A press
+  within a minute of the last attempt sends nothing, and presses made while a
+  request is on its way share that one request.
 - Automatically, while **Check for updates daily** is on: at most once per UTC
-  day, and only on a day when Admin's data is loaded, which happens when
-  someone opens or refreshes Admin or a tool such as the MCP server reads the
-  Admin API. The server does not check at startup or on a timer. A failed
-  attempt counts as that day's attempt.
+  day, never within 20 hours of the last attempt (automatic or from the
+  button), and only when Admin's data is loaded, which happens when someone
+  opens or refreshes Admin or a tool such as the MCP server reads the Admin
+  API. The server does not check at startup or on a timer. A failed attempt
+  counts as an attempt. If the server's clock is set back, the automatic check
+  waits until the clock has passed the time of the last attempt.
 
 **A new install.** The daily switch starts on. The automatic check still
 cannot run until an owner or admin has opened Settings, and then not until 24

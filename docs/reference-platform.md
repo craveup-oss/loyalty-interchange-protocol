@@ -148,19 +148,23 @@ time with `PUT /admin/api/v1/settings/<section>`. A section's buttons are
 sign-in that covers the whole workspace. Changing also needs the owner or admin
 role and the same CSRF token as other Admin writes; other roles see Settings
 but cannot change it. People limited to some locations cannot open Settings.
+When several servers share one database, a server can keep using older settings
+until it reloads them, which happens when Settings is read or saved through
+that server, or until it restarts.
 
 ### Saved passwords and keys
 
 A section can save secrets, such as a provider's API key. A secret is encrypted
 with AES-256-GCM before it is stored, under a key of its own, and is never sent
 back to the browser. Admin shows only that it is saved and its last four
-characters.
+characters, and people who cannot change Settings see only that it is saved.
 
 The key that protects saved secrets lives in one of two places:
 
 - **`LIP_SECRET_KEY`**, when it is set. Use at least 32 random characters, for
   example the output of `openssl rand -base64 32`, generated once and kept with
-  your other server secrets. Postgres servers need it, because every server on
+  your other server secrets. Use a different key for each install. Postgres
+  servers need it, because every server on
   the database must share one key. Without it Settings still works, but saving
   a secret is refused with a message that says why.
 - **A key file next to the SQLite database**, otherwise. It is named after the
@@ -170,7 +174,9 @@ The key that protects saved secrets lives in one of two places:
 
 If the key is lost or changed, the saved secrets can no longer be read. Guests,
 points and the program are not affected. Settings shows which connections need
-their password or key entered again.
+their password or key entered again. If the key file is still there but the
+server cannot read it, Settings says so, and nothing can be saved until the
+file or the permission to read it is restored, or `LIP_SECRET_KEY` is set.
 
 ## Operational guards
 

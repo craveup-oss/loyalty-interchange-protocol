@@ -20,7 +20,8 @@
 - **OpenRegulars now checks for a newer version once a day, on by default.** On
   a day when Admin is used, the server asks GitHub for the latest release and
   sends nothing about the owner or the install. A new install cannot make this
-  request until 24 hours after an owner or admin first opens Settings. Switch
+  request until 24 hours after an owner or admin first opens Settings, and it
+  never asks within 20 hours of the last attempt. Switch
   it off with "Check for updates daily" in Settings > About.
   [docs/telemetry.md](docs/telemetry.md#update-check) has the exact request.
   Telemetry itself stays off by default.
@@ -28,7 +29,9 @@
   checks off entirely: no daily check, no check from the button, no notice.
 - Add `GET /admin/api/v1/settings` and `PUT /admin/api/v1/settings/<section>`.
   Only an owner or admin of the whole workspace can change settings; other
-  roles see them read-only.
+  roles see them read-only, without the last characters of saved secrets.
+  Every answer carries the `revision` it was read at, and a save that keeps
+  losing to another server answers 409 `settings_conflict`.
 - Settings can store provider passwords and keys encrypted. The key is
   `LIP_SECRET_KEY`, or a `.secret-key` file created beside a SQLite database.
   Postgres servers need `LIP_SECRET_KEY`. Back the key up: without it, saved

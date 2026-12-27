@@ -276,4 +276,28 @@ describe("Mistral client", () => {
     const bare = await fake(() => ({ body: entries }));
     expect(await mistral(bare).listModels()).toEqual(expected);
   });
+
+  it("keeps only plain model ids, cleans their names and caps the list", async () => {
+    const odd = await fake(() => ({
+      body: {
+        data: [
+          { id: "plain-model", name: "Plain\u202E Model\u0007\nv2" },
+          { id: "long-name", name: "n".repeat(500) },
+          { id: "evil\u202Emodel" },
+          { id: "two\nlines" },
+          { id: "has space" },
+          { id: "x".repeat(201) },
+          { id: 42 }
+        ]
+      }
+    }));
+    expect(await mistral(odd).listModels()).toEqual({
+      models: [
+        { id: "long-name", name: "long-name" },
+        { id: "plain-model", name: "Plain Model v2" }
+      ]
+    });
+    const many = await fake(() => ({ body: { data: Array.from({ length: 3000 }, (_unused, index) => ({ id: `model-${index}` })) } }));
+    expect((await mistral(many).listModels()).models).toHaveLength(500);
+  });
 });

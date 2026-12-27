@@ -1,4 +1,5 @@
 import { AiError } from "../errors.js";
+import { shownLine } from "../draft-text.js";
 import type { AiModelOption, AiTokenCount } from "../types.js";
 
 export type Json = Record<string, unknown>;
@@ -42,13 +43,23 @@ export function someModels(models: AiModelOption[]): AiModelOption[] {
   return models;
 }
 
-/** Entries with no usable id are skipped. */
+const MODEL_ID = /^[\p{L}\p{N}._:/@+-]{1,200}$/u;
+const LONGEST_MODEL_NAME = 120;
+const MOST_MODELS = 500;
+
+/**
+ * At most 500 models. An id is sent back to the provider and shown to the owner, so only a
+ * plain one is kept: letters, digits and . _ : / @ + - with no spaces or hidden characters.
+ * A name is only shown; it is cleaned to one line, and the id stands in for one that is missing or too long.
+ */
 export function modelOptions(entries: unknown[], idField: string, nameField?: string): AiModelOption[] {
-  return entries.flatMap((entry) => {
+  return entries.slice(0, MOST_MODELS * 4).flatMap((entry) => {
     if (typeof entry !== "object" || entry === null) return [];
     const record = entry as Json;
     const id = textFrom(record[idField]);
-    if (!id) return [];
-    return [{ id, name: (nameField && textFrom(record[nameField])) || id }];
-  });
+    if (id === undefined || !MODEL_ID.test(id)) return [];
+    const given = nameField === undefined ? undefined : textFrom(record[nameField]);
+    const name = given === undefined || given.length > LONGEST_MODEL_NAME ? "" : shownLine(given);
+    return [{ id, name: name === "" ? id : name }];
+  }).slice(0, MOST_MODELS);
 }

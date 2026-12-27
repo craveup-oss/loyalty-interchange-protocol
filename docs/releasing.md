@@ -20,6 +20,14 @@ pipeline with provenance attestations.
 The workflow stores no npm token. GitHub proves its identity to npm for each
 package, and npm returns a short-lived credential.
 
+Only jobs that use the `npm` environment can publish. The `build` job installs
+dependencies, runs tests, and packs the packages without that environment. The
+`publish` job runs no dependency code. It requires each packed `package.json` to
+match the repository, then publishes the packed files. Never add the `npm`
+environment to a job that runs `npm ci` or repository scripts. Dependency code in
+the `build` job, including install scripts and tests, can still change the other
+packed files.
+
 ## Verify without publishing
 
 Run the **Publish npm packages** workflow manually with `dry_run` enabled, or:
@@ -83,7 +91,7 @@ The release workflow enforces this for publish paths by generating
 with the npm audit report, CycloneDX SBOM, risk register, and conformance
 report as workflow artifacts, and attaching those evidence files to the GitHub
 release before any npm publish command runs. It generates the conformance report
-in the release job, derives its digest during evidence preparation, builds the
+in the build job, derives its digest during evidence preparation, builds the
 candidate OCI image into a local archive, attests that candidate digest, and
 copies the image to GHCR only after the manifest validates. Keep the
 `LIP_RELEASE_RISK_REGISTER_PATH` repository variable populated for the candidate
@@ -111,7 +119,7 @@ proof before this manifest contract changes.
 Bump changed package versions and internal dependency ranges together, then
 publish a GitHub release. The release workflow verifies the repository and
 publishes each package after the ones it depends on, and skips any version
-already published. Rerun a failed job to finish a partial publish.
+already published. Rerun failed jobs to finish a partial publish.
 
 The immutable GitHub `v0.2.0` release exists, but its two publish attempts
 stopped at the first npm package because the `npm` environment supplied no

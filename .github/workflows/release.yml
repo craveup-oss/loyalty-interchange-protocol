@@ -11,28 +11,21 @@ on:
         default: true
 
 permissions:
-  contents: write
-  id-token: write
-  packages: write
-  attestations: write
-  artifact-metadata: write
+  contents: read
+
+env:
+  # Dependencies come before the packages that use them.
+  RELEASE_PACKAGES: >-
+    protocol adapter-kit storage reference storage-sqlite storage-postgres
+    server sdk identity cli mcp
 
 jobs:
-  publish:
+  check-npm-trust:
     runs-on: ubuntu-latest
     environment: npm
-    env:
-      # Dependencies come before the packages that use them.
-      RELEASE_PACKAGES: >-
-        protocol adapter-kit storage reference storage-sqlite storage-postgres
-        server sdk identity cli mcp
+    permissions:
+      id-token: write
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
-          package-manager-cache: false
       - name: Verify npm trusted publishing
         run: |
           # npm publish uses this same exchange. Checking every package first
@@ -58,6 +51,26 @@ jobs:
             fi
           done
           exit "$failed"
+
+  # npm trusts only the npm environment. This job runs dependency code, so it
+  # must not use that environment.
+  build:
+    needs: check-npm-trust
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      packages: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          package-manager-cache: false
       - name: Use declared npm version
         run: |
           declared_npm="$(node -p "const m = require('./package.json').packageManager.match(/^npm@(.+)$/); if (!m) throw new Error('packageManager must be npm@<version>'); m[1]")"
@@ -209,15 +222,75 @@ jobs:
             --clobber
       - name: Inspect package contents
         run: npm run test:packages
-      - name: Publish packages
-        if: github.event_name == 'release' || inputs.dry_run == false
+      - name: Pack packages
         run: |
+          mkdir -p .lip/packages
+          for name in $RELEASE_PACKAGES; do
+            npm pack --workspace "@loyalty-interchange/${name}" --pack-destination .lip/packages
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-packages
+          path: .lip/packages/*.tgz
+          if-no-files-found: error
+          retention-days: 90
+
+  # Publishes the packed files without installing or running any dependency.
+  # The files come from a job that ran dependency code, so treat them as data.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DRY_RUN: ${{ github.event_name != 'release' && inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Use declared npm version
+        run: |
+          declared_npm="$(node -p "const m = require('./package.json').packageManager.match(/^npm@(.+)$/); if (!m) throw new Error('packageManager must be npm@<version>'); m[1]")"
+          npm install -g "npm@${declared_npm}"
+          actual_npm="$(npm --version)"
+          if [ "$actual_npm" != "$declared_npm" ]; then
+            echo "Expected npm ${declared_npm}, got ${actual_npm}" >&2
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/npm-packages
+      - name: Publish packages
+        run: |
+          # package.json decides the name, version, registry, and npm settings, so
+          # it always comes from this checkout and never from the packed file.
+          for name in $RELEASE_PACKAGES; do
+            version="$(jq -er .version "packages/${name}/package.json")"
+            folder="${RUNNER_TEMP}/publish/${name}"
+            mkdir -p "$folder"
+            tar -xzf "${RUNNER_TEMP}/npm-packages/loyalty-interchange-${name}-${version}.tgz" -C "$folder"
+            # npm copies whatever .git/HEAD points to into public metadata.
+            unsafe="$(find "$folder" \( ! -type f ! -type d \) -o -name .git)"
+            if [ -n "$unsafe" ]; then
+              echo "${name} contains a link, special file, or .git folder" >&2
+              exit 1
+            fi
+            cmp "packages/${name}/package.json" "${folder}/package/package.json"
+          done
           for name in $RELEASE_PACKAGES; do
             package="@loyalty-interchange/${name}"
-            version="$(node -p "require('./packages/${name}/package.json').version")"
+            version="$(jq -er .version "packages/${name}/package.json")"
             if npm view "${package}@${version}" version >/dev/null 2>&1; then
               echo "${package}@${version} is already published"
               continue
             fi
-            npm publish --workspace "$package"
+            npm publish "${RUNNER_TEMP}/publish/${name}/package" --ignore-scripts --dry-run="$DRY_RUN"
           done

@@ -1,6 +1,11 @@
 import { statSync } from "node:fs";
 import type { SettingsService } from "./settings.js";
-import { SettingsError, settingsSection, type RegisteredSettingsSection } from "./settings-section.js";
+import {
+  SettingsError,
+  settingsSection,
+  type RegisteredSettingsSection,
+  type SettingsActionContext
+} from "./settings-section.js";
 import type { TelemetryStatus } from "./telemetry.js";
 import { RELEASED_VERSION, isNewerVersion, latestRelease, type UpdateCheck } from "./update-check.js";
 
@@ -26,6 +31,8 @@ export interface AboutSectionOptions {
   storage: { driver: string; persistent: boolean };
   databaseBytes?: () => Promise<number | undefined>;
   telemetry: () => TelemetryStatus;
+  /** False when whoever runs the server turned update checks off. Then nothing is ever asked. */
+  updateChecks?: boolean;
   fetchImpl?: typeof fetch;
   now?: () => Date;
 }
@@ -74,17 +81,35 @@ function ownerChange(input: Record<string, unknown>, current: AboutSettings): Ab
 /** Settings > About: what is installed, and whether a newer version is out. */
 export function aboutSection(options: AboutSectionOptions): RegisteredSettingsSection {
   const now = options.now ?? (() => new Date());
+  const allowed = options.updateChecks !== false;
   const check = (): Promise<UpdateCheck> => latestRelease(options.fetchImpl ?? fetch, now());
   const name = options.version === "unknown"
     ? "OpenRegulars (version unknown)"
     : `OpenRegulars ${options.version}`;
   const newer = (values: AboutSettings): boolean | undefined =>
     values.update_check ? isNewerVersion(values.update_check.latest_version, options.version) : undefined;
+  /** The automatic check. It decides for itself whether one is due. */
+  const dailyCheck = async ({ change }: SettingsActionContext<AboutSettings>): Promise<{ checked: boolean }> => {
+    try {
+      // Today is taken before GitHub is asked, so a failure or a second server cannot ask again.
+      await change((current) => {
+        if (!dailyCheckDue(current, now())) throw new NotDue();
+        return { ...current, daily_attempt_on: dayOf(now()) };
+      });
+    } catch (error) {
+      if (error instanceof NotDue) return { checked: false };
+      throw error;
+    }
+    const found = await check();
+    await change((current) => ({ ...current, update_check: found }));
+    return { checked: true };
+  };
   return settingsSection<AboutSettings>({
     id: ABOUT_SECTION_ID,
     defaults: () => ({ check_daily: true }),
     validate: ownerChange,
     facts({ values }) {
+      if (!allowed) return { on: true, main: name, quiet: "Update checks are switched off" };
       const latest = values.update_check?.latest_version;
       if (!latest) return { on: true, main: name, quiet: "Not checked for updates yet" };
       const isNewer = newer(values);
@@ -98,14 +123,16 @@ export function aboutSection(options: AboutSectionOptions): RegisteredSettingsSe
         version: options.version,
         database: { ...options.storage, ...(bytes === undefined ? {} : { size_bytes: bytes }) },
         telemetry: options.telemetry(),
-        ...(values.update_check
+        ...(allowed ? {} : { update_checks_off: true }),
+        ...(allowed && values.update_check
           ? { update: { ...values.update_check, ...(isNewer === undefined ? {} : { newer: isNewer }) } }
           : {})
       };
     },
     shell({ values }) {
       const found = values.update_check;
-      const tell = found !== undefined && newer(values) === true && values.dismissed_version !== found.latest_version;
+      const tell = allowed && found !== undefined && newer(values) === true &&
+        values.dismissed_version !== found.latest_version;
       return {
         product_version: options.version,
         ...(tell ? { update_notice: { latest_version: found.latest_version, release_url: found.release_url } } : {})
@@ -114,6 +141,7 @@ export function aboutSection(options: AboutSectionOptions): RegisteredSettingsSe
     actions: {
       /** The "Check for updates" button. */
       "check-updates": async ({ values, change }) => {
+        if (!allowed) throw new SettingsError("Update checks are switched off on this server.", "update_check_off", 409);
         const last = values.update_check ? Date.parse(values.update_check.checked_at) : undefined;
         if (last !== undefined && now().getTime() - last < RECHECK_AFTER_MS) return { checked: false };
         const found = await check();
@@ -128,22 +156,8 @@ export function aboutSection(options: AboutSectionOptions): RegisteredSettingsSe
           : { ...current, settings_opened_at: now().toISOString() });
         return { first: true };
       },
-      /** The automatic check. It decides for itself whether one is due. */
-      "daily-check": async ({ change }) => {
-        try {
-          // Today is taken before GitHub is asked, so a failure or a second server cannot ask again.
-          await change((current) => {
-            if (!dailyCheckDue(current, now())) throw new NotDue();
-            return { ...current, daily_attempt_on: dayOf(now()) };
-          });
-        } catch (error) {
-          if (error instanceof NotDue) return { checked: false };
-          throw error;
-        }
-        const found = await check();
-        await change((current) => ({ ...current, update_check: found }));
-        return { checked: true };
-      }
+      // On a server whose operator turned update checks off, the automatic check does not exist.
+      ...(allowed ? { "daily-check": dailyCheck } : {})
     }
   });
 }
@@ -155,6 +169,7 @@ export function aboutSection(options: AboutSectionOptions): RegisteredSettingsSe
  */
 export async function dailyUpdateCheck(settings: SettingsService, now: () => Date = () => new Date()): Promise<boolean> {
   if (!settings.sectionIds().includes(ABOUT_SECTION_ID)) return false;
+  if (!settings.actionNames(ABOUT_SECTION_ID).includes("daily-check")) return false;
   if (!dailyCheckDue(settings.read<AboutSettings>(ABOUT_SECTION_ID), now())) return false;
   try {
     const { result } = await settings.run(ABOUT_SECTION_ID, "daily-check", {}, "server");

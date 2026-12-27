@@ -10,6 +10,7 @@ import {
   dailyUpdateCheck,
   isNewerVersion,
   productVersion,
+  resolveUpdateCheck,
   sqliteDatabaseBytes,
   type AboutSectionOptions,
   type AboutSettings,
@@ -432,6 +433,82 @@ describe("what About tells every Admin page", () => {
     const unknown = await about({ version: "unknown", fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(release("v0.4.0")) });
     await unknown.settings.run("about", "check-updates", {}, "owner-1");
     expect(unknown.settings.shell()).toEqual({ product_version: "unknown" });
+  });
+});
+
+describe("update checks switched off by the server's operator", () => {
+  const stored = {
+    check_daily: true,
+    settings_opened_at: "2026-12-01T00:00:00.000Z",
+    update_check: {
+      checked_at: "2026-12-20T10:00:00.000Z",
+      latest_version: "0.4.0",
+      release_url: "https://github.com/craveup-oss/openregulars/releases/tag/v0.4.0"
+    }
+  };
+  async function seeded() {
+    const store = new MemoryStore();
+    await store.save({ version: 1, sections: { about: { values: stored, updated_at: "2026-12-20T10:00:00.000Z" } } });
+    return store;
+  }
+
+  it("reads LIP_UPDATE_CHECK as true or false, and unset as on", () => {
+    expect(resolveUpdateCheck({})).toBe(true);
+    expect(resolveUpdateCheck({ LIP_UPDATE_CHECK: "  " })).toBe(true);
+    expect(resolveUpdateCheck({ LIP_UPDATE_CHECK: "true" })).toBe(true);
+    expect(resolveUpdateCheck({ LIP_UPDATE_CHECK: "false" })).toBe(false);
+  });
+
+  it("refuses a LIP_UPDATE_CHECK that is neither true nor false", () => {
+    for (const value of ["no", "0", "off", "TRUE"]) {
+      expect(() => resolveUpdateCheck({ LIP_UPDATE_CHECK: value }))
+        .toThrowError(`LIP_UPDATE_CHECK must be true or false, not "${value}"`);
+    }
+  });
+
+  it("asks GitHub nothing: no daily check, and the button is refused in plain words", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => release("v0.4.0"));
+    let now = new Date("2026-12-26T10:53:00.000Z");
+    const { settings } = await about({ fetchImpl, now: () => now, updateChecks: false }, await seeded());
+
+    for (const at of ["2026-12-26T10:53:00.000Z", "2026-12-27T10:53:00.000Z", "2026-12-28T10:53:00.000Z"]) {
+      now = new Date(at);
+      expect(await dailyUpdateCheck(settings, () => now)).toBe(false);
+    }
+    expect(settings.actionNames("about")).not.toContain("daily-check");
+    await expect(settings.run("about", "check-updates", {}, "owner-1")).rejects.toMatchObject({
+      status: 409,
+      code: "update_check_off",
+      message: "Update checks are switched off on this server."
+    });
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("shows no newer-version notice and says checks are off", async () => {
+    const { settings } = await about({ updateChecks: false }, await seeded());
+    const view = await settings.sectionView("about");
+
+    expect(settings.shell()).toEqual({ product_version: "0.3.2" });
+    expect(view.status).toEqual({ tone: "on", main: "OpenRegulars 0.3.2", quiet: "Update checks are switched off" });
+    expect(view.info).toMatchObject({ update_checks_off: true });
+    expect(view.info).not.toHaveProperty("update");
+  });
+
+  it("leaves the owner's own choice alone, so allowing checks again restores it", async () => {
+    const store = await seeded();
+    const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new TypeError("no requests in tests"));
+    const off = await about({ updateChecks: false, fetchImpl }, store);
+    await off.settings.sectionView("about");
+    await dailyUpdateCheck(off.settings);
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(store.current!.state.sections["about"]!.values).toEqual(stored);
+
+    const on = await about({}, store);
+    expect(on.settings.read<AboutSettings>("about").check_daily).toBe(true);
+    expect(on.settings.shell()).toMatchObject({ update_notice: { latest_version: "0.4.0" } });
+    expect((await on.settings.sectionView("about")).info).not.toHaveProperty("update_checks_off");
   });
 });
 

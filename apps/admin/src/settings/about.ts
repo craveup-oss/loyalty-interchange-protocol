@@ -24,6 +24,8 @@ export interface AboutInfo {
   database?: { driver: string; persistent: boolean; size_bytes?: number };
   telemetry?: { enabled: boolean; endpoint_host?: string; last_sent_at?: string };
   update?: AboutUpdate;
+  /** Set when whoever runs the server turned update checks off (LIP_UPDATE_CHECK=false). */
+  update_checks_off?: true;
 }
 
 export const SETUP_GUIDE_URL = "https://github.com/craveup-oss/openregulars/blob/main/docs/getting-started.md";
@@ -95,9 +97,13 @@ export function usageReportsNote(telemetry: AboutInfo["telemetry"]): string {
     : `${fixed} It stays off unless whoever runs the server sets LIP_TELEMETRY_ENABLED and LIP_TELEMETRY_ENDPOINT.`;
 }
 
+export const UPDATE_CHECKS_OFF_NOTE =
+  "Whoever runs this server switched update checks off (LIP_UPDATE_CHECK), so it asks GitHub nothing and this cannot be changed here.";
+
 /** The overview card: the server's words, with the last check in this browser's time. */
 export function aboutStatus(section: SectionView, now: Date = new Date()): SectionStatus {
-  const { update } = (section.info ?? {}) as AboutInfo;
+  const { update, update_checks_off: off } = (section.info ?? {}) as AboutInfo;
+  if (off) return { tone: section.status.tone, main: section.status.main, quiet: "Update checks are switched off" };
   const daily = (section.values as AboutValues).check_daily !== false;
   const quiet = !update
     ? daily ? "Checks for updates daily" : "Not checking for updates"
@@ -115,8 +121,8 @@ export function aboutNote(section: SectionView): string {
 }
 
 /** True until a day after Settings was first opened: no automatic check has been possible yet. */
-export function firstCheckWaits(values: AboutValues, now: Date): boolean {
-  if (values.check_daily === false) return false;
+export function firstCheckWaits(values: AboutValues, now: Date, checksOff = false): boolean {
+  if (checksOff || values.check_daily === false) return false;
   return !values.settings_opened_at || now.getTime() - Date.parse(values.settings_opened_at) < DAY_MS;
 }
 

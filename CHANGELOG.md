@@ -24,6 +24,8 @@
   it off with "Check for updates daily" in Settings > About.
   [docs/telemetry.md](docs/telemetry.md#update-check) has the exact request.
   Telemetry itself stays off by default.
+- Add `LIP_UPDATE_CHECK=false` for whoever runs the server to turn update
+  checks off entirely: no daily check, no check from the button, no notice.
 - Add `GET /admin/api/v1/settings` and `PUT /admin/api/v1/settings/<section>`.
   Only an owner or admin of the whole workspace can change settings; other
   roles see them read-only.

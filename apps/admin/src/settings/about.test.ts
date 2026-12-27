@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  UPDATE_CHECKS_OFF_NOTE,
   aboutNote,
   aboutStatus,
   checkedLabel,
@@ -158,6 +159,16 @@ describe("About on the overview and in the list", () => {
   it("says whether it checks by itself before the first check", () => {
     expect(aboutStatus(section({ check_daily: true }), now).quiet).toBe("Checks for updates daily");
     expect(aboutStatus(section({ check_daily: false }), now).quiet).toBe("Not checking for updates");
+  });
+
+  it("says so when whoever runs the server switched update checks off", () => {
+    const off = section({ check_daily: true }, { update_checks_off: true });
+
+    expect(aboutStatus(off, now).quiet).toBe("Update checks are switched off");
+    expect(firstCheckWaits({ check_daily: true }, now, true)).toBe(false);
+    expect(UPDATE_CHECKS_OFF_NOTE).toBe(
+      "Whoever runs this server switched update checks off (LIP_UPDATE_CHECK), so it asks GitHub nothing and this cannot be changed here."
+    );
   });
 
   it("shows the version as the short note", () => {

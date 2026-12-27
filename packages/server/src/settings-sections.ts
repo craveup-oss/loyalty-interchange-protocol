@@ -3,6 +3,7 @@ import { aboutSection } from "./about-section.js";
 import { SECRET_KEY_ENV, SecretBox, resolveSecretKey } from "./secrets.js";
 import { SettingsService, type RegisteredSettingsSection, type SettingsState } from "./settings.js";
 import type { TelemetryService } from "./telemetry.js";
+import { resolveUpdateCheck } from "./update-check.js";
 import { productVersion } from "./version.js";
 
 /** What sections may need from the platform that hosts them. */
@@ -10,6 +11,8 @@ export interface SettingsSectionContext {
   storage: { driver: string; persistent: boolean };
   databaseBytes?: () => Promise<number | undefined>;
   telemetry: TelemetryService;
+  /** Whether this server may ask GitHub about new versions. Defaults to LIP_UPDATE_CHECK. */
+  updateChecks?: boolean;
 }
 
 /** Every Settings section this server offers. A new section is one line here. */
@@ -19,6 +22,7 @@ export function settingsSections(context: SettingsSectionContext): RegisteredSet
       version: productVersion(),
       storage: { driver: context.storage.driver, persistent: context.storage.persistent },
       telemetry: () => context.telemetry.status(),
+      updateChecks: context.updateChecks ?? true,
       ...(context.databaseBytes ? { databaseBytes: context.databaseBytes } : {})
     })
   ];
@@ -38,7 +42,9 @@ export interface PlatformSettingsOptions extends SettingsSectionContext {
 /** Settings as both platforms build them: the registered sections over one store. */
 export async function createPlatformSettings(options: PlatformSettingsOptions): Promise<SettingsService> {
   let secrets: SecretBox;
+  let updateChecks: boolean;
   try {
+    updateChecks = options.updateChecks ?? resolveUpdateCheck(process.env);
     secrets = new SecretBox({
       source: resolveSecretKey({
         env: { [SECRET_KEY_ENV]: options.secretKey ?? process.env[SECRET_KEY_ENV] },
@@ -54,7 +60,7 @@ export async function createPlatformSettings(options: PlatformSettingsOptions): 
   return SettingsService.create({
     store: options.store,
     secrets,
-    sections: settingsSections(options),
+    sections: settingsSections({ ...options, updateChecks }),
     ...(options.reset ? { reset: true } : {})
   });
 }

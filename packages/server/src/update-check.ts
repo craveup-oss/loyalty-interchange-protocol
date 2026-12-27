@@ -6,6 +6,19 @@ const RELEASE_TAG = /^v?(\d+\.\d+\.\d+)$/;
 const VERSION = /^(\d+)\.(\d+)\.(\d+)(-.+)?$/;
 const CHECK_TIMEOUT_MS = 5_000;
 
+export const UPDATE_CHECK_ENV = "LIP_UPDATE_CHECK";
+
+/**
+ * Whether this server may ask GitHub about new versions at all. Unset means
+ * yes; whoever runs the server sets LIP_UPDATE_CHECK=false to forbid it.
+ */
+export function resolveUpdateCheck(env: Record<string, string | undefined>): boolean {
+  const value = env[UPDATE_CHECK_ENV]?.trim();
+  if (!value || value === "true") return true;
+  if (value === "false") return false;
+  throw new Error(`${UPDATE_CHECK_ENV} must be true or false, not "${value}"`);
+}
+
 /** A released version as the owner may name it, such as "0.4.0". */
 export const RELEASED_VERSION = /^\d+\.\d+\.\d+$/;
 

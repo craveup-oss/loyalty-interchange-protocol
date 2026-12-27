@@ -51,6 +51,13 @@ automatic request.
 **Switching it off.** Turn off **Check for updates daily** in Settings >
 About. The button keeps working when pressed.
 
+**Turning it off for the whole server.** Whoever runs the server can set
+`LIP_UPDATE_CHECK=false`. The server then never sends this request: not daily,
+and not from the button, which is refused. No newer-version notice is shown,
+and About shows the switch as off and fixed. The owner's own choice is kept, so
+removing the variable restores it. Any value other than `true` or `false` stops
+the server at startup with a message.
+
 **What is kept.** The latest version number, the time of the check, and a link
 to that version's release notes, built from the version number rather than
 taken from GitHub's answer. They are stored with the other settings and used to

@@ -6,6 +6,7 @@ import { formatNumber } from "../format.js";
 import {
   AI_SECTION_ID,
   SETUP_GUIDE_URL,
+  UPDATE_CHECKS_OFF_NOTE,
   databaseLine,
   firstCheckWaits,
   secretKeyLine,
@@ -34,6 +35,7 @@ export function AboutSection({ section, settings, snapshot, bootstrap, canEdit, 
   const guests = snapshot.members.length;
   const otherKeys = snapshot.access_control?.api_keys.filter(({ active }) => active).length ?? 0;
   const ai = settings.sections[AI_SECTION_ID];
+  const checksOff = info.update_checks_off === true;
   const daily = useAutosave<{ check_daily: boolean }>(
     { check_daily: values.check_daily !== false },
     useCallback((patch) => save({ values: patch }), [save])
@@ -68,20 +70,24 @@ export function AboutSection({ section, settings, snapshot, bootstrap, canEdit, 
       </SettingsCard>
 
       <SettingsCard title="Updates">
-        <p className="settings-update" role="status">{updateSentence(version, info.update, new Date())}</p>
+        <p className="settings-update" role="status">
+          {checksOff ? "Update checks are switched off on this server." : updateSentence(version, info.update, new Date())}
+        </p>
         {info.update?.newer ? (
           <a className="settings-out" href={info.update.release_url} rel="noreferrer" target="_blank">
             See what is new in {info.update.latest_version}<ExternalLink aria-hidden="true" size={14} />
           </a>
         ) : null}
         <SwitchRow
-          checked={daily.draft.check_daily}
+          checked={!checksOff && daily.draft.check_daily}
+          disabled={checksOff}
           name="Check for updates daily"
+          {...(checksOff ? { note: UPDATE_CHECKS_OFF_NOTE } : {})}
           onChange={(checked) => void daily.change({ check_daily: checked })}
           sentence={
             <>
               Once on each day OpenRegulars is used, this server asks GitHub for the latest release. It sends nothing about you, your guests or this server.
-              {firstCheckWaits({ ...values, ...daily.draft }, new Date())
+              {firstCheckWaits({ ...values, ...daily.draft }, new Date(), checksOff)
                 ? " The first check waits until a day after Settings was first opened, so you can switch this off before it ever runs."
                 : ""}
             </>
@@ -89,7 +95,7 @@ export function AboutSection({ section, settings, snapshot, bootstrap, canEdit, 
         />
         <SaveNote state={daily.state} />
         <div className="settings-action">
-          <button className="home-secondary" disabled={checking || !canEdit} onClick={() => void checkForUpdates()} type="button">
+          <button className="home-secondary" disabled={checking || !canEdit || checksOff} onClick={() => void checkForUpdates()} type="button">
             <RefreshCw aria-hidden="true" className={checking ? "spin" : ""} size={16} />
             {checking ? "Checking…" : "Check for updates"}
           </button>

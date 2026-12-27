@@ -23,6 +23,7 @@ describe("settings on the SQLite platform", () => {
   };
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     while (cleanups.length > 0) await cleanups.pop()?.();
   });
@@ -75,6 +76,22 @@ describe("settings on the SQLite platform", () => {
       program: makeProgram(),
       secretKey: "too-short"
     })).rejects.toThrowError(/LIP_SECRET_KEY must contain at least 32 characters/);
+  });
+
+  it("turns update checks off when the environment says so", async () => {
+    vi.stubEnv("LIP_UPDATE_CHECK", "false");
+    const platform = await createDemoPlatform({ databasePath: databasePath(), seed: false, program: makeProgram() });
+    cleanups.push(() => platform.close());
+
+    expect((await platform.settings.sectionView("about")).info).toMatchObject({ update_checks_off: true });
+    await expect(platform.settings.run("about", "check-updates", {}, "owner-1")).rejects.toMatchObject({ code: "update_check_off" });
+  });
+
+  it("refuses to start with a LIP_UPDATE_CHECK it cannot read", async () => {
+    vi.stubEnv("LIP_UPDATE_CHECK", "sometimes");
+
+    await expect(createDemoPlatform({ databasePath: databasePath(), seed: false, program: makeProgram() }))
+      .rejects.toThrowError('LIP_UPDATE_CHECK must be true or false, not "sometimes"');
   });
 
   it("leaves saved secrets out of a state export", async () => {

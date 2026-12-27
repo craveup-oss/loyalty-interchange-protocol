@@ -4,8 +4,11 @@ import type { GuestSnapshot } from "./guest-rules.js";
 // Only what the guest tools read is named here. zod drops every other field,
 // so staff accounts, API keys, webhook addresses and guest notes in the Admin
 // snapshot never reach a tool.
+// Day counts and dates are worked out from these, so a time nobody can read stops here.
+const time = z.iso.datetime({ offset: true });
+
 const snapshotSchema = z.object({
-  generated_at: z.iso.datetime(),
+  generated_at: time,
   program: z.object({
     name: z.string(),
     earning: z.object({ rate: z.object({ unit: z.string() }) }),
@@ -19,7 +22,7 @@ const snapshotSchema = z.object({
     member: z.object({
       member_id: z.string(),
       status: z.string(),
-      joined_at: z.string(),
+      joined_at: time,
       identities: z.array(z.object({ issuer: z.string().optional() })).optional(),
       attributes: z.object({
         name: z.unknown().optional(),
@@ -35,7 +38,7 @@ const snapshotSchema = z.object({
     operation: z.string(),
     amount: z.number(),
     unit: z.string().optional(),
-    occurred_at: z.string(),
+    occurred_at: time,
     related_entry_id: z.string().optional(),
     order_id: z.string().optional()
   })),

@@ -31,6 +31,10 @@
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js"
     },
+    "./tools": {
+      "types": "./dist/tools.d.ts",
+      "import": "./dist/tools.js"
+    },
     "./lib": {
       "types": "./dist/lib.d.ts",
       "import": "./dist/lib.js"

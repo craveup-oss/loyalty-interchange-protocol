@@ -68,11 +68,13 @@ export function ClientIdField({ value, email, onSave }: {
       ) : canEdit ? (
         <button aria-label="Change Client ID" className="home-secondary" onClick={() => setChanging(true)} type="button">Change</button>
       ) : null}
-      <small id={`${id}-hint`}>
-        {email
-          ? `Saving a different client ID disconnects ${email}.`
-          : "It ends in .apps.googleusercontent.com."}
-      </small>
+      {canEdit ? (
+        <small id={`${id}-hint`}>
+          {email
+            ? `Saving a different client ID disconnects ${email}.`
+            : "It ends in .apps.googleusercontent.com."}
+        </small>
+      ) : null}
       {error ? <p className="settings-save failed" role="alert">Could not save. {error}</p> : null}
     </form>
   );

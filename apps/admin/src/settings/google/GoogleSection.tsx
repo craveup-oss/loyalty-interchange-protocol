@@ -32,7 +32,7 @@ function OutcomeNote({ outcome, finishing }: { outcome: Outcome | undefined; fin
   const note = useRef<HTMLParagraphElement>(null);
   useEffect(() => { if (outcome) note.current?.focus(); }, [outcome]);
   return (
-    <div aria-live="polite">
+    <div aria-live="polite" className="google-outcomes">
       {finishing ? <p className="google-outcome">Finishing the sign-in with Google…</p> : null}
       {outcome && !finishing ? <p className={outcome.ok ? "google-outcome" : "google-outcome failed"} ref={note} tabIndex={-1}>{outcome.message}</p> : null}
     </div>

@@ -3,7 +3,7 @@ import { googleEndpointsFromEnvironment, isLoopbackHost, type GoogleEndpoints } 
 import type { SettingsSectionContext } from "./settings-context.js";
 import { GoogleActions } from "./settings-google-actions.js";
 import { validateGoogleFields } from "./settings-google-fields.js";
-import type { GoogleSettings } from "./settings-google-stores.js";
+import { GOOGLE_UNREADABLE, type GoogleSettings } from "./settings-google-stores.js";
 import { googleFacts, googleInfo } from "./settings-google-view.js";
 import { settingsSection, type RegisteredSettingsSection } from "./settings.js";
 
@@ -50,8 +50,9 @@ export function googleSettingsSection(
     defaults: () => ({}),
     validate: validateGoogleFields,
     secrets: {
+      // First, because an unreadable one means the server's secret key changed: that comes before entering anything again.
+      refresh_token: { label: "Google connection", internal: true, required: true, fix: GOOGLE_UNREADABLE.fix },
       client_secret: { label: "client secret", required: true },
-      refresh_token: { label: "Google connection", internal: true },
       signing_key: { label: "signing key", internal: true }
     },
     facts: (snapshot) => googleFacts(snapshot, endpoints.test),

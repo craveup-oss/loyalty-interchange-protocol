@@ -92,6 +92,28 @@ describe("a saved connection the server can no longer read", () => {
     expect(await h.connect()).toMatchObject({ ok: true });
   });
 
+  it("asks for the earlier secret key before anything is entered again", async () => {
+    const first = await googleHarness(google, endpoints);
+    await first.connect();
+    const h = await googleHarness(google, endpoints, { store: first.store, secrets: box(OTHER_MASTER) });
+    expect((await h.view()).status.problem).toMatchObject({ fix: expect.stringMatching(/^Put the earlier secret key back/) });
+  });
+
+  it("asks for the client secret, not the connection, when both are gone", async () => {
+    const h = await googleHarness(google, endpoints);
+    await h.connect();
+    await h.section.change(() => ({ secrets: { client_secret: null, refresh_token: null } }));
+    expect((await h.view()).status.problem?.fix).toBe("Add the client secret.");
+  });
+
+  it("does not call a connection missing before there was one", async () => {
+    const h = await googleHarness(google, endpoints);
+    expect((await h.view()).status).toEqual({ tone: "off", main: "Not set up" });
+    await h.run("save-client", { client_id: google.clientId });
+    await h.settings.update("google", { secrets: { client_secret: google.clientSecret } });
+    expect((await h.view()).status).toEqual({ tone: "off", main: "Ready to connect" });
+  });
+
   it("keeps a readable key when only the connection is unreadable", async () => {
     const first = await googleHarness(google, endpoints);
     await first.connect();

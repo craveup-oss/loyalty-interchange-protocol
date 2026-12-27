@@ -4,8 +4,9 @@
 .google-quiet { color: var(--ink-soft); font-size: 13px; }
 .google-wrap { overflow-wrap: anywhere; }
 .google-buttons { align-items: center; display: flex; flex-wrap: wrap; gap: 10px 14px; }
-.google-buttons .home-link, .google-permissions .home-link, .google-copy .home-link { margin: 0; }
+.google-buttons .home-link, .google-permissions .home-link, .google-copy .home-link { align-self: auto; margin: 0; }
 .google-outcome { background: var(--mint-soft); border-radius: 10px; color: var(--seaweed); font-weight: 500; margin: 0; overflow-wrap: anywhere; padding: 12px 16px; }
+.google-outcomes:empty { margin-top: -16px; }
 .google-outcome:focus { outline: 0; }
 .google-outcome:focus-visible { outline: 2px solid var(--seaweed); outline-offset: 2px; }
 .google-outcome.failed { background: var(--carrot-soft); color: #7a3315; }
@@ -35,7 +36,7 @@
 
 .google-dialog { background: #fff; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); margin: auto; max-height: calc(100% - 32px); padding: 22px 24px; width: min(calc(100% - 32px), 520px); }
 .google-dialog::backdrop { background: rgb(23 33 28 / .45); }
-.google-dialog h3 { font-family: var(--display); font-size: 22px; font-weight: 500; margin: 0 0 12px; overflow-wrap: anywhere; }
+.settings .google-dialog h3 { font-family: var(--display); font-size: 22px; font-weight: 500; margin: 0 0 12px; overflow-wrap: anywhere; }
 .google-dialog-body { display: grid; gap: 10px; margin-bottom: 18px; }
 .google-dialog-body p { margin: 0; }
 .google-email { margin: 0; }

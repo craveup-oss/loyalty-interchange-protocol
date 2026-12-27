@@ -178,6 +178,29 @@ their password or key entered again. If the key file is still there but the
 server cannot read it, Settings says so, and nothing can be saved until the
 file or the permission to read it is restored, or `LIP_SECRET_KEY` is set.
 
+### Google
+
+Settings > Google connects the restaurant's own Gmail address. For now it can
+send one thing: a test email from that address to itself, after showing the
+exact email. It cannot email guests, and it never asks Google for permission to
+read mail.
+
+Each restaurant registers its own copy with Google. The section lists the
+steps, starting from Google's quick setup for personal use, and shows the
+redirect address to register: this server's address followed by
+`/admin/api/v1/connect/google/callback`. On your own computer that works at
+`http://127.0.0.1` as it is. Anywhere else, set
+[`LIP_PUBLIC_URL`](#server-address-and-private-ai-addresses) first and open
+Admin at that address. Until then the section says so and does not show an
+address.
+
+Only an owner or admin can connect, and the sign-in has to finish in the
+browser tab that started it. When several servers share one database, it also
+has to come back to the server it started on, like the Admin sign-in itself.
+Saving a different client ID disconnects the address. A test email is never
+sent a second time by itself, even when Google did not say whether it went out,
+and each one counts against the daily limit in the section.
+
 ### Server address and private AI addresses
 
 Two settings belong to whoever runs the server, not to the owner in Admin. Both

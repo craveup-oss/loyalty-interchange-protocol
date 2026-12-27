@@ -63,6 +63,12 @@ export function googleFacts(snapshot: Snapshot, testMode: boolean): SectionFacts
         main: "Needs to be connected again",
         problem: { message: `Google no longer accepts the saved access for ${email}.`, fix: "Choose Connect again." }
       };
+    case "client_secret_needed":
+      return {
+        on: true,
+        main: "The client secret is missing",
+        problem: { message: "The client secret is missing.", fix: "Add the client secret." }
+      };
     default:
       if (!canSend(snapshot.values)) return { on: true, main: `Connected as ${email}`, notice: "Sending email is not allowed yet" };
       if (testMode) return { on: true, main: `Connected as ${email}`, notice: "A stand-in for Google is in use: no real email is sent" };

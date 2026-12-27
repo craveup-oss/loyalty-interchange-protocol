@@ -289,6 +289,10 @@ export class PostgresCloudRepository implements CloudRepository {
       }))
     );
     await transaction(this.pool, async (client) => {
+      await client.query(
+        "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))",
+        ["lip:cloud:schema-migrations"]
+      );
       await client.query(`
         CREATE TABLE IF NOT EXISTS lip_cloud_schema_migrations (
           version INTEGER PRIMARY KEY,
@@ -296,10 +300,6 @@ export class PostgresCloudRepository implements CloudRepository {
           applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `);
-      await client.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-        ["lip:cloud:schema-migrations"]
-      );
       const existing = await client.query<{ version: number }>(
         "SELECT version FROM lip_cloud_schema_migrations"
       );
@@ -980,7 +980,7 @@ export class PostgresCloudRepository implements CloudRepository {
       return await transaction(this.pool, async (client) => {
         const { event } = input;
         await client.query(
-          "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+          "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))",
           [`lip:cloud:usage:${event.environment_id}:${event.metric}:${input.periodStart}`]
         );
         const scope = await client.query<{ organization_id: string }>(`

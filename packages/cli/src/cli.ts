@@ -46,7 +46,7 @@ function positiveCount(value: string): number {
 const program = new Command()
   .name("lip")
   .description("Build, validate, and test OpenRegulars integrations")
-  .version("0.2.0")
+  .version("0.3.0")
   .showSuggestionAfterError();
 
 program

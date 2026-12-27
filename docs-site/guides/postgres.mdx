@@ -47,6 +47,53 @@ Startup applies numbered migrations from `@loyalty-interchange/storage-postgres`
   `LIP_RESET=true` explicitly deletes the selected tenant/program engine state before seeding. Only set it when you intend to wipe that tenant's data.
 </Warning>
 
+## Upgrade from 0.1.2
+
+Back up the database and stop every 0.1.2 server. Start one 0.3.0 server, let it
+finish starting, then start the others. The first start adds
+row-level security and a database role named `lip_tenant_runtime`. The upgrade
+runs in one transaction, so if it fails, 0.1.2 still starts on the same
+database.
+
+If the database user cannot create that role, or the role cannot use the schema,
+startup stops with instructions. An administrator runs this in the loyalty database,
+replacing `your_database_user` and, if needed, `public`. Skip the first line if
+the role already exists:
+
+```sql
+CREATE ROLE lip_tenant_runtime NOLOGIN NOBYPASSRLS;
+GRANT lip_tenant_runtime TO your_database_user;
+GRANT USAGE ON SCHEMA public TO lip_tenant_runtime;
+```
+
+Postgres mode also refuses pooled URLs, the default `lip-dev-key`, and short
+API keys.
+
+### Go back to 0.1.2
+
+0.1.2 cannot write while row-level security is on. Stop every 0.3.0 server and
+run this as the database user that owns the tables:
+
+```sql
+DO $$
+DECLARE
+  scoped_table TEXT;
+BEGIN
+  FOR scoped_table IN
+    SELECT tablename FROM pg_policies
+    WHERE schemaname = current_schema() AND policyname = 'lip_tenant_isolation'
+  LOOP
+    EXECUTE format('ALTER TABLE %I NO FORCE ROW LEVEL SECURITY', scoped_table);
+    EXECUTE format('ALTER TABLE %I DISABLE ROW LEVEL SECURITY', scoped_table);
+  END LOOP;
+  DELETE FROM lip_schema_migrations WHERE version IN (2, 3);
+END
+$$;
+```
+
+This removes database-level tenant isolation until 0.3.0 starts again and
+restores it.
+
 ## Data model
 
 Core engine state is split into tenant-scoped tables for:
@@ -63,6 +110,10 @@ Core engine state is split into tenant-scoped tables for:
 Every table includes `tenant_id` and `program_id` in its key. JSONB payloads preserve forward-compatible protocol fields while indexed columns keep common operator and reconciliation queries relational.
 
 ## Multi-instance behavior
+
+On a new or just-upgraded database, start one server and let it finish first.
+First-time setup can stop the others with a state conflict. If that happens,
+start them again.
 
 Each protocol request runs the same transactional sequence:
 

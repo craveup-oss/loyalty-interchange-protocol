@@ -155,14 +155,15 @@ for (const path of await files(root)) {
   }
 }
 
+const { version: releaseVersion } = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as { version: string };
 const workspaceDirectories = await readdir(join(root, "packages"), { withFileTypes: true });
 for (const entry of workspaceDirectories.filter((candidate) => candidate.isDirectory())) {
   const manifestPath = join(root, "packages", entry.name, "package.json");
   const manifest = await readFile(manifestPath, "utf8").catch(() => "");
   if (!manifest) continue;
   const value = JSON.parse(manifest) as { private?: boolean; version?: string };
-  if (!value.private && value.version !== "0.2.0") {
-    failures.push(`${relative(root, manifestPath)} must be version 0.2.0`);
+  if (!value.private && value.version !== releaseVersion) {
+    failures.push(`${relative(root, manifestPath)} must be version ${releaseVersion}`);
   }
 }
 

@@ -218,7 +218,7 @@ export class ProgramManagementService {
       );
     }
     const service = new ProgramManagementService(options, state, loaded?.revision ?? 0);
-    await service.save();
+    if (!loaded) await service.save();
     return service;
   }
 

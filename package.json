@@ -1,6 +1,6 @@
 {
   "name": "openregulars",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "An open interoperability protocol for loyalty, starting with foodservice.",
   "type": "module",
@@ -60,13 +60,13 @@
   "devDependencies": {
     "@apidevtools/swagger-parser": "^12.1.0",
     "@types/node": "^26.1.1",
-    "@vitest/coverage-v8": "^4.1.10",
+    "@vitest/coverage-v8": "^4.1.12",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "playwright-core": "^1.66.1",
     "tsx": "^4.23.1",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.10",
+    "vitest": "^4.1.12",
     "yaml": "^2.9.0"
   }
 }

@@ -53,7 +53,7 @@ async function relationEvidence(
   const result = await pool.query<{ checksum: string; row_count: string }>(`
     SELECT
       count(*)::text AS row_count,
-      coalesce(sum(hashtextextended((${evidenceRow})::text, 0)::numeric), 0)::text AS checksum
+      coalesce(sum(pg_catalog.hashtextextended((${evidenceRow})::text, 0)::numeric), 0)::text AS checksum
     FROM ${table} AS row_value
   `);
   const row = result.rows[0];

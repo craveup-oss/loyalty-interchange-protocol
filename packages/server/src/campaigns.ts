@@ -164,7 +164,7 @@ export class CampaignService {
       }))
     };
     const service = new CampaignService(options, state, loaded?.revision ?? 0);
-    await service.save();
+    if (!loaded) await service.save();
     return service;
   }
 

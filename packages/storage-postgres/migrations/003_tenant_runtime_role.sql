@@ -27,10 +27,8 @@ BEGIN
     BEGIN
       CREATE ROLE lip_tenant_runtime NOLOGIN NOBYPASSRLS;
     EXCEPTION WHEN insufficient_privilege THEN
-      -- A deployment whose role cannot create roles must supply an equivalent
-      -- one out of band. Startup refuses to serve if the result is a role that
-      -- bypasses RLS, so this cannot fail open -- see assertTenantIsolationEnforced.
-      RAISE NOTICE 'lip_tenant_runtime could not be created; tenant isolation must be provisioned out of band';
+      -- PostgresMigrator tries the role before it commits, so a missing or
+      -- unusable role undoes every migration and explains what to run.
       RETURN;
     END;
   END IF;
@@ -40,18 +38,27 @@ BEGIN
   -- role receives over a role it creates carries SET FALSE, so `pg_has_role(...,
   -- 'MEMBER')` is already true while `SET ROLE` still fails with "permission
   -- denied to set role" -- observed exactly that way on Neon Postgres 18. The
-  -- grant is therefore issued unconditionally and asks for SET explicitly;
-  -- re-granting an existing membership just updates its options.
+  -- grant therefore asks for SET explicitly; re-granting an existing membership
+  -- just updates its options.
   IF current_user <> 'lip_tenant_runtime' THEN
     BEGIN
-      EXECUTE format('GRANT lip_tenant_runtime TO %I WITH SET TRUE', current_user);
-    EXCEPTION WHEN syntax_error OR feature_not_supported THEN
-      -- Before 16 there is no SET option and membership implies it.
-      EXECUTE format('GRANT lip_tenant_runtime TO %I', current_user);
+      BEGIN
+        EXECUTE pg_catalog.format('GRANT lip_tenant_runtime TO %I WITH SET TRUE', current_user);
+      EXCEPTION WHEN syntax_error OR feature_not_supported THEN
+        -- Before 16 there is no SET option and membership implies it.
+        EXECUTE pg_catalog.format('GRANT lip_tenant_runtime TO %I', current_user);
+      END;
+    EXCEPTION WHEN insufficient_privilege THEN
+      NULL; -- An administrator may already have granted it.
     END;
   END IF;
 
-  EXECUTE format('GRANT USAGE ON SCHEMA %I TO lip_tenant_runtime', current_schema());
+  BEGIN
+    EXECUTE pg_catalog.format('GRANT USAGE ON SCHEMA %I TO lip_tenant_runtime', current_schema());
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL; -- The schema owner may already have granted it.
+  END;
+  GRANT EXECUTE ON FUNCTION lip_current_tenant() TO lip_tenant_runtime;
 
   FOREACH scoped_table IN ARRAY ARRAY[
     'lip_platform_state',
@@ -70,7 +77,7 @@ BEGIN
     'lip_engine_issued_rewards'
   ]
   LOOP
-    EXECUTE format(
+    EXECUTE pg_catalog.format(
       'GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO lip_tenant_runtime',
       scoped_table
     );

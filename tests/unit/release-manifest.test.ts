@@ -192,7 +192,7 @@ describe("OpenRegulars release manifest", () => {
         { ...manifest.packages[0], version: "0.2.1" },
         ...manifest.packages.slice(1)
       ]
-    })).toThrow(/must match release tag 0\.2\.0/);
+    })).toThrow(/must match release tag 0\.3\.0/);
   });
 
   it("publishes the semantic validator requirement with the JSON Schema", () => {

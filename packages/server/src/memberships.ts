@@ -80,7 +80,7 @@ export class MembershipService {
       throw new Error(`Unsupported membership state version: ${String(state.version)}`);
     }
     const service = new MembershipService(options, state, loaded?.revision ?? 0);
-    await service.save();
+    if (!loaded) await service.save();
     return service;
   }
 

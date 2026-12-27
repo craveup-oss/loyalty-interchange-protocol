@@ -341,7 +341,7 @@ export class CustomerDataService {
       throw new EngineError("invalid_state", "Stored customer data is incompatible", 500);
     }
     const service = new CustomerDataService(options, state, loaded?.revision ?? 0);
-    await service.save();
+    if (!loaded) await service.save();
     return service;
   }
 

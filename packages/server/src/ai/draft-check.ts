@@ -1,4 +1,4 @@
-import { PLACEHOLDER, comparable, linksIn, numbersIn, shownBody, shownLine, wholeName, withoutNames } from "./draft-text.js";
+import { PLACEHOLDER, comparable, givenBy, linksIn, nameSpans, numbersIn, shownBody, shownLine, wholeName, within, withoutNames, type NumberFound } from "./draft-text.js";
 import type { AiObjectProblem } from "./structured.js";
 import type { GuestDraftFacts } from "./guest-draft.js";
 
@@ -20,23 +20,31 @@ export interface GuestDraftCheckContext {
   otherRewardNames: readonly string[];
 }
 
-const rejected = (problem: string): AiObjectProblem => ({ problem, kind: "draft_rejected" });
+type Refusal = "draft_too_long" | "draft_blank" | "draft_link" | "draft_number" | "draft_other_reward";
+const refused = (kind: Refusal, problem: string): AiObjectProblem => ({ problem, kind });
+
+const oneSpace = (text: string): string => text.replace(/\s+/g, " ");
 
 /**
  * Refuses a draft only for what code can decide in any language: an empty or overlong text,
  * a blank left unfilled, a link the owner did not give, a number or an amount that is in
- * neither the facts nor the owner's note, and a reward the facts do not show for this guest.
+ * neither the facts nor the owner's note, and another reward's name.
  *
- * An amount is compared as an amount: a price or a percentage must be in the note as one, so
- * 41 days since the last visit do not allow "41 euros". Any other number may come from the
- * facts or from anywhere in the note, which is how the note's dates, times and counts pass.
+ * Links and numbers are looked for in the whole text. The restaurant's name and the guest's
+ * reward excuse only what lies wholly inside them: "Eats.NYC" may be named, "eats.nyc/pay"
+ * may not, and a restaurant called "21" does not allow "21% off".
+ *
+ * Numbers are compared by value, so "7pm" is "19:00" and "5만원" is "50,000원". A price or a
+ * percentage must be in the note as one. A guest's visit and day counts allow that plain
+ * number and nothing else: 41 days never allow "41 euros", "41%" or "41k".
  *
  * Nothing here reads words. An offer, a day or a deadline written out in words is never
  * refused, in any language; guestDraftMentions lists the few that a short English list knows.
+ * docs/ai-drafting.md lists what this check is known to miss.
  */
 export function findGuestDraftProblem(draft: { subject: string; body: string }, context: GuestDraftCheckContext): AiObjectProblem | undefined {
   if (draft.subject.length > AI_GUEST_DRAFT_SUBJECT_LIMIT || draft.body.length > AI_GUEST_DRAFT_BODY_LIMIT) {
-    return rejected("It was too long. Keep the subject to one short line and the body under 900 characters.");
+    return refused("draft_too_long", "It was too long. Keep the subject to one short line and the body under 900 characters.");
   }
   // Read exactly what would be shown: a character that is taken out of the result must not hide anything from the check.
   const subject = shownLine(draft.subject);
@@ -44,27 +52,28 @@ export function findGuestDraftProblem(draft: { subject: string; body: string }, 
   if (subject === "" || body === "") return { problem: "The subject or the body was empty.", kind: "malformed" };
 
   const { facts } = context;
-  const ownNames = [context.restaurantName, facts.reward?.name ?? ""].map(comparable);
   const note = comparable(context.ownerNote ?? "");
-  const text = withoutNames(comparable(`${subject}\n${body}`), ownNames);
-  if (PLACEHOLDER.test(text)) return rejected("It left a blank or a placeholder in the text. Write finished text.");
+  const text = comparable(`${subject}\n${body}`);
+  const names = nameSpans(text, [context.restaurantName, facts.reward?.name ?? ""].map(comparable));
+  const blanks = [...text.matchAll(PLACEHOLDER)].filter(({ 0: found, index }) => !note.includes(found) && !within({ start: index, end: index + found.length }, names));
+  if (blanks.length > 0) return refused("draft_blank", "It left a blank or a placeholder in the text. Write finished text.");
 
-  const given = linksIn(note);
-  if (linksIn(text).some((link) => !given.includes(link))) {
-    return rejected("It included a link, a web address or an email address that is not in the owner's note. Leave it out.");
+  const links = new Set(linksIn(note).map(({ value }) => value));
+  if (linksIn(text).some((link) => !links.has(link.value) && !within(link, names))) {
+    return refused("draft_link", "It included a link, a web address or an email address that is not in the owner's note. Leave it out.");
   }
 
-  const known = numbersIn(withoutNames(note, ownNames));
-  const counts = new Set([facts.visitCount, facts.daysSinceLastVisit, facts.reward?.remaining].filter((value) => value !== undefined).map(String));
-  const holds = ({ value, kind }: { value: string; kind: string }): boolean =>
-    kind === "plain" ? counts.has(value) || known.some((number) => number.value === value) : known.some((number) => number.value === value && number.kind === kind);
-  if (!numbersIn(text).every(holds)) {
-    return rejected("It used a number, a price or a percentage that is not in the facts or the owner's note. Use only the ones given, exactly as given.");
+  const noted = numbersIn(note);
+  const counts = new Set([facts.visitCount, facts.daysSinceLastVisit, facts.reward?.remaining]);
+  const allowed = (number: NumberFound): boolean => (number.kind === "plain" && counts.has(number.value)) || givenBy(number, noted) || within(number, names);
+  if (!numbersIn(text).every(allowed)) {
+    return refused("draft_number", "It used a number, a time, a price or a percentage that is not in the facts or the owner's note. Use only the ones given.");
   }
 
-  const others = context.otherRewardNames.map(comparable).filter((name) => name.trim().length >= 3);
-  if (others.some((name) => wholeName(name).test(text) && !wholeName(name).test(note))) {
-    return rejected("It named a reward that the facts do not show for this guest. Name only the reward in the facts.");
+  // A one-word reward such as "Coffee" is an ordinary word too, so only names of two words or more are looked for.
+  const others = context.otherRewardNames.map((name) => oneSpace(comparable(name)).trim()).filter((name) => name.includes(" "));
+  if (others.some((name) => wholeName(name).test(oneSpace(text)) && !wholeName(name).test(oneSpace(note)))) {
+    return refused("draft_other_reward", "It named a reward that the facts do not show for this guest. Name only the reward in the facts.");
   }
   return undefined;
 }
@@ -104,5 +113,4 @@ export function guestDraftMentions(draft: { subject: string; body: string }, con
 }
 
 /** Whether a short piece of text from outside, such as a guest's first name, carries a link or offer wording. */
-export const carriesLink = (text: string): boolean => linksIn(comparable(text)).length > 0;
-export const carriesLinkOrOffer = (text: string): boolean => carriesLink(text) || mentionsIn(text).length > 0;
+export const carriesLinkOrOffer = (text: string): boolean => linksIn(comparable(text)).length > 0 || mentionsIn(text).length > 0;

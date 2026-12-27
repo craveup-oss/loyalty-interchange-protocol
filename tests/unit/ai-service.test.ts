@@ -205,7 +205,7 @@ describe("AI service", () => {
   it("checks a draft against the restaurant's other rewards without sending them", async () => {
     const gold = { subject: "Almost there, Marisol", body: "Hi Marisol,\n\nYour Gold Dinner is close.\n\nQuince Street Diner" };
     const { service, server } = await setup(() => chat(gold));
-    expect(await service.draftGuestMessage({ ...guest, otherRewardNames: ["Gold Dinner"] })).toMatchObject({ ok: false, reason: "draft_rejected" });
+    expect(await service.draftGuestMessage({ ...guest, otherRewardNames: ["Gold Dinner"] })).toMatchObject({ ok: false, reason: "draft_other_reward" });
     expect(JSON.stringify(server.bodies())).not.toContain("Gold Dinner");
     const { otherRewardNames: _left, ...withoutRewards } = guest;
     // @ts-expect-error A caller must say which other rewards exist, even when there are none.

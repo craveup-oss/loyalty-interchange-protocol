@@ -28,14 +28,17 @@ export const AI_ERROR_MESSAGES = {
   malformed: "The AI service sent back an answer that could not be used. Try again, or pick a different model.",
   cut_off: "The answer was cut off before it finished. Try again, or pick a different model.",
   refused: "The AI service declined to write this. Change your note and try again, or write the message yourself.",
-  draft_rejected:
-    "The draft had a blank, a link or a number that is not in this guest's details or your note, so it was thrown away. Try again, or use the standard message.",
-  usage_unavailable: "This request could not be counted toward your monthly limit, so nothing was sent. Try again in a moment.",
+  draft_too_long: "The draft came back too long, so it was thrown away. Try again, or use the standard message.",
+  draft_blank: "The draft left a blank such as [Name] unfilled, so it was thrown away. Try again, or use the standard message.",
+  draft_link: "The draft had a link, a web address or an email address that is not in your note, so it was thrown away. Try again, or add the address to your note.",
+  draft_number:
+    "The draft had a number, a time, a price or a percentage that is not in this guest's details or your note, so it was thrown away. Try again, or put the number in your note.",
+  draft_other_reward: "The draft named a reward this guest does not have, so it was thrown away. Try again, or use the standard message.",
+  usage_unavailable: "This request could not be counted, so nothing was sent. Try again in a moment.",
   monthly_limit: "You have reached this month's limit for AI requests. Raise the limit in Settings, or wait until next month.",
   timeout_out_of_range: "Set the timeout to a whole number of seconds from 5 to 600, or leave it empty.",
   guidance_too_long: "Keep the \"how we sound\" note under 2,000 characters.",
   note_too_long: "Keep your note for this message under 500 characters.",
-  name_is_web_address: "Your restaurant's name reads as a web address, so a draft cannot be checked for links. Use the name without the address.",
   no_restaurant_name: "Add your restaurant's name before drafting a message."
 } as const;
 

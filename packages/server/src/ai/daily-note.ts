@@ -84,9 +84,9 @@ export function findDailyNoteProblem(note: string, given: DailyNoteNumbers): AiO
   const text = comparable(shownLine(shown));
   const sentences = text.split(/(?<=[.!?])\s+/).filter((sentence) => sentence !== "");
   if (text === "" || shown.includes("\n") || text.length > AI_DAILY_NOTE_LIMIT || sentences.length > 2) return unusable("Write one or two short sentences on one line.");
-  if (PLACEHOLDER.test(text) || linksIn(text).length > 0) return unusable("It left a placeholder or a link in the text. Write plain finished text.");
+  if (text.search(PLACEHOLDER) !== -1 || linksIn(text).length > 0) return unusable("It left a placeholder or a link in the text. Write plain finished text.");
 
-  const known = new Set([now, before, Math.abs(now - before), close].map(String));
+  const known = new Set([now, before, Math.abs(now - before), close]);
   const said = numbersIn(text.replace(/\b7[ -]days?\b/gi, " "));
   if (said.some(({ value, kind }) => kind !== "plain" || !known.has(value))) {
     return unusable("It used a number or a percentage that was not given. Use only the three numbers and the difference between the two visit counts.");

@@ -50,7 +50,7 @@ describe("hostile answers of the largest allowed size", () => {
   ])("throws away a draft made of %s without reading it", async (_label, filler) => {
     const huge = JSON.stringify({ subject: "Hello", body: filler.repeat((LARGEST - 40) / filler.length / (filler === "\n" ? 2 : 1)) });
     const guest = await timed(draftGuestMessage(saying(huge), input));
-    expect(guest.kind).toBe("draft_rejected");
+    expect(guest.kind).toBe("draft_too_long");
     expect(guest.ms).toBeLessThan(GENEROUS_MS);
     const note = await timed(draftDailyNote(saying(huge.replace('"subject":"Hello","body"', '"note"')), { visitsLast7Days: 48, visitsWeekBefore: 41, guestsCloseToReward: 3 }));
     expect(note.kind).toBe("malformed");

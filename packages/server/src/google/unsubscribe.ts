@@ -73,9 +73,9 @@ function page(status: number, title: string, content: string, extraHeaders: Reco
 }
 
 /**
- * Handles the public unsubscribe route. The answer is the same whether the
- * token belongs to a guest, to nobody, or was made up, so the route cannot be
- * used to find out who is a guest.
+ * Handles the public unsubscribe route. A link this server signed gets the
+ * same answer whether it belongs to a guest or to nobody, and every other link
+ * gets one answer too, so the route cannot be used to find out who is a guest.
  */
 export async function handleUnsubscribeRequest(input: {
   method: string;
@@ -86,24 +86,27 @@ export async function handleUnsubscribeRequest(input: {
 }): Promise<UnsubscribeResponse> {
   const restaurant = escapeHtml(input.restaurantName?.trim() || "this restaurant");
   const method = input.method.toUpperCase();
+  if (!["GET", "HEAD", "POST"].includes(method)) {
+    return page(405, "This link cannot be used that way", "<p>Open the link from your email again.</p>", { allow: "GET, HEAD, POST" });
+  }
+  const memberId = readUnsubscribeToken(await googleSigningKey(input.secrets), input.token);
+  if (memberId === undefined) {
+    return page(400, "This link is incomplete",
+      "<p>Nothing was changed. Part of the link is missing, which can happen when it is copied or split over two lines.</p>" +
+      `<p>Open the whole link from the email again. Or reply to the email and say that you want no more marketing emails from ${restaurant}.</p>`);
+  }
   if (method === "GET" || method === "HEAD") {
     // Opening the link changes nothing: mail scanners open links before the guest does.
     return page(200, "Stop marketing emails?",
       `<p>Press the button to stop marketing emails from ${restaurant}.</p>` +
       "<form method=\"post\"><button type=\"submit\">Stop these emails</button></form>");
   }
-  if (method !== "POST") {
-    return page(405, "This link cannot be used that way", "<p>Open the link from your email again.</p>", { allow: "GET, HEAD, POST" });
-  }
-  const memberId = readUnsubscribeToken(await googleSigningKey(input.secrets), input.token);
-  if (memberId !== undefined) {
-    try {
-      await input.consent.setMarketingConsent(memberId, false, UNSUBSCRIBE_CONSENT_SOURCE);
-    } catch (error) {
-      const gone = error instanceof EngineError && (error.code === "member_not_found" || error.code === "member_not_active");
-      if (!gone) {
-        return page(503, "That did not work", "<p>Your choice could not be saved just now. Please try again in a few minutes.</p>");
-      }
+  try {
+    await input.consent.setMarketingConsent(memberId, false, UNSUBSCRIBE_CONSENT_SOURCE);
+  } catch (error) {
+    const gone = error instanceof EngineError && (error.code === "member_not_found" || error.code === "member_not_active");
+    if (!gone) {
+      return page(503, "That did not work", "<p>Your choice could not be saved just now. Please try again in a few minutes.</p>");
     }
   }
   return page(200, "You are unsubscribed",

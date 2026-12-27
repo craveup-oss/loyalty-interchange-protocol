@@ -66,17 +66,14 @@ describe("the unsubscribe link", () => {
     expect(await post(createUnsubscribeToken(key, "ada"))).toEqual(response);
   });
 
-  it("answers the same way for a real guest, an unknown guest, an erased guest and a made-up token", async () => {
+  it("answers the same way for a real guest, an unknown guest and an erased guest", async () => {
     const { engine, customers, key, post } = await setup();
     engine.eraseMember("gone");
     await customers.forgetMembers(new Set(["gone"]));
     const real = await post(createUnsubscribeToken(key, "ada"));
     const answers = [
       await post(createUnsubscribeToken(key, "nobody")),
-      await post(createUnsubscribeToken(key, "gone")),
-      await post(createUnsubscribeToken("another-install-key", "ben")),
-      await post("made-up"),
-      await post("")
+      await post(createUnsubscribeToken(key, "gone"))
     ];
     for (const answer of answers) expect(answer).toEqual(real);
     expect(customers.profile("ben")?.consent.marketing).toBe(true);
@@ -87,6 +84,21 @@ describe("the unsubscribe link", () => {
     expect(real.headers).toMatchObject({ "cache-control": "no-store", "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" });
   });
 
+  it("says a damaged link is incomplete and how to opt out, the same way for every damaged link", async () => {
+    const { customers, secrets, key, post } = await setup();
+    const token = createUnsubscribeToken(key, "ada");
+    const damaged = [token.slice(0, -4), token.split(".")[0]!, createUnsubscribeToken("another-install-key", "ben"), "made-up", ""];
+    const answer = await post(damaged[0]!);
+    expect(answer.status).toBe(400);
+    expect(answer.body).toMatch(/link is incomplete/);
+    expect(answer.body).toMatch(/reply to the email/i);
+    expect(answer.body).not.toMatch(/You are unsubscribed|<form|ada/);
+    for (const value of damaged) expect(await post(value)).toEqual(answer);
+    const opened = await handleUnsubscribeRequest({ method: "GET", token: damaged[0]!, secrets, consent: customers, restaurantName: "Corner <Bistro>" });
+    expect(opened).toEqual(answer);
+    expect(customers.profile("ada")?.consent.marketing).toBe(true);
+  });
+
   it("only shows a button when the link is opened, so a mail scanner cannot unsubscribe a guest", async () => {
     const { customers, secrets, key } = await setup();
     const token = createUnsubscribeToken(key, "ada");
@@ -95,7 +107,7 @@ describe("the unsubscribe link", () => {
     expect(opened.body).toMatch(/<form method="post">/);
     expect(opened.body).toContain("this restaurant");
     expect(customers.profile("ada")?.consent.marketing).toBe(true);
-    expect(await handleUnsubscribeRequest({ method: "GET", token: "made-up", secrets, consent: customers })).toEqual(opened);
+    expect(await handleUnsubscribeRequest({ method: "GET", token: createUnsubscribeToken(key, "nobody"), secrets, consent: customers })).toEqual(opened);
     expect(await handleUnsubscribeRequest({ method: "HEAD", token, secrets, consent: customers })).toEqual(opened);
     const other = await handleUnsubscribeRequest({ method: "DELETE", token, secrets, consent: customers });
     expect(other).toMatchObject({ status: 405, headers: { allow: "GET, HEAD, POST" } });

@@ -1,3 +1,4 @@
+export * from "./backup.js";
 export * from "./cloud-verify.js";
 export * from "./config.js";
 export * from "./diagnostics.js";

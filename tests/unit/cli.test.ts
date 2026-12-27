@@ -219,6 +219,33 @@ describe("lip cloud-verify command", () => {
     }
   });
 
+  it("backs up a running server's database, lists the backup, and restores only once stopped", async () => {
+    const database = resolve(await temporaryDirectory(), "live.db");
+    const running = await startMockServer({
+      host: "127.0.0.1", port: 0, apiKey: "lip-dev-key", databasePath: database
+    });
+    let backupPath: string;
+    try {
+      const made = await execFileAsync(process.execPath, [cliEntry, "backup", "now", "--database", database]);
+      backupPath = /^Backup made: (.+\.db) \(/m.exec(made.stdout)![1]!;
+      const listed = await execFileAsync(process.execPath, [cliEntry, "backup", "list", "--database", database]);
+      expect(listed.stdout).toContain(backupPath.split("/").at(-1));
+
+      const refused = await execFileAsync(process.execPath, [
+        cliEntry, "backup", "restore", backupPath, "--database", database
+      ]).catch((error: { code: number; stderr: string }) => error) as { code: number; stderr: string };
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toMatch(/^\[fail\] .*Stop the server, then restore/);
+    } finally {
+      await running.close();
+    }
+    const restored = await execFileAsync(process.execPath, [
+      cliEntry, "backup", "restore", backupPath, "--database", database
+    ]);
+    expect(restored.stdout).toMatch(/Anything earned or redeemed after this backup was made will be gone/);
+    expect(restored.stdout).toMatch(/^Restored\./m);
+  });
+
   it("exits non-zero when the known member's balance does not match", async () => {
     const { server, apiKey } = await seededServer();
     try {

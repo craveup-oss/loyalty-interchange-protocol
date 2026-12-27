@@ -2,6 +2,7 @@
 
 import { resolve } from "node:path";
 import { Command, InvalidArgumentError } from "commander";
+import { runBackupList, runBackupNow, runBackupRestore, type BackupCommandOptions, type BackupNowOptions } from "./backup.js";
 import { runCloudVerification } from "./cloud-verify.js";
 import { defaultConfig, initializeConfig, readConfig } from "./config.js";
 import { formatReport, runBaselineConformance, runDoctor } from "./diagnostics.js";
@@ -224,6 +225,37 @@ state
   .option("--force", "replace existing target engine state")
   .action(async (options: StateImportOptions) => {
     await runStateImport(options);
+  });
+
+const backup = program
+  .command("backup")
+  .description("Back up a SQLite database, list its backups, or restore one");
+
+const databaseOption = ["-d, --database <path>", "SQLite database path (defaults to LIP_DATABASE_PATH)"] as const;
+
+backup
+  .command("now")
+  .description("Make a verified backup now; safe while the server is running")
+  .option(...databaseOption)
+  .option("--keep-days <days>", "also remove backups older than this many days", positiveCount)
+  .action(async (options: BackupNowOptions) => {
+    await runBackupNow(options);
+  });
+
+backup
+  .command("list")
+  .description("List the backups of a database, newest first")
+  .option(...databaseOption)
+  .action((options: BackupCommandOptions) => {
+    runBackupList(options);
+  });
+
+backup
+  .command("restore <file>")
+  .description("Replace a stopped server's database with a backup; anything earned or redeemed since is lost")
+  .option(...databaseOption)
+  .action(async (file: string, options: BackupCommandOptions) => {
+    await runBackupRestore(file, options);
   });
 
 program

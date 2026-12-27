@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  GMAIL_READ_SCOPE,
   GMAIL_SEND_SCOPE,
   GoogleConnection,
   GoogleConnectorError,
-  type GoogleEndpoints
+  googlePermissionLines,
+  type GoogleEndpoints,
+  type GooglePermission
 } from "@loyalty-interchange/server";
 import { FakeGoogle, MemorySecretStore, MemorySettingsStore } from "./google-fakes.js";
 
@@ -50,7 +53,7 @@ describe("connecting a Google account", () => {
   it("reports each step of setup without ever returning a secret", async () => {
     const fresh = new GoogleConnection({ secrets: new MemorySecretStore(), settings: new MemorySettingsStore(), endpoints });
     expect(await fresh.status()).toEqual({
-      state: "not_set_up", client_secret: { configured: false }, permissions: { send_mail: false }, test_mode: true
+      state: "not_set_up", client_secret: { configured: false }, permissions: { send_mail: false, read_mail: false }, test_mode: true
     });
     expect((await failure(fresh.begin({ redirect_uri: REDIRECT, binding: SESSION }))).code).toBe("setup_incomplete");
     expect((await failure(fresh.saveClient({ client_id: google.clientId }))).message).toMatch(/client secret/);
@@ -63,7 +66,7 @@ describe("connecting a Google account", () => {
     await connect();
     const status = await connection.status();
     expect(status).toMatchObject({
-      state: "connected", email: "owner@example.test", permissions: { send_mail: true }, connected_at: "2026-12-01T10:00:00.000Z"
+      state: "connected", email: "owner@example.test", permissions: { send_mail: true, read_mail: false }, connected_at: "2026-12-01T10:00:00.000Z"
     });
     const stored = await secrets.read("google.refresh_token");
     expect(stored).toBeTruthy();
@@ -86,6 +89,82 @@ describe("connecting a Google account", () => {
     expect(query.get("redirect_uri")).toBe(REDIRECT);
     expect(query.get("state")).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);
     expect(url).not.toContain(google.clientSecret);
+  });
+
+  describe("permissions, one line each", () => {
+    const connectWith = async (permissions: GooglePermission[]): Promise<URLSearchParams> => {
+      const { url } = await connection.begin({ redirect_uri: REDIRECT, binding: SESSION, permissions });
+      await connection.complete({ ...(await google.consent(url)), binding: SESSION });
+      return new URL(url).searchParams;
+    };
+    const lines = async () => googlePermissionLines((await connection.status()).permissions);
+
+    it("asks for sending only unless told otherwise, and reports reading mail as not allowed", async () => {
+      await connect();
+      expect(await lines()).toEqual([
+        { permission: "send_mail", label: "Send mail from this address", allowed: true },
+        { permission: "read_mail", label: "Read mail, to find guests' replies", allowed: false }
+      ]);
+    });
+
+    it("can ask for sending and reading in one go", async () => {
+      const asked = await connectWith(["send_mail", "read_mail"]);
+      expect(asked.get("scope")).toBe(`openid email ${GMAIL_SEND_SCOPE} ${GMAIL_READ_SCOPE}`);
+      expect((await connection.status()).permissions).toEqual({ send_mail: true, read_mail: true });
+      expect((await lines()).map(({ allowed }) => allowed)).toEqual([true, true]);
+    });
+
+    it("connects with what the owner allowed, and a later Allow adds the missing one without losing the first", async () => {
+      google.grantedScopes = ["openid", "email", GMAIL_SEND_SCOPE];
+      await connectWith(["send_mail", "read_mail"]);
+      expect(await connection.status()).toMatchObject({ state: "connected", permissions: { send_mail: true, read_mail: false } });
+
+      google.grantedScopes = undefined;
+      const asked = await connectWith(["read_mail"]);
+      // The link asks for the missing permission together with the one already held, for the same account.
+      expect(asked.get("scope")).toBe(`openid email ${GMAIL_SEND_SCOPE} ${GMAIL_READ_SCOPE}`);
+      expect(asked.get("login_hint")).toBe("owner@example.test");
+      expect(await connection.status()).toMatchObject({ state: "connected", permissions: { send_mail: true, read_mail: true } });
+      expect(google.revoked).toEqual([]);
+    });
+
+    it("connects for reading alone when sending was left unticked, and says sending is missing", async () => {
+      google.grantedScopes = ["openid", "email", GMAIL_READ_SCOPE];
+      await connectWith(["send_mail", "read_mail"]);
+      expect(await connection.status()).toMatchObject({
+        state: "connected", email: "owner@example.test", permissions: { send_mail: false, read_mail: true }
+      });
+    });
+
+    it("does not hint an account or carry old permissions over when nothing is connected", async () => {
+      const first = new URL((await connection.begin({ redirect_uri: REDIRECT, binding: SESSION })).url).searchParams;
+      expect(first.has("login_hint")).toBe(false);
+      await connectWith(["send_mail", "read_mail"]);
+      await connection.disconnect();
+      const again = new URL((await connection.begin({ redirect_uri: REDIRECT, binding: SESSION })).url).searchParams;
+      expect(again.get("scope")).toBe(`openid email ${GMAIL_SEND_SCOPE}`);
+      expect(again.has("login_hint")).toBe(false);
+    });
+
+    it("asks again for everything that was allowed before when the owner has to connect again", async () => {
+      await connectWith(["send_mail", "read_mail"]);
+      clock += 3600_000;
+      google.refuseRefresh = true;
+      await failure(connection.accessToken());
+      google.refuseRefresh = false;
+      expect((await connection.status()).permissions).toEqual({ send_mail: false, read_mail: false });
+      const again = new URL((await connection.begin({ redirect_uri: REDIRECT, binding: SESSION })).url).searchParams;
+      expect(again.get("scope")).toBe(`openid email ${GMAIL_SEND_SCOPE} ${GMAIL_READ_SCOPE}`);
+      expect(again.get("login_hint")).toBe("owner@example.test");
+    });
+
+    it("refuses a permission it does not know, and an empty request", async () => {
+      for (const permissions of [[], ["calendar"], ["send_mail", "everything"]] as unknown as GooglePermission[][]) {
+        const error = await failure(connection.begin({ redirect_uri: REDIRECT, binding: SESSION, permissions }));
+        expect(error.status).toBe(422);
+      }
+      expect(google.requests.authorization).toBe(0);
+    });
   });
 
   it("refuses to start with an address Google would reject, and says what to fix", async () => {

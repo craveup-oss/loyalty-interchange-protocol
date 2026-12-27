@@ -10,7 +10,7 @@ import {
 } from "@loyalty-interchange/server";
 
 const connected: GoogleConnectionStatus = {
-  state: "connected", client_secret: { configured: true }, email: "owner@example.test", permissions: { send_mail: true }, test_mode: false
+  state: "connected", client_secret: { configured: true }, email: "owner@example.test", permissions: { send_mail: true, read_mail: false }, test_mode: false
 };
 const complete: GmailSettings = {
   sender_name: "Corner Bistro", postal_address: "1 Example Street", public_url: "https://rewards.example.com"
@@ -43,11 +43,13 @@ describe("the check before a message is queued", () => {
       ["not_set_up", /Settings/], ["ready_to_connect", /Connect/], ["reconnect_needed", /Connect again/]
     ];
     for (const [state, expected] of states) {
-      const result = check({ connection: { ...connected, state, permissions: { send_mail: false } } });
+      const result = check({ connection: { ...connected, state, permissions: { send_mail: false, read_mail: false } } });
       expect(result).toMatchObject({ ok: false });
       if (!result.ok) expect(result.problem).toMatch(expected);
     }
-    expect(check({ connection: { ...connected, permissions: { send_mail: false } } })).toMatchObject({ ok: false });
+    expect(check({ connection: { ...connected, permissions: { send_mail: false, read_mail: true } } })).toMatchObject({
+      ok: false, problem: expect.stringMatching(/not allowed to send.*Allow/)
+    });
     expect(check({ recipients: 0 })).toMatchObject({ ok: false, problem: expect.stringMatching(/nobody/i) });
   });
 

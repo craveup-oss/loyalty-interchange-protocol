@@ -1,4 +1,4 @@
-import type { GoogleConnectionStatus } from "./connection.js";
+import type { GoogleConnectionStatus } from "./permissions.js";
 import type { GmailSettings } from "./interfaces.js";
 import { checkGmailPublicUrl } from "./unsubscribe.js";
 
@@ -34,6 +34,9 @@ export type GmailQueueCheck =
   | { ok: true; remaining_today: number; unsubscribe: "link" | "reply" | "none" }
   | { ok: false; problem: string };
 
+export const GMAIL_SENDING_NOT_ALLOWED =
+  "OpenRegulars is not allowed to send from the connected address. Open Settings and choose Allow next to sending mail.";
+
 export const GMAIL_POSTAL_ADDRESS_NEEDED =
   "Add the restaurant's postal address in Settings before sending marketing email. It is printed at the bottom of every marketing message.";
 
@@ -57,9 +60,10 @@ export function checkGmailQueue(input: {
   if (connection.state === "ready_to_connect") {
     return { ok: false, problem: "No mail account is connected. Open Settings and choose Connect." };
   }
-  if (connection.state !== "connected" || !connection.permissions.send_mail) {
+  if (connection.state !== "connected") {
     return { ok: false, problem: "The mail account needs to be connected again. Open Settings and choose Connect again." };
   }
+  if (!connection.permissions.send_mail) return { ok: false, problem: GMAIL_SENDING_NOT_ALLOWED };
   if (recipients < 1) return { ok: false, problem: "Nobody would get this message. Choose guests who agreed to emails." };
   const marketing = purpose === "marketing";
   if (marketing && !settings.postal_address?.trim()) return { ok: false, problem: GMAIL_POSTAL_ADDRESS_NEEDED };

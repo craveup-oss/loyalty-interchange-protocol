@@ -1,7 +1,13 @@
 import type { Member } from "@loyalty-interchange/protocol";
 import type { ConnectorDelivery, MessagingConnectorAdapter } from "../engagement.js";
 import type { GoogleConnection } from "./connection.js";
-import { GMAIL_DAY_MS, GMAIL_POSTAL_ADDRESS_NEEDED, gmailLimits, gmailMarketingFooter } from "./gmail-rules.js";
+import {
+  GMAIL_DAY_MS,
+  GMAIL_POSTAL_ADDRESS_NEEDED,
+  GMAIL_SENDING_NOT_ALLOWED,
+  gmailLimits,
+  gmailMarketingFooter
+} from "./gmail-rules.js";
 import {
   GoogleConnectorError,
   type GmailContact,
@@ -9,7 +15,8 @@ import {
   type GmailSettingsStore,
   type GoogleSecretStore
 } from "./interfaces.js";
-import { GmailMessageError, buildGmailMessage, encodeGmailRaw } from "./mime.js";
+import { GmailMessageError, buildGmailMessage, encodeGmailRaw, type GmailMailbox } from "./mime.js";
+import { googlePermissionsIn } from "./permissions.js";
 import type { GmailSendLog, GmailSendOutcome } from "./send-log.js";
 import { googleSigningKey } from "./signing.js";
 import { checkGmailPublicUrl, unsubscribeLink } from "./unsubscribe.js";
@@ -53,6 +60,16 @@ const RATE_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "dai
 const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
 
 type Attempt = { outcome: GmailSendOutcome; failure?: string; unauthorized?: boolean };
+
+/** One message as the guest will get it. Shown to the owner before they confirm a send. */
+export interface GmailMessagePreview {
+  from: GmailMailbox;
+  to: GmailMailbox;
+  subject: string;
+  /** The text with the marketing footer already added. */
+  text: string;
+  unsubscribeUrl?: string;
+}
 
 function neverConnected(error: unknown, depth = 0): boolean {
   if (!error || typeof error !== "object" || depth > 4) return false;
@@ -109,11 +126,18 @@ export class GmailMessagingAdapter implements MessagingConnectorAdapter {
     return run;
   }
 
+  /** Who the message is from, who gets it, its subject and its full text. Sends and records nothing. */
+  public async preview(delivery: ConnectorDelivery): Promise<GmailMessagePreview> {
+    const preview = await this.compose(delivery);
+    this.build(preview);
+    return preview;
+  }
+
   private async deliverOne(delivery: ConnectorDelivery): Promise<void> {
     const { log } = this.options;
     const settings = await this.options.settings.read();
     const limits = gmailLimits(settings);
-    const raw = encodeGmailRaw(await this.compose(delivery));
+    const raw = encodeGmailRaw(this.build(await this.compose(delivery)));
     const known = log.decided(delivery.message_id);
     if (known === "already_sent") return;
     if (known === "needs_review") throw new GmailDeliveryError(GMAIL_NEEDS_A_LOOK);
@@ -145,10 +169,11 @@ export class GmailMessagingAdapter implements MessagingConnectorAdapter {
     }
   }
 
-  private async compose(delivery: ConnectorDelivery): Promise<string> {
+  private async compose(delivery: ConnectorDelivery): Promise<GmailMessagePreview> {
     const settings = await this.options.settings.read();
     const from = settings.connection?.email;
     if (!from) throw new GmailDeliveryError("No mail account is connected. Connect one in Settings, then send again.");
+    if (!googlePermissionsIn(settings.connection?.scopes ?? []).send_mail) throw new GmailDeliveryError(GMAIL_SENDING_NOT_ALLOWED);
     const contact = (this.options.contactFor ?? defaultContact)(delivery.member);
     if (!contact?.email) throw new GmailDeliveryError("This guest has no email address, so nothing was sent.");
     const { subject, text } = delivery.content;
@@ -162,17 +187,20 @@ export class GmailMessagingAdapter implements MessagingConnectorAdapter {
       : undefined;
     const name = usableName(contact.name);
     const senderName = usableName(settings.sender_name);
+    return {
+      from: { email: from, ...(senderName ? { name: senderName } : {}) },
+      to: { email: contact.email.trim(), ...(name ? { name } : {}) },
+      subject,
+      text: marketing
+        ? `${text.replace(/\s+$/, "")}\n${gmailMarketingFooter({ senderName, postalAddress: settings.postal_address ?? "", unsubscribeUrl: link })}`
+        : text,
+      ...(link ? { unsubscribeUrl: link } : {})
+    };
+  }
+
+  private build(message: GmailMessagePreview): string {
     try {
-      return buildGmailMessage({
-        from: { email: from, ...(senderName ? { name: senderName } : {}) },
-        to: { email: contact.email.trim(), ...(name ? { name } : {}) },
-        subject,
-        text: marketing
-          ? `${text.replace(/\s+$/, "")}\n${gmailMarketingFooter({ senderName, postalAddress: settings.postal_address ?? "", unsubscribeUrl: link })}`
-          : text,
-        date: new Date(this.now()),
-        ...(link ? { unsubscribeUrl: link } : {})
-      });
+      return buildGmailMessage({ ...message, date: new Date(this.now()) });
     } catch (error) {
       if (error instanceof GmailMessageError) throw new GmailDeliveryError(error.message);
       throw error;

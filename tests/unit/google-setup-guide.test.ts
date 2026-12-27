@@ -28,6 +28,20 @@ describe("the owner's steps for setting up Gmail", () => {
     expect(shown).toMatch(/cannot read/i);
   });
 
+  it("covers reading replies only when that is being set up", () => {
+    expect(shown).not.toMatch(/gmail\.readonly|replies/);
+    const both = gmailSetupGuide({ redirectUri: REDIRECT, readReplies: true });
+    const text = [...both.intro, ...both.steps.flatMap(({ body }) => body), ...both.notes.flatMap(({ title, body }) => [title, ...body])].join("\n");
+    expect(text).toMatch(/gmail\.readonly/);
+    expect(text).toMatch(/replies next to each guest/);
+    expect(text).toMatch(/always asks you before it sends/);
+    expect(text).toMatch(/never delete/i);
+    const reading = both.notes.find(({ title }) => /reading mail/i.test(title))!;
+    expect(reading.body.join(" ")).toMatch(/not been able to confirm/);
+    expect(reading.unverified?.length).toBeGreaterThan(0);
+    expect(both.notes.length).toBe(guide.notes.length + 1);
+  });
+
   it("is written for the owner, without internal words", () => {
     expect(shown).not.toMatch(/\bOAuth\b|refresh token|access token|PKCE|\blip\b|\bLIP\b|endpoint|payload/);
     expect(shown).toContain("OpenRegulars");

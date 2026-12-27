@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createUnsubscribeToken, googleSigningKey, handleUnsubscribeRequest } from "@loyalty-interchange/server";
-import { bodyOf, gmailHarness, headersOf, type GmailHarness } from "./google-gmail-harness.js";
+import { GMAIL_READ_SCOPE, createUnsubscribeToken, googleSigningKey, handleUnsubscribeRequest } from "@loyalty-interchange/server";
+import { REDIRECT, bodyOf, gmailHarness, headersOf, type GmailHarness } from "./google-gmail-harness.js";
 
 describe("sending through Gmail", () => {
   let harness: GmailHarness;
@@ -62,6 +62,33 @@ describe("sending through Gmail", () => {
     expect(harness.google.sent.map(({ raw: message }) => headersOf(message).get("to"))).toEqual([
       "\"Ada Lovelace\" <ada@example.test>", "\"Cy Young\" <cy@example.test>"
     ]);
+  });
+
+  it("shows exactly what would be sent and to whom, without sending or recording anything", async () => {
+    const delivery = {
+      message_id: "preview", member: harness.engine.member("ada")!, template_id: "note",
+      content: { subject: "Soup of the day", text: "Tomato and basil, all week." },
+      purpose: "marketing" as const, occurred_at: new Date().toISOString()
+    };
+    const preview = await harness.adapter.preview(delivery);
+    expect(preview).toMatchObject({
+      from: { email: "owner@example.test", name: "Corner Bistro" },
+      to: { email: "ada@example.test", name: "Ada Lovelace" },
+      subject: "Soup of the day"
+    });
+    expect(preview.text).toMatch(/^Tomato and basil, all week\.\n\n-- \nCorner Bistro\n1 Example Street/);
+    expect(preview.text).toContain("https://rewards.example.com/unsubscribe/");
+    expect(harness.google.requests.send).toBe(0);
+    expect(harness.log.sentSince(new Date(0))).toBe(0);
+
+    // What is shown is what goes out.
+    await harness.send({ segment: "ada-only" });
+    const sent = bodyOf(harness.google.sent[0]!.raw).replace(/=\r\n/g, "").replace(/=3D/g, "=").replace(/=20\r\n/g, " \r\n");
+    expect(sent).toBe(`${preview.text.replace(/\n/g, "\r\n")}\r\n`);
+
+    await harness.settings.update((current) => ({ ...current, postal_address: "" }));
+    await expect(harness.adapter.preview(delivery)).rejects.toThrowError(/postal address/);
+    expect((await harness.adapter.preview({ ...delivery, purpose: "transactional" })).text).toBe("Tomato and basil, all week.");
   });
 
   it("leaves the marketing footer and headers off a message the guest asked for", async () => {
@@ -141,6 +168,16 @@ describe("sending through Gmail", () => {
     expect(job.status).toBe("completed");
     expect(harness.google.requests).toMatchObject({ send: 2, refresh: 1 });
     expect(harness.google.sent).toHaveLength(1);
+  });
+
+  it("does not try to send when the owner allowed reading mail but not sending", async () => {
+    harness.google.grantedScopes = ["openid", "email", GMAIL_READ_SCOPE];
+    const { url } = await harness.connection.begin({ redirect_uri: REDIRECT, binding: "session", permissions: ["send_mail", "read_mail"] });
+    await harness.connection.complete({ ...(await harness.google.consent(url)), binding: "session" });
+    const job = await harness.send({ segment: "ada-only" });
+    expect(job.deliveries[0]).toMatchObject({ status: "failed" });
+    expect(job.deliveries[0]!.error).toMatch(/not allowed to send.*Allow/);
+    expect(harness.google.requests.send).toBe(0);
   });
 
   it("stops sending and asks the owner to connect again when Google refuses the refresh", async () => {

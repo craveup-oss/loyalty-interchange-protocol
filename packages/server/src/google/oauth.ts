@@ -23,9 +23,12 @@ export function googleAuthorizationUrl(input: {
   scopes: readonly string[];
   state: string;
   challenge: string;
+  /** The address Google should offer first. */
+  loginHint?: string;
 }): string {
   const url = new URL(input.endpoints.authorization);
   url.search = new URLSearchParams({
+    ...(input.loginHint ? { login_hint: input.loginHint } : {}),
     client_id: input.clientId,
     redirect_uri: input.redirectUri,
     response_type: "code",

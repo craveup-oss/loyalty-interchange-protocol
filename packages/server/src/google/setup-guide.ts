@@ -25,19 +25,48 @@ const UNVERIFIED_APPS = "https://support.google.com/cloud/answer/7454865";
 const NO_VERIFICATION = "https://support.google.com/cloud/answer/13464323";
 const TOKEN_EXPIRY = "https://developers.google.com/identity/protocols/oauth2";
 const SCOPES = "https://developers.google.com/workspace/gmail/api/auth/scopes";
+const VERIFICATION = "https://support.google.com/cloud/answer/13463073";
+
+const READING_NOTE: GmailSetupPart = {
+  title: "Reading mail is a bigger permission",
+  body: [
+    "Google treats reading mail as the most sensitive kind of permission. An app offered to the public has to pass " +
+      "Google's review and a yearly security check before it may read mail.",
+    "Your registration is used only by you. Google says its review is not needed when you chose Internal, or while the " +
+      "Audience page says Testing. We have not been able to confirm that Google allows reading mail after the status " +
+      "is changed to In production without its review.",
+    "You can allow sending now and reading later. Each has its own line in Settings, with an Allow link when it is missing."
+  ],
+  sources: [SCOPES, VERIFICATION, NO_VERIFICATION],
+  unverified: [
+    "Whether the exemption for a registration with fewer than 100 users covers restricted permissions such as gmail.readonly.",
+    "Whether Google asks for a security assessment from a self-hosted install that stores reply text for one restaurant."
+  ]
+};
 
 /**
  * The steps an owner or their helper follows in Google Cloud, in plain
  * words. Menu names are Google's own, as its documentation gave them when
  * this was written; Google renames them from time to time.
  */
-export function gmailSetupGuide(input: { redirectUri: string }): GmailSetupGuide {
+export function gmailSetupGuide(input: {
+  redirectUri: string;
+  /** Adds what the owner needs to know to let OpenRegulars read mail for guests' replies. */
+  readReplies?: boolean;
+}): GmailSetupGuide {
+  const reading = input.readReplies === true;
   return {
     title: "Send email from your own Gmail address",
     intro: [
-      "OpenRegulars can send email to your guests from your own Gmail or Google Workspace address. Google asks you to " +
-        "register OpenRegulars with it first. This is free, takes about 15 minutes, and you do it once.",
-      "After you connect, OpenRegulars can send email as you. It cannot read, search or delete your mail.",
+      (reading
+        ? "OpenRegulars can send email to your guests from your restaurant's own Gmail or Google Workspace address, and " +
+          "show guests' replies next to each guest. OpenRegulars always asks you before it sends anything. "
+        : "OpenRegulars can send email to your guests from your own Gmail or Google Workspace address. ") +
+        "Google asks you to register OpenRegulars with it first. This is free, takes about 15 minutes, and you do it once.",
+      reading
+        ? "You choose what to allow. With sending alone, OpenRegulars cannot read your mail. If you also allow reading, it " +
+          "reads mail to find guests' replies. It can never delete mail."
+        : "After you connect, OpenRegulars can send email as you. It cannot read, search or delete your mail.",
       "You need a Google account, and this server must be reachable at an address that starts with https://."
     ],
     steps: [
@@ -85,11 +114,14 @@ export function gmailSetupGuide(input: { redirectUri: string }): GmailSetupGuide
         title: "Choose what OpenRegulars may do",
         body: [
           "Click Data Access, then Add or Remove Scopes.",
-          "Find the line that ends in gmail.send (\"Send email on your behalf\"), tick it, and click Save.",
-          "Do not tick anything else. OpenRegulars asks only to send email and to see which address you connected."
+          "Find the line that ends in gmail.send (\"Send email on your behalf\") and tick it.",
+          ...(reading
+            ? ["To see guests' replies next to each guest, also tick the line that ends in gmail.readonly. Leave it unticked if you only want to send."]
+            : []),
+          "Click Save. Do not tick anything else."
         ],
         sources: [CONSENT, SCOPES],
-        unverified: ["How the gmail.send line is labelled inside Google's scope picker."]
+        unverified: ["How these lines are labelled inside Google's scope picker."]
       },
       {
         title: "Create the client",
@@ -125,6 +157,7 @@ export function gmailSetupGuide(input: { redirectUri: string }): GmailSetupGuide
       }
     ],
     notes: [
+      ...(reading ? [READING_NOTE] : []),
       {
         title: "A warning that Google has not verified this app",
         body: [

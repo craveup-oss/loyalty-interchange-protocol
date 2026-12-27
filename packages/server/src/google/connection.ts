@@ -7,7 +7,6 @@ import {
   type GoogleSecretStore
 } from "./interfaces.js";
 import {
-  GMAIL_SEND_SCOPE,
   GOOGLE_IDENTITY_SCOPES,
   createGooglePkce,
   exchangeGoogleCode,
@@ -18,6 +17,13 @@ import {
   type GoogleHttp,
   type GoogleTokenFailure
 } from "./oauth.js";
+import {
+  googleConnectionStatus,
+  googlePermissionsIn,
+  googleScopesToRequest,
+  type GoogleConnectionStatus,
+  type GooglePermission
+} from "./permissions.js";
 import { checkGoogleRedirectUri } from "./redirect-uri.js";
 import { googleSigningKey, readGoogleToken, signGoogleToken } from "./signing.js";
 
@@ -30,18 +36,6 @@ export interface GoogleConnectionOptions {
   /** How long the owner has to finish on Google's screen. */
   stateLifetimeMs?: number;
   timeoutMs?: number;
-}
-
-export interface GoogleConnectionStatus {
-  state: "not_set_up" | "ready_to_connect" | "connected" | "reconnect_needed";
-  client_id?: string;
-  client_secret: { configured: boolean; last_four?: string };
-  email?: string;
-  connected_at?: string;
-  /** One entry per feature, so each permission is shown and granted on its own. */
-  permissions: { send_mail: boolean };
-  /** True when a fake Google is in use and no real mail leaves. */
-  test_mode: boolean;
 }
 
 interface PendingAuthorization {
@@ -111,20 +105,12 @@ export class GoogleConnection {
   }
 
   public async status(): Promise<GoogleConnectionStatus> {
-    const settings = await this.settings.read();
-    const secret = await this.secrets.read("google.client_secret");
-    const connection = settings.connection;
-    const live = connection?.state === "connected" && Boolean(await this.secrets.read("google.refresh_token"));
-    return {
-      state: !settings.client_id || !secret ? "not_set_up"
-        : !connection ? "ready_to_connect"
-          : live ? "connected" : "reconnect_needed",
-      ...(settings.client_id ? { client_id: settings.client_id } : {}),
-      client_secret: { configured: Boolean(secret), ...(secret ? { last_four: secret.slice(-4) } : {}) },
-      ...(connection ? { email: connection.email, connected_at: connection.connected_at } : {}),
-      permissions: { send_mail: Boolean(live && connection?.scopes.includes(GMAIL_SEND_SCOPE)) },
-      test_mode: this.http.endpoints.test
-    };
+    return googleConnectionStatus({
+      settings: await this.settings.read(),
+      clientSecret: await this.secrets.read("google.client_secret"),
+      hasRefreshToken: Boolean(await this.secrets.read("google.refresh_token")),
+      testMode: this.http.endpoints.test
+    });
   }
 
   /** Saves the client the installer made in Google Cloud. A different client ID ends the current connection. */
@@ -153,14 +139,23 @@ export class GoogleConnection {
   }
 
   /**
-   * Starts the sign-in. `binding` ties it to the owner's Admin session, so the
-   * answer from Google is accepted only in the browser that asked.
+   * Starts the sign-in, and is also the "Allow" link for a permission that is
+   * missing. `binding` ties it to the owner's Admin session, so the answer from
+   * Google is accepted only in the browser that asked. Sending is asked for
+   * unless `permissions` says otherwise; both can be asked for at once.
    */
-  public async begin(input: { redirect_uri: string; binding: string }): Promise<{ url: string; expires_at: string }> {
+  public async begin(input: {
+    redirect_uri: string;
+    binding: string;
+    permissions?: readonly GooglePermission[];
+  }): Promise<{ url: string; expires_at: string }> {
     const settings = await this.settings.read();
     if (!settings.client_id || !(await this.secrets.read("google.client_secret"))) {
       throw new GoogleConnectorError("setup_incomplete", "Add the Google client ID and client secret in Settings first.", 422);
     }
+    // Also set when the owner has to connect again, so what they allowed before is asked for again.
+    const current = settings.connection;
+    const scopes = googleScopesToRequest(input.permissions ?? ["send_mail"], current?.scopes ?? []);
     const redirect = checkGoogleRedirectUri(input.redirect_uri);
     if (!redirect.ok) throw new GoogleConnectorError("redirect_address", `${redirect.problem} ${redirect.fix}`, 422);
     const now = this.now();
@@ -184,9 +179,11 @@ export class GoogleConnection {
         endpoints: this.http.endpoints,
         clientId: settings.client_id,
         redirectUri: redirect.uri,
-        scopes: [...GOOGLE_IDENTITY_SCOPES, GMAIL_SEND_SCOPE],
+        scopes: [...GOOGLE_IDENTITY_SCOPES, ...scopes],
         state,
-        challenge: pkce.challenge
+        challenge: pkce.challenge,
+        // Adding a permission is for the account already connected, so Google offers that one first.
+        ...(current ? { loginHint: current.email } : {})
       }),
       expires_at: new Date(expiresAt).toISOString()
     };
@@ -236,11 +233,11 @@ export class GoogleConnection {
         409
       );
     }
-    if (!scopes.includes(GMAIL_SEND_SCOPE)) {
+    if (!Object.values(googlePermissionsIn(scopes)).some(Boolean)) {
       await revokeGoogleToken(this.http, refreshToken);
       throw new GoogleConnectorError(
         "permission_missing",
-        "The box that lets OpenRegulars send email was not ticked on Google's screen. Choose Connect again and tick it.",
+        "Nothing was allowed on Google's screen, so the account was not connected. Choose Connect again and tick the box for sending email.",
         409
       );
     }

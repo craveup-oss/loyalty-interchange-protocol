@@ -1,5 +1,5 @@
 import { readdirSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { sqliteFileIsComplete, verifySqliteStateDatabase } from "@loyalty-interchange/storage-sqlite";
 import { parseBackupFileName, type BackupLayout } from "./names.js";
 
@@ -22,6 +22,12 @@ export interface BackupRecord {
 }
 
 export const unfinishedBackupName = (id: string): string => `.${id}.partial`;
+
+/** Matches what a killed restore leaves next to this database: a staged copy and its companions. */
+export function restoreLeftoverPattern(layout: BackupLayout): RegExp {
+  const name = layout.databaseName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^\\.${name}\\.restore-[0-9a-f-]+\\.partial(?:-wal|-shm|-journal)?$`);
+}
 
 function folderEntries(layout: BackupLayout): string[] {
   try {
@@ -111,7 +117,7 @@ export function newestGoodBackup(backups: BackupRecord[], now: Date, isGood: Bac
 
 /**
  * Deletes backups older than the retention, and day-old leftovers of an
- * interrupted backup. A backup goes only when a newer one that passes the full
+ * interrupted backup or restore. A backup goes only when a newer one that passes the full
  * check exists, so the newest good backup is kept however old it is. A copy
  * kept before a restore never counts as that newer backup.
  */
@@ -120,12 +126,16 @@ export function pruneBackups(
   options: { retentionDays: number; now: Date; isGood?: BackupCheck }
 ): string[] {
   const now = options.now.getTime();
-  for (const name of folderEntries(layout)) {
-    if (!UNFINISHED_PATTERN.test(name)) continue;
-    const path = join(layout.folder, name);
-    const modified = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
-    if (modified !== undefined && modified < now - DAY_MS) rmSync(path, { force: true });
-  }
+  const removeIfStale = (folder: string, names: string[], pattern: RegExp): void => {
+    for (const name of names) {
+      if (!pattern.test(name)) continue;
+      const modified = statSync(join(folder, name), { throwIfNoEntry: false })?.mtimeMs;
+      if (modified !== undefined && modified < now - DAY_MS) rmSync(join(folder, name), { force: true });
+    }
+  };
+  removeIfStale(layout.folder, folderEntries(layout), UNFINISHED_PATTERN);
+  const beside = dirname(layout.databasePath);
+  removeIfStale(beside, readdirSync(beside), restoreLeftoverPattern(layout));
 
   const backups = listBackups(layout);
   const isGood = options.isGood ?? rememberedBackupCheck(layout);

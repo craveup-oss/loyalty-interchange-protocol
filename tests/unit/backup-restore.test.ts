@@ -166,14 +166,24 @@ describe("restoreBackup", () => {
     const notes = join(directory, "notes.db");
     writeFileSync(notes, "just some text that is long enough to not be a database");
     const fresh = join(directory, "fresh.db");
-    await expect(restoreBackup({ databasePath: fresh, backupPath: notes })).rejects.toThrow(/Nothing was changed/);
-    expect(existsSync(fresh)).toBe(false);
+    await expect(restoreBackup({ databasePath: fresh, backupPath: notes, allowNewDatabase: true }))
+      .rejects.toThrow(/Nothing was changed/);
+    expect(readdirSync(directory).filter((name) => name.startsWith("fresh"))).toEqual([]);
+
+    const deeper = join(directory, "not-yet", "fresh.db");
+    await expect(restoreBackup({ databasePath: deeper, backupPath: notes, allowNewDatabase: true }))
+      .rejects.toThrow(/Nothing was changed/);
+    expect(existsSync(join(directory, "not-yet"))).toBe(false);
   });
 
   it("restores onto a path where no database exists yet", async () => {
     const backup = await createBackup(layout, { now: new Date(2026, 11, 25, 3, 0, 0) });
     const fresh = join(directory, "new-home", "reference.db");
-    const result = await restoreBackup({ databasePath: fresh, backupPath: join(layout.folder, backup.name) });
+    const result = await restoreBackup({
+      databasePath: fresh,
+      backupPath: join(layout.folder, backup.name),
+      allowNewDatabase: true
+    });
     expect(result.previous).toEqual({ kept: "none" });
     expect(read(fresh)).toBe("at backup time");
     expect(existsSync(join(directory, "new-home", "backups"))).toBe(false);
@@ -203,7 +213,7 @@ describe("restoreBackup", () => {
     expect(statSync(databasePath).mode & 0o777).toBe(0o640);
 
     const fresh = join(directory, "fresh.db");
-    await restoreBackup({ databasePath: fresh, backupPath: join(layout.folder, backup.name) });
+    await restoreBackup({ databasePath: fresh, backupPath: join(layout.folder, backup.name), allowNewDatabase: true });
     expect(statSync(fresh).mode & 0o777).toBe(0o600);
   });
 

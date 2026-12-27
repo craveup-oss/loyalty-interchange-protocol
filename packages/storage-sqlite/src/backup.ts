@@ -100,6 +100,24 @@ export function foldSqliteLog(path: string): void {
 }
 
 /**
+ * Whether SQLite can read the file at all. Opened read-only on purpose: opening
+ * an unreadable file for writing makes SQLite delete the log beside it.
+ */
+export function readsAsSqliteDatabase(path: string): boolean {
+  try {
+    const database = new Database(path, { readonly: true, fileMustExist: true });
+    try {
+      database.prepare("SELECT count(*) FROM sqlite_schema").get();
+      return true;
+    } finally {
+      database.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Checks that a settled copy is a sound database holding OpenRegulars state,
  * and reports how many state records it has. Throws a plain reason otherwise.
  */

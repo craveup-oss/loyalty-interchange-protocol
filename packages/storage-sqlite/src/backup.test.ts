@@ -15,6 +15,7 @@ import {
   SqliteStateStore,
   copySqliteDatabase,
   foldSqliteLog,
+  readsAsSqliteDatabase,
   settleSqliteCopy,
   sqliteFileIsComplete,
   verifySqliteStateDatabase
@@ -146,6 +147,20 @@ describe("foldSqliteLog", () => {
     holder.close();
     expect(() => foldSqliteLog(join(directory, "absent.db"))).toThrow();
     expect(readdirSync(directory)).toEqual(["state.db"]);
+  });
+});
+
+describe("readsAsSqliteDatabase", () => {
+  it("tells a database from rubbish without touching the log beside it", () => {
+    new SqliteStateStore<string>({ path: source, key: "seed" }).close();
+    expect(readsAsSqliteDatabase(source)).toBe(true);
+
+    const rubbish = join(directory, "rubbish.db");
+    writeFileSync(rubbish, "a database file that has been overwritten with rubbish");
+    writeFileSync(`${rubbish}-wal`, "its log");
+    expect(readsAsSqliteDatabase(rubbish)).toBe(false);
+    expect(readFileSync(`${rubbish}-wal`, "utf8")).toBe("its log");
+    expect(readsAsSqliteDatabase(join(directory, "absent.db"))).toBe(false);
   });
 });
 

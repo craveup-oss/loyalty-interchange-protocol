@@ -6,4 +6,10 @@ export * from "./schedule.js";
 export * from "./service.js";
 export * from "./settings.js";
 export * from "./status.js";
-export * from "./restore.js";
+export {
+  describeRestore,
+  restoreBackup,
+  type RestoreInput,
+  type RestorePlan,
+  type RestoreResult
+} from "./restore.js";

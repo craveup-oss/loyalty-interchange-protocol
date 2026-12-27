@@ -286,6 +286,19 @@ describe("pruneBackups", () => {
     expect(existsSync(fresh)).toBe(true);
     expect(existsSync(notes)).toBe(true);
   });
+
+  it("clears out a day-old staged copy that a killed restore left beside the database", async () => {
+    await createBackup(layout, { now });
+    const old = join(directory, ".reference.db.restore-3f2b8c1e-0000-4000-8000-000000000000.partial");
+    const recent = join(directory, ".reference.db.restore-7d2a9e44-0000-4000-8000-000000000000.partial");
+    const sibling = join(directory, ".other.db.restore-3f2b8c1e-0000-4000-8000-000000000000.partial");
+    for (const path of [old, recent, sibling]) writeFileSync(path, "x");
+    for (const path of [old, sibling]) utimesSync(path, daysAgo(2), daysAgo(2));
+    utimesSync(recent, now, now);
+
+    pruneBackups(layout, { retentionDays: 14, now });
+    expect([old, recent, sibling].map((path) => existsSync(path))).toEqual([false, true, true]);
+  });
 });
 
 describe("a backup taken while guests are being written", () => {

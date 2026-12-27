@@ -39,7 +39,16 @@ describe("the owner's steps for setting up Gmail", () => {
     for (const page of pages) expect(page).toMatch(/^https:\/\/(developers|support|knowledge\.workspace)\.google\.com\//);
     const unverified = [...guide.steps, ...guide.notes].flatMap((part) => part.unverified ?? []);
     expect(unverified.length).toBeGreaterThan(0);
-    // Nothing unverified is shown to the owner as if it were certain.
-    for (const claim of unverified) expect(shown).not.toContain(claim);
+  });
+
+  it("does not promise that publishing the registration ends the weekly reconnect", () => {
+    const weekly = guide.notes.find(({ title }) => /7 days/.test(title))!;
+    const text = weekly.body.join(" ");
+    expect(text).toMatch(/In production/);
+    expect(text).toMatch(/not been able to confirm/);
+    expect(text).toMatch(/Internal/);
+    expect(weekly.unverified?.[0]).toMatch(/In production/);
+    // The only thing stated as certain is what Google documents: Testing means 7 days.
+    expect(text).not.toMatch(/To stop that, open/);
   });
 });

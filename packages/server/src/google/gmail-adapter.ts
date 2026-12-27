@@ -46,7 +46,8 @@ const SLOW_DOWN = "Google asked OpenRegulars to slow down. The message was not s
 const REFUSED = "Google refused to send from the connected account. The message was not sent. Check that the account is allowed to send mail.";
 const NOT_ACCEPTED = "Google did not accept this message, so it was not sent. Check the guest's email address and the text.";
 const LIMIT_REACHED =
-  "Today's sending limit is reached, so this message was not sent. It will not go out later by itself: send it again tomorrow.";
+  "The daily sending limit is reached, so this message was not sent to this guest. It will not go out later by itself. " +
+  "When you send it again, choose only the guests who have not had it.";
 const RATE_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded"]);
 /** Failures that happen before any byte of the request leaves, so Google cannot have the message. */
 const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
@@ -113,16 +114,20 @@ export class GmailMessagingAdapter implements MessagingConnectorAdapter {
     const settings = await this.options.settings.read();
     const limits = gmailLimits(settings);
     const raw = encodeGmailRaw(await this.compose(delivery));
+    const known = log.decided(delivery.message_id);
+    if (known === "already_sent") return;
+    if (known === "needs_review") throw new GmailDeliveryError(GMAIL_NEEDS_A_LOOK);
     if (log.sentSince(new Date(this.now() - GMAIL_DAY_MS)) >= limits.dailyLimit) throw new GmailDeliveryError(LIMIT_REACHED);
     const token = await this.token();
+    const last = Math.max(this.lastRequestAt ?? 0, log.lastSentAt() ?? 0);
+    const wait = last + limits.spacingMs - this.now();
+    if (wait > 0) await this.sleep(wait);
+    // Written down only now, so the record is open for the length of the request and no longer.
     const decision = await log.begin(delivery.message_id, delivery.member.member_id, new Date(this.now()));
     if (decision === "already_sent") return;
     if (decision === "needs_review") throw new GmailDeliveryError(GMAIL_NEEDS_A_LOOK);
     let attempt: Attempt;
     try {
-      const last = Math.max(this.lastRequestAt ?? 0, log.lastSentAt() ?? 0);
-      const wait = last + limits.spacingMs - this.now();
-      if (wait > 0) await this.sleep(wait);
       attempt = await this.post(raw, token);
       if (attempt.unauthorized) {
         // The token ran out early. Google did not take the message, so one more try is safe.
@@ -130,7 +135,7 @@ export class GmailMessagingAdapter implements MessagingConnectorAdapter {
         attempt = await this.post(raw, await this.token());
       }
     } catch (error) {
-      // Thrown only before a request was made, by the token refresh.
+      // Thrown only by the token refresh after Google answered 401, so Google did not take the message.
       await log.finish(delivery.message_id, { kind: "not_accepted" }, new Date(this.now()));
       throw error;
     }

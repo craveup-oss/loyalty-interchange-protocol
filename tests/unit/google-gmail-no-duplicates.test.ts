@@ -121,7 +121,7 @@ describe("never sending the same message twice", () => {
     expect(harness.google.requests.send).toBe(1);
   });
 
-  it("lets the owner settle a message that needed a look", async () => {
+  it("marks the delivery delivered when the owner settles it as sent before the job has given up", async () => {
     harness.google.sendBehaviours = [{ status: 500 }];
     const first = await harness.send({ segment: "ada-only" });
     const id = first.deliveries[0]!.delivery_id;
@@ -130,5 +130,42 @@ describe("never sending the same message twice", () => {
     const job = await harness.engagement.runJob(first.job_id);
     expect(job.deliveries[0]).toMatchObject({ status: "delivered" });
     expect(harness.google.requests.send).toBe(1);
+  });
+
+  it("only clears the record once the job has given up: settling then changes nothing in the job and sends nothing", async () => {
+    harness.google.sendBehaviours = [{ status: 500 }, { status: 500 }];
+    const one = await exhaust(harness, (await harness.send({ segment: "ada-only" })).job_id);
+    const two = await exhaust(harness, (await harness.send({ segment: "ada-only", content: { subject: "Second", text: "x" } })).job_id);
+    expect(harness.google.requests.send).toBe(2);
+    expect(await harness.log.settle(one.deliveries[0]!.delivery_id, "sent", new Date())).toBe(true);
+    expect(await harness.log.settle(two.deliveries[0]!.delivery_id, "not_sent", new Date())).toBe(true);
+    expect(harness.log.needingReview()).toEqual([]);
+    for (const job of [one, two]) {
+      vi.setSystemTime(Date.now() + 61_000);
+      const after = await harness.engagement.runJob(job.job_id);
+      // The message job has used its attempts, so it neither becomes delivered nor sends again.
+      expect(after.deliveries[0]).toMatchObject({ status: "failed", attempts: 5 });
+    }
+    expect(harness.google.requests.send).toBe(2);
+  });
+
+  it("does not wait out the spacing for a delivery it is not going to send", async () => {
+    harness.google.sendBehaviours = [{ status: 500 }];
+    const first = await harness.send({ segment: "ada-only" });
+    const waits = harness.waits.length;
+    await exhaust(harness, first.job_id);
+    expect(harness.waits).toHaveLength(waits);
+  });
+
+  it("writes the attempt down only once the wait is over, so a restart during the wait loses nothing", async () => {
+    await harness.send({ segment: "ada-only", purpose: "transactional" });
+    const sleeping = harness.holdNextSleep();
+    const running = harness.send({ segment: "ada-only" });
+    await sleeping.started;
+    // Still waiting for the spacing: nothing has been handed to Google, and nothing says it was.
+    expect(harness.log.sentSince(new Date(0))).toBe(1);
+    sleeping.release();
+    expect((await running).status).toBe("completed");
+    expect(harness.log.sentSince(new Date(0))).toBe(2);
   });
 });

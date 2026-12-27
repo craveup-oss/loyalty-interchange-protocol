@@ -386,6 +386,6 @@ export class GoogleConnection {
   }
 
   private async updateSettings(change: (settings: GmailSettings) => GmailSettings): Promise<void> {
-    await this.settings.write(change(await this.settings.read()));
+    await this.settings.update(change);
   }
 }

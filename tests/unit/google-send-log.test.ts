@@ -17,6 +17,8 @@ describe("the record of what was handed to Google", () => {
     // Already on disk, so a crash right after sending still leaves a trace.
     expect((await store.load())?.state.attempts).toEqual([{ message_id: "m1", member_id: "ada", state: "sending", at: T0.toISOString() }]);
     await log.finish("m1", { kind: "sent", gmail_message_id: "g1", gmail_thread_id: "t1" }, later(1));
+    expect(log.decided("m1")).toBe("already_sent");
+    expect(log.decided("m2")).toBeUndefined();
     expect(await log.begin("m1", "ada", later(2))).toBe("already_sent");
     expect(log.sentSince(T0)).toBe(1);
     expect(log.lastSentAt()).toBe(later(1).getTime());
@@ -41,6 +43,9 @@ describe("the record of what was handed to Google", () => {
     const { store, log } = await open();
     await log.begin("m1", "ada", T0);
     const restarted = (await open(store)).log;
+    // Listed straight away, without waiting for anything to try the message again.
+    expect(restarted.needingReview()).toEqual([expect.objectContaining({ message_id: "m1", state: "needs_review" })]);
+    expect(restarted.decided("m1")).toBe("needs_review");
     expect(await restarted.begin("m1", "ada", later(1))).toBe("needs_review");
     expect(restarted.needingReview()).toHaveLength(1);
     // Two runs of the same job in one process get the same answer, not a second send.
@@ -124,7 +129,7 @@ describe("the record of what was handed to Google", () => {
     store.failNextSave = true;
     await log.finish("m1", { kind: "sent", gmail_message_id: "g1" }, later(2));
     expect(await log.begin("m1", "ada", later(3))).toBe("already_sent");
-    expect((await open(store)).log.needingReview()).toEqual([]);
+    expect((await open(store)).log.needingReview()).toHaveLength(1);
     expect(await (await open(store)).log.begin("m1", "ada", later(3))).toBe("needs_review");
     await log.finish("unknown-id", { kind: "sent" }, later(4));
   });

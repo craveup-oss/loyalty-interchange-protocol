@@ -38,6 +38,8 @@ export interface GmailHarness {
   clock: { now: number };
   /** Sends the adapter's requests to another origin, such as a port where nothing listens. */
   reroute(origin: string | undefined): void;
+  /** Makes the adapter's next spacing wait stop until released. */
+  holdNextSleep(): { started: Promise<void>; release: () => void };
   send(input?: { purpose?: MessageJob["purpose"]; segment?: string; content?: Record<string, unknown>; key?: string }): Promise<MessageJob>;
   queue(input?: { purpose?: MessageJob["purpose"]; segment?: string; content?: Record<string, unknown>; key?: string }): Promise<MessageJob>;
   close(): Promise<void>;
@@ -82,12 +84,19 @@ export async function gmailHarness(overrides: GmailSettings = {}, timeoutMs = 2_
   await connection.complete({ ...(await google.consent(url)), binding: "session" });
   const log = await GmailSendLog.create({ store: new MemoryStateStore<GmailSendLogState>() as AsyncStateStore<GmailSendLogState> });
   let rerouted: string | undefined;
+  let held: { started: () => void; gate: Promise<void> } | undefined;
   const adapter = new GmailMessagingAdapter({
     connection, settings, secrets, log, timeoutMs,
     fetch: (input, init) => fetch(rerouted ? String(input).replace(new URL(endpoints.gmailSend).origin, rerouted) : input, init),
     now: () => clock.now,
     sleep: async (milliseconds) => {
       waits.push(milliseconds);
+      const hold = held;
+      held = undefined;
+      if (hold) {
+        hold.started();
+        await hold.gate;
+      }
       clock.now += milliseconds;
     },
     contactFor: (member) => {
@@ -112,6 +121,14 @@ export async function gmailHarness(overrides: GmailSettings = {}, timeoutMs = 2_
     google, engine, customers, engagement, connection, adapter, log, secrets, settings, waits, clock, queue,
     reroute: (origin) => {
       rerouted = origin;
+    },
+    holdNextSleep: () => {
+      let started = (): void => undefined;
+      let release = (): void => undefined;
+      const begun = new Promise<void>((resolve) => { started = resolve; });
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      held = { started, gate };
+      return { started: begun, release };
     },
     send: async (input) => engagement.runJob((await queue(input)).job_id),
     close: async () => {

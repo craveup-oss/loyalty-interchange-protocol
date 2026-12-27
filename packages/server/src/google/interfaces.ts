@@ -32,10 +32,15 @@ export interface GmailSettings {
   connection?: GmailConnectionRecord;
 }
 
-/** Implemented by the settings work. `write` replaces the whole record. */
+/**
+ * Implemented by the settings work. `update` must apply the change to the
+ * latest stored record in one step, because the Settings screen edits the same
+ * record: a save from there must not undo a connection made at the same moment,
+ * or the other way round.
+ */
 export interface GmailSettingsStore {
   read(): Promise<GmailSettings>;
-  write(settings: GmailSettings): Promise<void>;
+  update(change: (current: GmailSettings) => GmailSettings): Promise<GmailSettings>;
 }
 
 /** The existing consent path. `CustomerDataService` already has this shape. */

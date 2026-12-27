@@ -141,15 +141,17 @@ export function gmailSetupGuide(input: { redirectUri: string }): GmailSetupGuide
         body: [
           "While the Audience page says Testing, Google ends the connection 7 days after you connect. " +
             "OpenRegulars then stops sending and asks you to press Connect again.",
-          "To stop that, open the Audience page in Google Cloud and change the status to In production. " +
-            "Google does not require its review when fewer than 100 people use your registration, and only you do. " +
-            "You will still see the warning screen when you connect.",
-          "If you chose Internal, this does not apply."
+          "If you chose Internal, this does not apply, and that is the sure way to avoid it.",
+          "With External, Google's pages point to one thing to try: on the Audience page in Google Cloud, change the status " +
+            "to In production. Google says a registration used by fewer than 100 people does not have to go through its " +
+            "review, and that you will keep seeing the warning screen. We have not been able to confirm that this ends " +
+            "the weekly reconnect, so look at this page again a week after you try it."
         ],
-        sources: [TOKEN_EXPIRY, AUDIENCE, NO_VERIFICATION],
+        sources: [TOKEN_EXPIRY, AUDIENCE, NO_VERIFICATION, "https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance"],
         unverified: [
-          "The name of the button that changes the status to In production.",
-          "That a connection made while In production and unreviewed lasts longer than 7 days. Google states the 7-day rule only for Testing."
+          "That changing the status to In production without Google's review ends the 7-day expiry. Google states the 7-day " +
+            "rule only for Testing, and another of its pages says sensitive permissions cannot be used in production without review.",
+          "The name of the button that changes the status to In production."
         ]
       },
       {

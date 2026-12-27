@@ -47,7 +47,16 @@ export class GmailSendLog {
   public static async create(options: { store: AsyncStateStore<GmailSendLogState> }): Promise<GmailSendLog> {
     const loaded = await options.store.load();
     if (loaded && loaded.state.version !== 1) throw new Error("Stored Gmail send record is incompatible");
-    return new GmailSendLog(options.store, loaded?.state ?? { version: 1, attempts: [] }, loaded?.revision ?? 0);
+    // An attempt still open when the server starts was cut off mid-request: nobody knows if Google took it.
+    const attempts = (loaded?.state.attempts ?? []).map((attempt) =>
+      attempt.state === "sending" ? { ...attempt, state: "needs_review" as const } : attempt);
+    return new GmailSendLog(options.store, { version: 1, attempts }, loaded?.revision ?? 0);
+  }
+
+  /** What is already known about a message, without recording anything. */
+  public decided(messageId: string): "already_sent" | "needs_review" | undefined {
+    const state = this.attempts.find(({ message_id }) => message_id === messageId)?.state;
+    return state === "sent" ? "already_sent" : state === "needs_review" ? "needs_review" : undefined;
   }
 
   /** Call before sending. Only "send" allows the request to Google. */
@@ -109,7 +118,11 @@ export class GmailSendLog {
     return structuredClone(this.attempts.filter(({ state }) => state === "needs_review"));
   }
 
-  /** The owner looked in the Sent folder and says whether the message is there. */
+  /**
+   * The owner looked in the Sent folder and says whether the message is there.
+   * This settles the record only. A message job that has used up its attempts
+   * stays as it is: it is neither marked delivered nor sent again.
+   */
   public settle(messageId: string, outcome: "sent" | "not_sent", now: Date): Promise<boolean> {
     return this.exclusive(async () => {
       const before = this.attempts;

@@ -38,6 +38,12 @@ export class MemorySettingsStore implements GmailSettingsStore {
     return structuredClone(this.current);
   }
 
+  public async update(change: (current: GmailSettings) => GmailSettings): Promise<GmailSettings> {
+    this.current = structuredClone(change(structuredClone(this.current)));
+    return structuredClone(this.current);
+  }
+
+  /** What the Settings screen does when the owner saves a field. */
   public async write(settings: GmailSettings): Promise<void> {
     this.current = structuredClone(settings);
   }

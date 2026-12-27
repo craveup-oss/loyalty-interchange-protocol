@@ -192,8 +192,7 @@ redirect address to register: this server's address followed by
 `http://127.0.0.1` as it is. Anywhere else, set
 [`LIP_PUBLIC_URL`](#server-address-and-private-ai-addresses) first and open
 Admin at that address. Until then the section says so and does not show an
-address. Connecting does not work yet on a server reached under a path, such as
-`https://example.test/loyalty/admin/`.
+address.
 
 Only an owner or admin can connect, and the sign-in has to finish in the
 browser tab that started it. When several servers share one database, it also

@@ -18,7 +18,7 @@ describe("the Google section over HTTP", () => {
     while (cleanups.length > 0) await cleanups.pop()?.();
   });
 
-  async function start(publicUrl?: string) {
+  async function start(publicUrl?: string, mountPath?: string) {
     const google = new FakeGoogle();
     const endpoints: GoogleEndpoints = await google.start();
     const directory = mkdtempSync(join(tmpdir(), "lip-google-http-"));
@@ -32,6 +32,7 @@ describe("the Google section over HTTP", () => {
     const logs: string[] = [];
     const running = await startReferenceServer(platform.engine, {
       apiKey: API_KEY,
+      ...(mountPath ? { mountPath } : {}),
       persistState: (state) => platform.store.save(state),
       requestLogger: (entry) => logs.push(JSON.stringify(entry)),
       admin: { access: platform.access, settings, storage: platform.store.status }
@@ -68,6 +69,22 @@ describe("the Google section over HTTP", () => {
     for (const secret of [answer["code"]!, answer["state"]!, started["binding"]!, ...google.issuedRefreshTokens, ...google.issuedAccessTokens]) {
       expect(logs.join("\n")).not.toContain(secret);
     }
+  });
+
+  it("comes back under the path the server is mounted at, with the prefix once", async () => {
+    const { google, running, url } = await start(undefined, "/t/example-bistro");
+    const { cookie, csrf } = await signIn(url);
+    const post = async (action: string, body: object) =>
+      (await (await fetch(`${url}/settings/google/${action}`, { method: "POST", headers: json({ cookie, "x-lip-csrf": csrf }), body: JSON.stringify(body) })).json()) as { result: Record<string, string> };
+    google.redirectUris = [`${running.url}/t/example-bistro${CALLBACK_PATH}`];
+    await post("save-client", { client_id: google.clientId });
+    await fetch(`${url}/settings/google`, { method: "PUT", headers: json({ cookie, "x-lip-csrf": csrf }), body: JSON.stringify({ secrets: { client_secret: google.clientSecret } }) });
+    const { result: started } = await post("connect", { page: `${running.url}/t/example-bistro` });
+    const answer = await google.consent(started["url"]!) as Record<string, string>;
+    // Whatever is mounted in front takes the prefix off before the server sees the request.
+    const back = await fetch(`${running.url}${CALLBACK_PATH}?${new URLSearchParams(answer)}`, { redirect: "manual" });
+    expect(back.headers.get("location")).toBe(`/t/example-bistro${BACK}`);
+    expect((await post("finish", { binding: started["binding"]! })).result).toMatchObject({ ok: true });
   });
 
   it("lets only an owner or admin press anything, and needs the CSRF token", async () => {

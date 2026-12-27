@@ -138,20 +138,25 @@ describe("connecting Google from Settings", () => {
     const elsewhere = await at("https://rewards.example.com", PAGE);
     expect(elsewhere.address).toMatchObject({ ok: false, fix: expect.stringContaining("https://rewards.example.com/admin/") });
     expect((await at("http://192.0.2.7", "http://192.0.2.7")).address).toMatchObject({ ok: false, problem: expect.stringMatching(/made of numbers/) });
-    for (const page of [undefined, 7, "nonsense", "http://127.0.0.1:4100/tenant-a", "javascript:alert(1)"]) {
+    for (const page of [undefined, 7, "nonsense", "javascript:alert(1)"]) {
       expect((await at(undefined, page)).address.ok).toBe(false);
     }
   });
 
-  it("does not send anyone to Google from under a path prefix, where the way back would be wrong", async () => {
-    for (const publicUrl of [undefined, "https://rewards.example.com"]) {
-      const h = await googleHarness(google, endpoints, publicUrl ? { publicUrl } : {});
-      await h.run("save-client", { client_id: google.clientId });
-      await h.settings.update("google", { secrets: { client_secret: google.clientSecret } });
-      const page = `${publicUrl ?? PAGE}/tenant-a`;
-      const prepared = await h.run<Prepared>("prepare", { page });
-      expect(prepared).toEqual({ address: { ok: false, problem: expect.any(String), fix: expect.stringMatching(/address of its own/) } });
-      await expect(h.run("connect", { page })).rejects.toThrow(/address of its own/);
+  it("includes the path the server is mounted under in the redirect address", async () => {
+    const callback = "/t/example-bistro/admin/api/v1/connect/google/callback";
+    const open = await googleHarness(google, endpoints, { publicUrl: "https://rewards.example.com" });
+    const prepared = await open.run<Prepared>("prepare", { page: "https://rewards.example.com/t/example-bistro" });
+    expect(prepared.address).toEqual({ ok: true, uri: `https://rewards.example.com${callback}` });
+    expect(JSON.stringify(prepared.guide)).toContain(`https://rewards.example.com${callback}`);
+    const elsewhere = await open.run<Prepared>("prepare", { page: `${PAGE}/t/example-bistro` });
+    expect(elsewhere.address).toMatchObject({ ok: false, fix: expect.stringContaining("https://rewards.example.com/t/example-bistro/admin/") });
+
+    const h = await withClient();
+    const { url } = await h.run<Started>("connect", { page: `${PAGE}/t/example-bistro` });
+    expect(new URL(url).searchParams.get("redirect_uri")).toBe(`${PAGE}${callback}`);
+    for (const path of ["/a b", "/%2e%2e/x", "/a//b", "/a?x=1", "/a#x", "/a\\b", "/a;b"]) {
+      await expect(h.run("connect", { page: `${PAGE}${path}` }), path).rejects.toThrow(/Open Admin directly/);
     }
   });
 

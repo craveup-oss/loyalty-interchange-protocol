@@ -164,10 +164,12 @@ yes again. A message still waiting when the backup was made is waiting again,
 even if it went out since. The server sends waiting messages soon after it
 starts, so before you restore:
 
-- Write down who opted out since the backup. Take the list from Members while
-  the current database still opens.
+- Write down everyone whose marketing answer is no. Take the list from Members
+  while the current database still opens. It does not show when they said no.
 - Turn off anything that starts campaigns, and stop your message provider or
   webhook receiver from accepting messages until you have checked.
+  A message they refuse is tried five times, then marked failed and not sent
+  again.
 - After the restore, record each no again, erase again anyone erased since, and
   look for waiting messages before you let messages through.
 

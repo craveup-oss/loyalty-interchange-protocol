@@ -9,12 +9,14 @@
 - **Copy your database first.** The first start changes stored data and cannot
   be undone. Stop the server, then copy the SQLite file (`.lip/reference.db`
   unless you chose another path) and any `-wal` file beside it. On Postgres, use
-  the database's own backup. That copy still holds guests you
-  erased, so delete it once the upgrade works.
-- **To go back to 0.3.2:** stop the server and delete the database's `-wal` and
-  `-shm` files, even if your copy has none. Put the copied files back, then start
-  0.3.2. Anything earned, redeemed or changed since the copy is lost, including
-  marketing opt-outs, and a waiting message can be sent twice.
+  the database's own backup. That copy still holds guests you erased, so delete
+  it once the upgrade works.
+- **To go back to 0.3.2:** stop every server. On SQLite, delete the database's
+  `-wal` and `-shm` files, even if your copy has none, and put the copied files
+  back. On Postgres, restore the backup you made. Then start 0.3.2. Anything
+  earned, redeemed or changed since the copy is lost, including marketing
+  opt-outs. Guests erased since are back, so erase them again. A waiting message
+  can be sent twice.
 - **Some guests who agreed to marketing may become a no.** Earlier versions
   stored an unanswered question as a no. Where records disagree, a no wins. Check
   Members, and record a yes again only for guests who really agreed.

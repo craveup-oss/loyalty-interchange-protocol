@@ -37,14 +37,16 @@ jobs:
         run: |
           # npm publish uses this same exchange. Checking every package first
           # stops a release before a missing or expired trust leaves it partial.
-          id_token="$(curl -sSf --retry 3 \
-            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" | jq -er .value)"
-          echo "::add-mask::${id_token}"
+          # Do not add curl --retry: it prints every response body, so a token
+          # that follows a failed attempt would escape the log mask.
           failed=0
           for name in $RELEASE_PACKAGES; do
             package="@loyalty-interchange/${name}"
-            response="$(curl -sS --retry 3 -X POST \
+            id_token="$(curl -sSf \
+              -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" | jq -er .value)"
+            echo "::add-mask::${id_token}"
+            response="$(curl -sS -X POST \
               -H "Authorization: Bearer ${id_token}" \
               "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/${package/\//%2f}")"
             if token="$(jq -er .token <<< "$response" 2>/dev/null)"; then

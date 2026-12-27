@@ -53,5 +53,7 @@ support is contractual and separate.
 The release job asks npm for a publishing credential for every package before
 installing dependencies or building artifacts. Dry runs perform the same check.
 A missing or expired trusted publisher fails it. Fix the package's trusted
-publisher on npm rather than bypassing the check or moving an existing tag. No
-npm token is stored in GitHub.
+publisher on npm rather than bypassing the check or moving an existing tag. The
+check may not notice a trusted publisher that only allows staged publishing, so
+confirm that `npm publish` is allowed for every package. The workflow does not
+use a stored npm token.

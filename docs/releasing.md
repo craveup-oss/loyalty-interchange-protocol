@@ -9,7 +9,8 @@ pipeline with provenance attestations.
 
 1. Create or claim the `@loyalty-interchange` npm organization.
 2. A brand-new package must exist on npm before it can use trusted publishing.
-   A maintainer publishes its first version, then continues with step 3.
+   A maintainer publishes its first version with `npm publish --no-provenance`,
+   then continues with step 3.
 3. For each package, add a trusted publisher on npm: repository
    `craveup-oss/openregulars`, workflow `release.yml`, environment `npm`, with
    `npm publish` allowed. A new trusted publisher expires unless it publishes

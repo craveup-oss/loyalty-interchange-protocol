@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-27
+
+### Upgrade from 0.3
+
+- **Copy your database first.** The first start changes stored data and cannot
+  be undone. Stop the server, then copy the SQLite file and any `-wal` file
+  beside it. On Postgres, use the database's own backup.
+  That copy still holds guests you erased, so delete it once the upgrade works.
+- **Some guests who agreed to marketing may become a no.** Earlier versions
+  stored an unanswered question as a no. Where records disagree, a no wins. Check
+  Members, and record a yes again only for guests who really agreed.
+- **Guests erased by earlier versions are cleaned up at the first start.** Their
+  leftover profile, webhook copies and message details are removed.
+- **More than one server on one database:** stop them all, then start them all on
+  0.4.0. After erasing a guest, restart the other servers.
+- **Integrations:** writing to an erased guest's profile, events, imports or
+  memberships now returns `409`.
+
+### Changes
+
 - Add full backups for SQLite installs: `lip backup now` copies the whole
   database while the server runs, rebuilds the copy so erased text is not
   carried along, and checks it before keeping it; `lip backup list` shows what

@@ -3,6 +3,27 @@ title: "Changelog"
 description: "Release notes and product updates for OpenRegulars"
 ---
 
+<Update label="0.4.0" description="2026-12-27">
+  ## Erase guests completely, and back up your database
+
+  - Erasing a guest now also removes their profile, stored webhook copies and
+    details in messages. Nothing new is sent to them once the erasure is saved.
+    A message already on its way still completes.
+  - `lip backup now`, `lip backup list` and `lip backup restore` make, list and
+    restore full backups of a SQLite database. Postgres installs use the
+    database's own backups.
+  - Admin Home, Members and Marketing now show who is close to a reward, who
+    stopped coming and who agreed to emails. Marketing drafts the message and
+    sends nothing.
+  - Record a guest's marketing yes or no from Members.
+
+  **Before you upgrade:** copy your database. The first start cleans up guests
+  erased by earlier versions, which cannot be undone. Some guests who agreed to
+  marketing may become a no, because earlier versions stored an unanswered
+  question as a no. The full list is in the
+  [changelog](https://github.com/craveup-oss/openregulars/blob/main/CHANGELOG.md).
+</Update>
+
 <Update label="0.3.2" description="2026-12-26">
   ## Safer package publishing
 

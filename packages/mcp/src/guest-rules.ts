@@ -2,7 +2,7 @@
  * The rules Admin uses on Home and Members, so an assistant and the screen say
  * the same thing about a guest. Admin keeps its own copy in
  * apps/admin/src/home/home-summary.ts and guests/guest-overview.ts;
- * tests/unit/mcp-guest-rules.test.ts fails as soon as the two disagree.
+ * apps/admin/src/home/assistant-rules.test.ts fails as soon as the two disagree.
  * No imports, so the browser can use this file too.
  */
 

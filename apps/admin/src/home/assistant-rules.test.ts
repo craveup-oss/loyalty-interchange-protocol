@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { guestAdvice as adminAdvice, overviewGuests } from "../../apps/admin/src/guests/guest-overview.js";
-import { summarizeHome } from "../../apps/admin/src/home/home-summary.js";
-import type { AdminSnapshot } from "../../apps/admin/src/types.js";
-import { guestAdvice, summarizeGuests, type GuestSnapshot } from "../../packages/mcp/src/guest-rules.js";
+import { guestAdvice as adminAdvice, overviewGuests } from "../guests/guest-overview.js";
+import type { AdminSnapshot } from "../types.js";
+import { guestAdvice, summarizeGuests, type GuestSnapshot } from "../../../../packages/mcp/src/guest-rules.js";
+import { summarizeHome } from "./home-summary.js";
+
+// An AI assistant answers guest questions with packages/mcp/src/guest-rules.ts.
+// These tests fail when that file and Admin's own rules stop agreeing.
 
 const now = new Date("2026-12-26T18:00:00Z");
 const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
@@ -130,7 +133,7 @@ const cases: Record<string, GuestSnapshot> = {
   )
 };
 
-describe("guest rules shared with Admin", () => {
+describe("the guest rules an assistant uses", () => {
   it.each(Object.entries(cases))("agree with Admin Home for %s", (_name, data) => {
     const admin = summarizeHome(data as unknown as AdminSnapshot, now);
     const ours = summarizeGuests(data);

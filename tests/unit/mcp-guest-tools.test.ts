@@ -2,10 +2,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createDemoPlatform, startReferenceServer, type DemoPlatform, type RunningServer } from "@loyalty-interchange/server";
-import { guestAdvice, overviewGuests } from "../../apps/admin/src/guests/guest-overview.js";
-import { summarizeHome } from "../../apps/admin/src/home/home-summary.js";
-import type { AdminSnapshot } from "../../apps/admin/src/types.js";
-import { assistantStatus } from "../../packages/mcp/src/assistant-status.js";
+import { assistantStatus, type AssistantKey } from "../../packages/mcp/src/assistant-status.js";
+import { guestAdvice, summarizeGuests } from "../../packages/mcp/src/guest-rules.js";
+import { parseGuestSnapshot } from "../../packages/mcp/src/guest-snapshot.js";
 import { GUEST_TEXT_NOTICE, guestRefs } from "../../packages/mcp/src/guest-text.js";
 import { createLipMcpServer } from "../../packages/mcp/src/server.js";
 
@@ -113,7 +112,13 @@ async function admin(path: string, method = "GET", body?: unknown, key = ROOT_KE
   });
 }
 
-const snapshot = async () => await (await admin("snapshot")).json() as AdminSnapshot;
+interface Snapshot {
+  program_management?: { draft?: { version: number } };
+  access_control?: { api_keys: Array<AssistantKey & { key_id: string }> };
+}
+const snapshot = async () => await (await admin("snapshot")).json() as Snapshot;
+/** The rules Admin uses, run on what the server holds right now. apps/admin/src/home/assistant-rules.test.ts keeps them equal to Admin's. */
+const rules = async () => summarizeGuests(parseGuestSnapshot(await snapshot(), true));
 
 async function keyFor(role: string, extra: Record<string, unknown> = {}): Promise<{ secret: string; keyId: string }> {
   const created = await (await admin("access/api-keys", "POST", { name: `AI assistant (${role})`, role, ...extra })).json() as
@@ -171,14 +176,13 @@ afterAll(async () => {
 
 describe("asking an assistant about guests", () => {
   it("names the guests worth a look, in Admin's order and for Admin's reasons", async () => {
-    const data = await snapshot();
-    const home = summarizeHome(data, new Date(data.generated_at));
+    const home = await rules();
     const text = await (await assistant()).tool("lip_guests_worth_a_look");
 
-    expect(Object.fromEntries(home.attention.map(({ memberId, kind }) => [memberId, kind]))).toEqual({
+    expect(Object.fromEntries(home.attention.map(({ memberId, attention }) => [memberId, attention.kind]))).toEqual({
       "maya-chen": "one-away", "luis-martinez": "quiet", "avery-morgan": "quiet", "pushy-guest": "quiet", [PHONE_ID]: "quiet"
     });
-    for (const { reason } of home.attention) expect(text).toContain(reason);
+    for (const { attention } of home.attention) expect(text).toContain(attention.reason);
     expect(text.match(REFERENCE)).toEqual(home.attention.map(({ memberId }) => referenceOf(memberId)));
     expect(text).toContain(`<guest_text>Maya</guest_text> (reference ${referenceOf("maya-chen")}). Almost there: About 1 visit away from: $5 off. Marketing messages: yes.`);
     expect(text).toContain(`<guest_text>Avery</guest_text> (reference ${referenceOf("avery-morgan")}). Gone quiet:`);
@@ -200,9 +204,7 @@ describe("asking an assistant about guests", () => {
   });
 
   it("tells one guest's visits, progress and marketing answer as Admin does", async () => {
-    const data = await snapshot();
-    const at = new Date(data.generated_at);
-    const members = overviewGuests(data, at);
+    const { guests: members, at } = await rules();
     const { tool } = await assistant();
 
     const maya = await tool("lip_guest", { guest: referenceOf("maya-chen") });
@@ -214,7 +216,7 @@ describe("asking an assistant about guests", () => {
     expect(maya).toContain("Contact details: not shared");
 
     for (const id of ["maya-chen", "luis-martinez", "avery-morgan", "ben-walsh", "maya-okafor"]) {
-      const advice = guestAdvice(members.find(({ member }) => member.member.member_id === id)!, at);
+      const advice = guestAdvice(members.find(({ memberId }) => memberId === id)!, at);
       expect(await tool("lip_guest", { guest: referenceOf(id) })).toContain(`${advice.title}. ${advice.detail}`);
     }
     expect(await tool("lip_guest", { guest: referenceOf("avery-morgan") })).toContain("Marketing messages: no.");
@@ -234,8 +236,7 @@ describe("asking an assistant about guests", () => {
   });
 
   it("compares the last 7 days with the 7 before, with Admin's numbers", async () => {
-    const data = await snapshot();
-    const { week, weeks, counts } = summarizeHome(data, new Date(data.generated_at));
+    const { week, weeks, counts } = await rules();
     const text = await (await assistant()).tool("lip_week_summary");
 
     expect(week).toEqual({ visits: 3, guests: 3, returning: 1, previousVisits: 2 });

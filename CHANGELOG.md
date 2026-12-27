@@ -41,6 +41,11 @@
   out. With more than one server on one database, restart the others.
 - Show the OpenRegulars name in the Admin browser tab, sidebar, setup guide, and
   sign-in screen.
+- Add an AI drafting library to the server package: clients for Anthropic, any
+  OpenAI-compatible service, and a local model, plus a guest message draft that
+  sends only a guest's first name, visit count, days since their last visit and
+  reward, and is checked against those facts before an owner sees it. Nothing in
+  Admin uses it yet, and it sends nothing until an owner switches it on.
 
 ## 0.3.2 - 2026-12-26
 

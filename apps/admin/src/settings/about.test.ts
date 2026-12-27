@@ -4,6 +4,7 @@ import {
   aboutNote,
   aboutStatus,
   checkedLabel,
+  dailyCheckSentence,
   databaseLine,
   firstCheckWaits,
   formatBytes,
@@ -13,7 +14,8 @@ import {
   signInLine,
   telemetryLine,
   updateSentence,
-  usageReportsNote
+  usageReportsNote,
+  versionName
 } from "./about.js";
 import type { SectionView, SettingsView } from "./types.js";
 
@@ -184,6 +186,16 @@ describe("the first automatic check", () => {
     expect(firstCheckWaits({ check_daily: true }, now)).toBe(true);
     expect(firstCheckWaits({ check_daily: true, settings_opened_at: opened }, new Date(2026, 11, 27, 11, 59))).toBe(true);
     expect(firstCheckWaits({ check_daily: true, settings_opened_at: opened }, new Date(2026, 11, 27, 12, 0))).toBe(false);
+  });
+
+  it("promises no more than at most one check a day, and mentions the wait only while it lasts", () => {
+    expect(dailyCheckSentence(false)).toBe(
+      "At most once a day, and only while OpenRegulars is being used, this server asks GitHub for the latest release. It sends nothing about you, your guests or this server."
+    );
+    expect(dailyCheckSentence(true)).toContain("The first check waits until a day after Settings was first opened");
+    expect(versionName("0.3.2")).toBe("OpenRegulars 0.3.2");
+    expect(versionName("unknown")).toBe("OpenRegulars (version unknown)");
+    expect(versionName(undefined)).toBe("OpenRegulars (version unknown)");
   });
 
   it("has nothing to wait for when the daily check is off", () => {

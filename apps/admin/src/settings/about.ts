@@ -97,6 +97,18 @@ export function usageReportsNote(telemetry: AboutInfo["telemetry"]): string {
     : `${fixed} It stays off unless whoever runs the server sets LIP_TELEMETRY_ENABLED and LIP_TELEMETRY_ENDPOINT.`;
 }
 
+export function versionName(version: string | undefined): string {
+  return version === undefined || version === "unknown" ? "OpenRegulars (version unknown)" : `OpenRegulars ${version}`;
+}
+
+/** What the daily switch does. `waits`: no automatic check has been possible yet. */
+export function dailyCheckSentence(waits: boolean): string {
+  const always = "At most once a day, and only while OpenRegulars is being used, this server asks GitHub for the latest release. It sends nothing about you, your guests or this server.";
+  return waits
+    ? `${always} The first check waits until a day after Settings was first opened, so you can switch this off before it ever runs.`
+    : always;
+}
+
 export const UPDATE_CHECKS_OFF_NOTE =
   "Whoever runs this server switched update checks off (LIP_UPDATE_CHECK), so it asks GitHub nothing and this cannot be changed here.";
 

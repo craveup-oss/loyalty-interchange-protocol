@@ -109,7 +109,7 @@
 @media (prefers-reduced-motion: reduce) { .settings-switch input, .settings-switch input::after { transition: none; } }
 
 .settings-field { display: grid; gap: 6px; justify-items: start; }
-.settings-field label, .settings-secret label { font-size: 13px; font-weight: 600; }
+.settings-field label, .settings-secret label, .settings-secret-name { font-size: 13px; font-weight: 600; }
 .settings-field p { color: var(--ink-soft); font-size: 13px; margin: 0; max-width: 62ch; }
 .settings-field :is(input, select, textarea), .settings-secret input { background: #fff; border: 1px solid #868f88; border-radius: 9px; color: var(--ink); font: 400 14px/1.5 var(--text-font); min-height: 42px; padding: 9px 12px; width: min(100%, 360px); }
 .settings-field :is(input, select, textarea):disabled { background: var(--page); }

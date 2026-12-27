@@ -8,7 +8,8 @@ export type AiTask = (typeof AI_TASKS)[number];
 /**
  * One request to a provider. These are the only fields: there is nowhere to put a prompt,
  * a draft, a guest's name or anything else about a guest, so erasing a guest has nothing
- * to remove here.
+ * to remove here. The model is the one the owner chose, never a name a provider sent back,
+ * and the token counts are whole numbers or "not_reported".
  */
 export interface AiUsageEntry {
   /** When the request started, as an ISO timestamp. */
@@ -63,11 +64,11 @@ export function recordAiUsage(provider: AiProvider, { task, sink, now }: AiUsage
     listModels: (options) => provider.listModels(options),
     async generate(request) {
       const started = now();
-      const entry = (model: string, inputTokens: AiTokenCount, outputTokens: AiTokenCount, ok: boolean): AiUsageEntry => ({
+      const entry = (inputTokens: AiTokenCount, outputTokens: AiTokenCount, ok: boolean): AiUsageEntry => ({
         at: started.toISOString(),
         task,
         provider: provider.kind,
-        model,
+        model: provider.model ?? "unknown",
         inputTokens,
         outputTokens,
         durationMs: Math.max(0, now().getTime() - started.getTime()),
@@ -78,11 +79,11 @@ export function recordAiUsage(provider: AiProvider, { task, sink, now }: AiUsage
         answer = await provider.generate(request);
       } catch (error) {
         if (!(error instanceof AiError && NEVER_SENT.has(error.kind))) {
-          await sink.record(entry(provider.model ?? "unknown", "not_reported", "not_reported", false));
+          await sink.record(entry("not_reported", "not_reported", false));
         }
         throw error;
       }
-      await sink.record(entry(answer.model, answer.inputTokens, answer.outputTokens, true));
+      await sink.record(entry(answer.inputTokens, answer.outputTokens, true));
       return answer;
     }
   };

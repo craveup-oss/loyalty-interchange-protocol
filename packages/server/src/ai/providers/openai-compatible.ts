@@ -47,7 +47,7 @@ function textOf(content: unknown): string | undefined {
   return pieces.length === 0 ? undefined : pieces.join("");
 }
 
-function readAnswer(json: unknown, askedFor: string): AiAnswer {
+function readAnswer(json: unknown): AiAnswer {
   const completion = objectFrom(json);
   const choice = objectFrom(listFrom(completion["choices"])[0]);
   const message = objectFrom(choice["message"]);
@@ -63,7 +63,6 @@ function readAnswer(json: unknown, askedFor: string): AiAnswer {
     // Some local models write their thinking into the answer itself.
     text: (text ?? "").replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, ""),
     finish,
-    model: textFrom(completion["model"]) ?? askedFor,
     inputTokens: tokenCount(usage["prompt_tokens"]),
     outputTokens: tokenCount(usage["completion_tokens"])
   };
@@ -118,7 +117,7 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleProvider
         transport,
         allowPrivateNetworks
       });
-      return readAnswer(json, chosen);
+      return readAnswer(json);
     },
     async listModels(listOptions = {}) {
       const json = await aiHttpJson({

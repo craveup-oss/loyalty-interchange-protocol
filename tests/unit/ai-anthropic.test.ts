@@ -16,7 +16,7 @@ describe("Anthropic client", () => {
     const provider = anthropic(server);
     expect(provider).toMatchObject({ kind: "anthropic", host: "api.anthropic.com", model: "claude-opus-5-6", timeoutMs: 60_000 });
     const answer = await provider.generate({ ...ask, maxOutputTokens: 900 });
-    expect(answer).toEqual({ text: "Hello there.", finish: "done", model: "claude-opus-5-6", inputTokens: 21, outputTokens: 7 });
+    expect(answer).toEqual({ text: "Hello there.", finish: "done", inputTokens: 21, outputTokens: 7 });
     const [request] = server.requests;
     expect(request).toMatchObject({ method: "POST", path: "/v1/messages" });
     expect(request?.headers["x-api-key"]).toBe(KEY);

@@ -59,14 +59,6 @@ export function readsAsOfferOrDay(text: string): boolean {
 
 export const readsAs = found;
 
-/** Paragraphs, each split into sentences. */
-export function sentencesByParagraph(text: string): string[][] {
-  return text
-    .split(/\n+/)
-    .map((paragraph) => paragraph.split(/(?<=[.!?])\s+/).filter((sentence) => sentence.trim() !== ""))
-    .filter((sentences) => sentences.length > 0);
-}
-
 export function wordsOf(text: string): string[] {
   return text.toLowerCase().match(/\p{L}+(?:'\p{L}+)*/gu) ?? [];
 }

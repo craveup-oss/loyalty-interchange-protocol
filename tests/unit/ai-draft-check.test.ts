@@ -166,6 +166,12 @@ describe("the owner's own offer", () => {
     expect(problem?.problem).toContain("friday");
   });
 
+  it("reads an everyday phrase such as \"don't miss\" as part of the offer, not as ruling it out", () => {
+    const note = withNote("Don't miss 10% off this Friday.");
+    expect(findGuestDraftProblem(body("Hi Dana, don't miss 10% off this Friday."), note)).toBeUndefined();
+    expect(findGuestDraftProblem(body("Hi Dana, we would love to see you."), note)).toMatchObject({ kind: "offer_changed" });
+  });
+
   it("does not take a thing the owner ruled out as permission to offer it", () => {
     const note = withNote("Invite them back. Do not mention any discount.");
     expect(findGuestDraftProblem(body("Hi Dana, it has been 41 days. We would love to see you."), note)).toBeUndefined();
@@ -201,6 +207,7 @@ describe("an invented item beside the real reward", () => {
     "Hi Dana, you are 2 visits away from your Free Coffee. A cookie comes with it.",
     "Hi Dana, 2 more visits gets you a Free Coffee and more.",
     "Hi Dana, 2 visits to go for your Free Coffee, with a surprise on top.",
+    "Hi Dana, a slice of cake is on its way. You're 2 visits from your Free Coffee.",
     "Hi Dana, 2 more visits and you get a Free Coffee. Bring a friend and they get one too.",
     "Hi Dana, your Free Coffee comes with a cookie after 2 more visits."
   ])("rejects: %s", (text) => {

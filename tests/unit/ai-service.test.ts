@@ -235,6 +235,17 @@ describe("AI service", () => {
     expect(unsent.server.requests).toHaveLength(0);
   });
 
+  it("stores the model the owner chose, never the name a provider sends back", async () => {
+    const echo = (model: string): FakeAiReply => ({ body: { model, choices: [{ message: { content: JSON.stringify(draftText) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } } });
+    const { service, usage } = await setup(() => echo("Marisol visited 17 times RAW-PROVIDER-TEXT"));
+    expect((await service.draftGuestMessage(guest)).ok).toBe(true);
+    const tested = await service.testConnection();
+    expect(tested).toMatchObject({ ok: true, value: { model: "house-model-1" }, toSave: { model: "house-model-1" } });
+    expect(usage.entries.map(({ model }) => model)).toEqual(["house-model-1", "house-model-1"]);
+    const stored = JSON.stringify([usage.entries, tested]);
+    for (const leaked of ["Marisol", "RAW-PROVIDER-TEXT", "17 times"]) expect(stored).not.toContain(leaked);
+  });
+
   it("stops drafting at the monthly limit and starts again next month", async () => {
     const { service, server, usage, set, clock } = await setup(() => chat(draftText), { monthlyRequestLimit: 2 });
     expect((await service.draftGuestMessage(guest)).ok).toBe(true);
@@ -377,7 +388,7 @@ describe("AI service", () => {
     const on = createAiService({ settings, keys, usage, allowPrivateNetworks: true, transport: { resolver: noNetwork.resolver } });
     expect((await on.draftGuestMessage(guest)).ok).toBe(true);
     expect(keys.asked).toHaveLength(0);
-    expect(usage.entries).toMatchObject([{ provider: "local", model: "house-model-1", inputTokens: 5, outputTokens: 6 }]);
+    expect(usage.entries).toMatchObject([{ provider: "local", model: "gemma4", inputTokens: 5, outputTokens: 6 }]);
     expect(usage.entries[0]?.durationMs).toBeGreaterThanOrEqual(0);
   });
 });

@@ -32,6 +32,8 @@ export function termsIn(text: string): DraftTerms {
 }
 
 const RULED_OUT = /\b(?:no|not|never|without|cannot|avoid|skip|stop)\b|n't\b/i;
+/** Everyday phrases with a "not" in them that rule nothing out. */
+const NOT_A_REFUSAL = /\b(?:don't (?:miss|forget|wait)|do not (?:miss|forget|wait)|can't wait|cannot wait|why not|not only|no need|no catch|no strings)\b/gi;
 
 export interface OwnerOffer extends DraftTerms {
   /** Every word of the note, for sentences that carry the offer. */
@@ -48,7 +50,7 @@ export interface OwnerOffer extends DraftTerms {
 export function ownerOfferIn(note: string, names: readonly string[]): OwnerOffer {
   const said = plainText(note, names)
     .split(/(?<=[.!?;])\s+|\n+/)
-    .filter((sentence) => !RULED_OUT.test(sentence))
+    .filter((sentence) => !RULED_OUT.test(sentence.replace(NOT_A_REFUSAL, " ")))
     .join("\n");
   const terms = termsIn(said);
   return { ...terms, words: new Set(wordsOf(note)), mustAppear: [...new Set([...terms.amounts, ...terms.offers, ...terms.days])] };

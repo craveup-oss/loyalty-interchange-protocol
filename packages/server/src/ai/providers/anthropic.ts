@@ -21,7 +21,7 @@ export interface AnthropicProviderOptions {
   timeoutMs: number;
 }
 
-function readAnswer(json: unknown, askedFor: string): AiAnswer {
+function readAnswer(json: unknown): AiAnswer {
   const message = objectFrom(json);
   const stopReason = textFrom(message["stop_reason"]);
   if (stopReason === undefined) throw new AiError("malformed");
@@ -37,7 +37,6 @@ function readAnswer(json: unknown, askedFor: string): AiAnswer {
   return {
     text: text ?? "",
     finish,
-    model: textFrom(message["model"]) ?? askedFor,
     inputTokens: tokenCount(usage["input_tokens"]),
     outputTokens: tokenCount(usage["output_tokens"])
   };
@@ -75,7 +74,7 @@ export function createAnthropicProvider({ base, model, apiKey, transport, timeou
         signal: request.signal,
         transport
       });
-      return readAnswer(json, chosen);
+      return readAnswer(json);
     },
     async listModels(options = {}) {
       const url = endpoint(base, "/v1/models");

@@ -1,8 +1,8 @@
 import { wordsOf } from "./draft-terms.js";
 
 /**
- * The everyday words a sentence about a reward or an offer may use besides the facts and
- * the owner's note. A sentence that says how close a guest is, or that a reward is waiting,
+ * The everyday words a paragraph about a reward or an offer may use besides the facts and
+ * the owner's note. A paragraph that says how close a guest is, or that a reward is waiting,
  * needs nothing else; any other word there may be naming a second, invented item. Counts in
  * words are listed because the numbers themselves are checked against the facts elsewhere.
  */
@@ -18,7 +18,7 @@ const SAFE = new Set(
   keep keeps kept hold holding save saved saving make made making serve served serving pour brew bring hand take point points stamp stamps card reward rewards loyalty program member regular regulars guest
   favorite favourite friend friends family team crew everyone folks place spot door doors table seat counter kitchen house home
   just only already still even really truly well always never ever often lately recently today now then later anytime together first new whole full step steps way one single more less most much very too also
-  two three four five six seven eight nine ten eleven twelve
+  two three four five six seven eight nine ten eleven twelve week weeks month months year years
   no not nor own same other once look looking looks feel feeling think thinking thought say said saying mean means hear heard find found being`
     .split(/\s+/)
     .filter((word) => word !== "")

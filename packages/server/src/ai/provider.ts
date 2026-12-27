@@ -54,6 +54,7 @@ export async function generateAiText(provider: AiProvider, request: AiGenerateRe
 }
 
 export interface AiConnectionTest {
+  /** The model that was asked for. */
   model: string;
   responseMs: number;
 }
@@ -69,13 +70,13 @@ export async function testAiConnection(
 ): Promise<AiResult<AiConnectionTest>> {
   const started = now();
   try {
-    const answer = await provider.generate({
+    await provider.generate({
       system: "This is a connection test.",
       prompt: "Reply with the single word OK.",
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       ...(signal ? { signal } : {})
     });
-    return { ok: true, value: { model: answer.model, responseMs: Math.max(0, now() - started) } };
+    return { ok: true, value: { model: provider.model ?? "", responseMs: Math.max(0, now() - started) } };
   } catch (error) {
     return aiFailure(error);
   }

@@ -1,5 +1,5 @@
 import { ownerOfferIn, termsIn, type DraftTerms, type OwnerOffer } from "./draft-offer.js";
-import { LINK, MARKUP, PLACEHOLDER, READY_TALK, REWARD_TALK, plainText, readsAs, sentencesByParagraph, wholeName, wordsOf } from "./draft-terms.js";
+import { LINK, MARKUP, PLACEHOLDER, READY_TALK, REWARD_TALK, plainText, readsAs, wholeName, wordsOf } from "./draft-terms.js";
 import { hasUnexpectedWord, looksEnglish } from "./draft-vocabulary.js";
 import type { GuestDraftFacts } from "./guest-draft.js";
 
@@ -36,16 +36,14 @@ function numbersHold(draft: DraftTerms, offer: OwnerOffer, facts: GuestDraftFact
 }
 
 /**
- * Whether a sentence that names the reward or carries the owner's offer, or the sentence
- * right after it, uses a word beyond everyday ones, the facts and the owner's note. That is
- * how a second, invented item beside a real one is caught without a list of every dish.
+ * Whether a paragraph that names the reward or carries the owner's offer uses a word beyond
+ * everyday ones, the facts and the owner's note. That is how a second, invented item beside
+ * a real one is caught without a list of every dish.
  */
 function namesSomethingElse(text: string, promiseWords: readonly string[], allowed: ReadonlySet<string>): boolean {
-  const carriesPromise = (sentence: string): boolean =>
-    sentence.includes(MARKER) || readsAs(REWARD_TALK, sentence) || promiseWords.some((word) => sentence.toLowerCase().includes(word));
-  return sentencesByParagraph(text).some((sentences) =>
-    sentences.some((sentence, index) => carriesPromise(sentence) && [sentence, sentences[index + 1] ?? ""].some((part) => hasUnexpectedWord(part, allowed)))
-  );
+  const carriesPromise = (paragraph: string): boolean =>
+    paragraph.includes(MARKER) || readsAs(REWARD_TALK, paragraph) || promiseWords.some((word) => paragraph.toLowerCase().includes(word));
+  return text.split(/\n+/).some((paragraph) => carriesPromise(paragraph) && hasUnexpectedWord(paragraph, allowed));
 }
 
 /**
@@ -94,7 +92,7 @@ export function findGuestDraftProblem(draft: { subject: string; body: string }, 
     const allowed = new Set([...offer.words, ...wordsOf(facts.firstName ?? ""), ...wordsOf(reward?.unit ?? "")]);
     if (namesSomethingElse(marked, [...offer.amounts, ...offer.offers, ...offer.days], allowed)) {
       return rejected(
-        "It named something beside the reward or the offer that is not in the facts or the owner's note. In that sentence and the next, say only how close the guest is or that the reward is waiting, in plain everyday words."
+        "It named something beside the reward or the offer that is not in the facts or the owner's note. In the paragraph about the reward or the offer, say only how close the guest is, that the reward is waiting, or what the owner offered, in plain everyday words."
       );
     }
   }

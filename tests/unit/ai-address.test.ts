@@ -221,6 +221,20 @@ describe("AI destination check", () => {
     }
   });
 
+  it("does not let a name that looks like the owner's network lead anywhere else", async () => {
+    const own = new URL("http://kitchen-pc.local:11434/v1/chat/completions");
+    const secure = new URL("https://ai.lan/v1/chat/completions");
+    for (const provider of OWN_NETWORK_KINDS) {
+      for (const answer of [["8.8.8.8"], ["192.168.1.20", "8.8.8.8"], ["2606:4700:4700::1111"]]) {
+        await expect(resolveAiDestination(provider, own, { ...on, resolver: async () => answer }), `${provider} ${answer.join()}`).rejects.toMatchObject({
+          kind: "address_not_allowed"
+        });
+        await expect(resolveAiDestination(provider, secure, { ...on, resolver: async () => answer })).rejects.toMatchObject({ kind: "address_not_allowed" });
+      }
+      await expect(resolveAiDestination(provider, own, { ...on, resolver: async () => ["192.168.1.20", "fd00::5", "127.0.0.1"] })).resolves.toHaveLength(3);
+    }
+  });
+
   it("ties a key to one provider and one host", () => {
     const saved = { provider: "openai-compatible", address: "https://ai.example.test/v1" } as const;
     expect(aiKeyScope(saved)).toBe("openai-compatible|https://ai.example.test");

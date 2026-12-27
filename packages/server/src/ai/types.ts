@@ -13,7 +13,7 @@ export type AiThinking = (typeof AI_THINKING_MODES)[number];
 export const AI_CREATIVITY_STEPS = ["precise", "balanced", "expressive"] as const;
 export type AiCreativity = (typeof AI_CREATIVITY_STEPS)[number];
 
-/** The outcome of the last "Test connection", kept with what was tested. It holds nothing a provider said. */
+/** The outcome of the last "Test connection", kept with what was tested. It holds nothing a provider said: the model is the one asked for. */
 export interface AiSavedTest {
   /** Provider, address and model at the time. See aiCurrentTest. */
   fingerprint: string;
@@ -116,11 +116,13 @@ export interface AiGenerateRequest {
 
 export type AiFinish = "done" | "cut_off" | "refused" | "schema_failed";
 
+/**
+ * What is kept of a provider's answer. The model name a provider sends back is deliberately
+ * not here: it is free text from outside, and what gets recorded is the model that was asked for.
+ */
 export interface AiAnswer {
   text: string;
   finish: AiFinish;
-  /** The model the provider says it used. */
-  model: string;
   inputTokens: AiTokenCount;
   outputTokens: AiTokenCount;
 }

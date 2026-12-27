@@ -122,7 +122,7 @@ describe("daily note draft", () => {
       listModels: async () => ({ models: [] }),
       generate: async (request) => {
         waited = request.timeoutMs;
-        return { text: JSON.stringify({ note: "48 visits this week, up from 41." }), finish: "done", model: "gemma4", inputTokens: 1, outputTokens: 1 };
+        return { text: JSON.stringify({ note: "48 visits this week, up from 41." }), finish: "done", inputTokens: 1, outputTokens: 1 };
       }
     };
     await draftDailyNote(slow, up);

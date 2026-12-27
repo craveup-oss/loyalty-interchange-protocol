@@ -183,6 +183,9 @@ export async function resolveAiDestination(
   if (traits.ownNetwork && allowPrivateNetworks) {
     const addresses = isIP(host) > 0 ? [host] : await lookUp(resolver, host);
     if (addresses.length === 0 || addresses.some(isNeverAllowedAiAddress)) throw new AiError("address_not_allowed");
+    // A name that reads as the owner's own network earned plain HTTP and the words "stays on
+    // your own network", so it must not lead anywhere else.
+    if (isOwnNetworkHost(host) && !addresses.every(isOwnNetworkHost)) throw new AiError("address_not_allowed");
     return [...addresses];
   }
   if (traits.ownHardware) throw new AiError("local_off");

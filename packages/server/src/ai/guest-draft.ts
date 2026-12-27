@@ -160,7 +160,7 @@ export function buildGuestDraftPrompt(input: GuestDraftInput): GuestDraftPrompt 
     "",
     `Format: answer with JSON only, in the form {"subject": "...", "body": "..."}. The subject is one line under 80 characters. The body is under 900 characters. If there is no first name, greet the guest without one. Do not write anything about unsubscribing; that line is added afterwards.${
       promisesChecked
-        ? " Write in English. When you name the reward or pass on the owner's offer, keep that sentence and the next to plain everyday words about how close the guest is or what the owner offered, and name nothing else there."
+        ? " Write in English. Keep the paragraph that names the reward or passes on the owner's offer to plain everyday words about how close the guest is or what the owner offered, and name nothing else in it."
         : ""
     }`,
     ...(creativity === undefined ? [] : ["", creativity]),

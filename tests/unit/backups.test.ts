@@ -49,7 +49,7 @@ describe("backup names", () => {
   it("carry the local date and time and read back to the same moment", () => {
     const at = new Date(2026, 11, 26, 3, 0, 7);
     const name = backupFileName(layout, at);
-    expect(name).toMatch(/^reference-backup-2026-12-26-030007[+-]\d{4}\.db$/);
+    expect(name).toMatch(/^reference\.db-backup-2026-12-26-030007[+-]\d{4}\.db$/);
     expect(parseBackupFileName(layout, name)).toEqual({ createdAt: at, beforeRestore: false });
     const kept = backupFileName(layout, at, { beforeRestore: true, attempt: 2 });
     expect(kept).toMatch(/-before-restore-2\.db$/);
@@ -72,9 +72,25 @@ describe("backup names", () => {
     }
   });
 
+  it("never mix two databases that differ only in their ending", async () => {
+    const sibling = join(directory, "reference.sqlite");
+    const store = new SqliteStateStore<string>({ path: sibling, key: "seed" });
+    store.save("sibling");
+    store.close();
+    const siblingLayout = backupLayout(sibling);
+    const now = new Date(2026, 11, 26, 3, 0, 0);
+    const siblingOld = await createBackup(siblingLayout, { now: new Date(2026, 10, 1, 3, 0, 0) });
+    const mine = await createBackup(layout, { now });
+
+    expect(parseBackupFileName(layout, siblingOld.name)).toBeUndefined();
+    expect(pruneBackups(layout, { retentionDays: 14, now })).toEqual([]);
+    expect(listBackups(siblingLayout)).toEqual([siblingOld]);
+    expect(listBackups(layout)).toEqual([mine]);
+  });
+
   it("keep backups beside the real database, even through a link", () => {
     expect(layout.folder).toBe(join(layout.databasePath, "..", "backups"));
-    expect(layout.stem).toBe("reference");
+    expect(layout.databaseName).toBe("reference.db");
     expect(() => backupLayout(":memory:")).toThrow(/nothing to back up/i);
   });
 });

@@ -50,7 +50,7 @@ function claim(databasePath: string): () => void {
 
 /** Copies the chosen file next to the database, where it can be checked and then swapped in. */
 async function stage(backupPath: string, layout: BackupLayout): Promise<string> {
-  const staged = join(dirname(layout.databasePath), `.${layout.stem}.restore-${randomUUID()}.partial`);
+  const staged = join(dirname(layout.databasePath), `.${layout.databaseName}.restore-${randomUUID()}.partial`);
   try {
     await pipeline(createReadStream(backupPath), createWriteStream(staged, { flags: "wx", mode: OWNER_ONLY }));
     settleSqliteCopy(staged);

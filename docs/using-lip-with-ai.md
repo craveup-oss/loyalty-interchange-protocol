@@ -373,7 +373,7 @@ you whether the assistant is connected.
 | Key role   | Works with                                    | What the key can do on the server                                                                                         |
 | ---------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `viewer`   | Guest tools and `lip_workspace_status`        | Read only. Cannot preview, draft or change anything.                                                                      |
-| `operator` | Everything, including `lip_draft_program`     | Can save a draft but cannot publish it, roll back, or manage keys and users. It can also do everything else Admin can. |
+| `operator` | Everything, including `lip_draft_program`     | Can save a draft but cannot publish it, roll back, change Settings, or manage keys and users. It can also do everything else Admin can. |
 
 Two things to know before choosing:
 
@@ -381,8 +381,8 @@ Two things to know before choosing:
   contact details back, but the key itself can read everything Admin shows,
   including every guest's contact details, so keep it private.
 - **There is no key that can only draft.** An `operator` key cannot publish,
-  roll back, or manage keys and users. Anyone holding it can still do all of
-  this on the server: close or erase a guest and change their marketing answer;
+  roll back, change Settings, or manage keys and users. Anyone holding it can
+  still do all of this on the server: close or erase a guest and change their marketing answer;
   import guests; change or delete rewards in the draft, and delete the draft;
   give memberships; set up and run messages and campaigns, which give rewards
   and send through a connected message service; change audiences and locations;

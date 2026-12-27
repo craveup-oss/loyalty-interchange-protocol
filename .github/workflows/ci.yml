@@ -97,3 +97,4 @@ jobs:
       - run: npm ci
       - run: npm run build:admin
       - run: npm run test:setup-guide
+      - run: npm run test:wallet

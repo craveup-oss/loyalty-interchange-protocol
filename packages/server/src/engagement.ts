@@ -4,7 +4,8 @@ import type { LoyaltyEngine } from "@loyalty-interchange/reference";
 import { EngineError } from "@loyalty-interchange/reference";
 import type { AsyncStateStore } from "@loyalty-interchange/storage";
 import type { CampaignService } from "./campaigns.js";
-import { onlyErasedGuests, settledStatus, withoutErasedGuests } from "./engagement-erasure.js";
+import { MEMBER_ERASED, onlyErasedGuests, settledStatus, withoutErasedGuests } from "./engagement-erasure.js";
+import { DeliveryStopped, agreedToMarketing, currentRecipient } from "./engagement-recheck.js";
 import { countReservationStatuses } from "./reservation-counts.js";
 
 export interface MessagingConnector {
@@ -77,16 +78,34 @@ export interface ConnectorDelivery {
   occurred_at: string;
 }
 
+export interface ConnectorDeliveryInput {
+  connector: MessagingConnector;
+  configuration: Record<string, unknown>;
+  secret?: string;
+  delivery: ConnectorDelivery;
+  /** How many guests this job goes to, without the skipped ones. */
+  recipients: number;
+  /** When the job was queued. `delivery.occurred_at` is when this attempt began. */
+  queued_at: string;
+  /**
+   * The guest as they are now. Throws DeliveryStopped when the message must not
+   * go to them any more: let that pass. It reads memory only, so an adapter that
+   * waits or queues calls it immediately before the message leaves.
+   */
+  recheck(): Member;
+}
+
 export interface MessagingConnectorAdapter {
   type: string;
   /** False when the credential is a connection the adapter keeps itself, such as an OAuth sign-in. */
   requiresSecret?: boolean;
-  deliver(input: {
-    connector: MessagingConnector;
-    configuration: Record<string, unknown>;
-    secret?: string;
-    delivery: ConnectorDelivery;
-  }): Promise<void>;
+  /**
+   * Where this adapter would reach a guest. With it, a marketing job sends one
+   * copy per address, and none to an address whose holder said no. It is called
+   * for many guests at once, so it must answer from memory.
+   */
+  addressFor?(member: Member): string | undefined;
+  deliver(input: ConnectorDeliveryInput): Promise<void>;
 }
 
 export interface EngagementAnalytics {
@@ -294,8 +313,8 @@ export class EngagementService {
     const existing = input.connector_id
       ? this.state.connectors.find(({ connector_id }) => connector_id === input.connector_id)
       : undefined;
-    if (!existing && !input.secret && this.adapters.get(input.type)?.requiresSecret !== false) {
-      throw new EngineError("validation_failed", "A secret is required for a new connector", 422);
+    if (!input.secret && !existing?.secret && this.adapters.get(input.type)?.requiresSecret !== false) {
+      throw new EngineError("validation_failed", "A secret is required for this type of connector", 422);
     }
     const now = timestamp();
     const connector: StoredMessagingConnector = {
@@ -458,60 +477,12 @@ export class EngagementService {
         delivery.attempts >= 5 ||
         (delivery.next_attempt_at && Date.parse(delivery.next_attempt_at) > now)
       ) continue;
-      // Nothing goes to a guest who looks erased. The delivery waits untouched:
-      // forgetMembers settles it once the erase is saved, and it is sent if the erase fails.
-      if (this.isForgotten(delivery.member_id) || this.engine.isErased(delivery.member_id)) continue;
-      // Read now, not when the run began: the guest may have opted out since.
-      const member = this.engine.member(delivery.member_id);
-      if (!member) {
-        workingJob = withDelivery(workingJob, {
-          ...delivery,
-          status: "skipped",
-          error: "member_not_found"
-        });
-        await this.saveJob(workingJob);
-        continue;
-      }
-      if (workingJob.purpose === "marketing" && !agreedToMarketing(member)) {
-        workingJob = withDelivery(workingJob, {
-          ...delivery,
-          status: "skipped",
-          error: "marketing_consent_required"
-        });
-        await this.saveJob(workingJob);
-        continue;
-      }
-      const attempts = delivery.attempts + 1;
       let outcome: MessageDelivery;
-      this.sending.add(delivery.delivery_id);
+      this.sending.add(deliveryId);
       try {
-        await adapter.deliver({
-          connector,
-          configuration: connector.configuration,
-          ...(connector.secret ? { secret: connector.secret } : {}),
-          delivery: {
-            message_id: delivery.delivery_id,
-            member: structuredClone(member),
-            template_id: workingJob.template_id,
-            content: structuredClone(workingJob.content),
-            purpose: workingJob.purpose,
-            occurred_at: timestamp()
-          }
-        });
-        const { next_attempt_at: _nextAttemptAt, error: _error, ...delivered } = delivery;
-        outcome = { ...delivered, attempts, status: "delivered", delivered_at: timestamp() };
-      } catch (error) {
-        outcome = {
-          ...delivery,
-          attempts,
-          status: "failed",
-          error: error instanceof Error ? error.message.slice(0, 500) : "delivery_failed",
-          next_attempt_at: new Date(
-            Date.now() + Math.min(60_000, 1_000 * 2 ** (attempts - 1))
-          ).toISOString()
-        };
+        outcome = await this.attempt(workingJob, delivery, connector, adapter);
       } finally {
-        this.sending.delete(delivery.delivery_id);
+        this.sending.delete(deliveryId);
       }
       // Onto the job as it is now, with nothing awaited in between: it may have changed while the message was out.
       workingJob = withDelivery(this.currentJob(jobId) ?? workingJob, outcome);
@@ -526,6 +497,59 @@ export class EngagementService {
     };
     await this.saveJob(workingJob);
     return structuredClone(workingJob);
+  }
+
+  /** Hands one delivery to the adapter and says how it ended. */
+  private async attempt(
+    job: MessageJob,
+    delivery: MessageDelivery,
+    connector: StoredMessagingConnector,
+    adapter: MessagingConnectorAdapter
+  ): Promise<MessageDelivery> {
+    const latest = (): MessageJob => this.currentJob(job.job_id) ?? job;
+    // Reads the guest and the job each time it is called: either may have changed since the run began.
+    const recheck = (): Member => currentRecipient({
+      engine: this.engine, job: latest(), delivery, isForgotten: this.isForgotten,
+      addressFor: adapter.addressFor?.bind(adapter)
+    });
+    const attempts = delivery.attempts + 1;
+    try {
+      const member = recheck();
+      await adapter.deliver({
+        connector,
+        configuration: connector.configuration,
+        ...(connector.secret ? { secret: connector.secret } : {}),
+        delivery: {
+          message_id: delivery.delivery_id,
+          member: structuredClone(member),
+          template_id: job.template_id,
+          content: structuredClone(job.content),
+          purpose: job.purpose,
+          occurred_at: timestamp()
+        },
+        recipients: latest().deliveries.filter(({ status }) => status !== "skipped").length,
+        queued_at: job.created_at,
+        recheck
+      });
+      const { next_attempt_at: _nextAttemptAt, error: _error, ...delivered } = delivery;
+      return { ...delivered, attempts, status: "delivered", delivered_at: timestamp() };
+    } catch (error) {
+      if (error instanceof DeliveryStopped) {
+        // A guest who looks erased: the delivery waits untouched. forgetMembers settles it
+        // once the erase is saved, and it is sent if the erase fails.
+        if (error.reason === MEMBER_ERASED) return delivery;
+        return { ...delivery, status: "skipped", error: error.reason };
+      }
+      return {
+        ...delivery,
+        attempts,
+        status: "failed",
+        error: error instanceof Error ? error.message.slice(0, 500) : "delivery_failed",
+        next_attempt_at: new Date(
+          Date.now() + Math.min(60_000, 1_000 * 2 ** (attempts - 1))
+        ).toISOString()
+      };
+    }
   }
 
   public async runDueJobs(): Promise<number> {
@@ -686,10 +710,6 @@ export function engagementAnalytics(
       rewards_issued: campaignSnapshot.runs.reduce((sum, run) => sum + run.issued, 0)
     }
   };
-}
-
-function agreedToMarketing(member: Member | undefined): member is Member {
-  return member !== undefined && member.status !== "closed" && member.attributes?.["marketing_consent"] === true;
 }
 
 function csvCell(value: unknown): string {

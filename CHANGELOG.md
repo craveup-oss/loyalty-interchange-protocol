@@ -17,6 +17,12 @@
   same message twice. Nothing uses it yet: Settings and the routes come next,
   and no request goes to Google until an owner connects an account.
   Messaging adapters can now declare `requiresSecret: false`.
+- Messaging adapters now receive `recheck()`, `recipients`, and `queued_at`, so
+  one that waits before sending can stop when the guest opts out, is erased, or
+  changes address in the meantime. An adapter that implements `addressFor` sends
+  one marketing copy per address, and none to an address whose holder said no.
+- Fix a messaging connector being changed to a type that needs a secret without
+  having one, after which every delivery failed.
 - Redesign Admin Home, Members, and Marketing around what an owner does next:
   who is close to a reward, who stopped coming, who agreed to emails, and
   whether past rewards worked. Marketing drafts the message and sends nothing.

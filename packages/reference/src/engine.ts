@@ -569,6 +569,13 @@ export class LoyaltyEngine {
     return this.memberSnapshot(member);
   }
 
+  /** Guests with a recorded no to marketing. Someone who was never asked has no record and is not listed. */
+  public membersRefusingMarketing(): Member[] {
+    return [...this.members.values()]
+      .filter(({ attributes }) => attributes?.["marketing_consent"] === false)
+      .map((member) => clone(member));
+  }
+
   public getAccount(request: MemberAccountRequest): MemberAccountResponse {
     this.assertProgramId(request.program_id);
     return this.once("account.get", request.context, request, () => {

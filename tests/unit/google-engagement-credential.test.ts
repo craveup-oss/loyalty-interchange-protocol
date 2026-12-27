@@ -50,4 +50,14 @@ describe("connectors whose credential is a connection, not a shared secret", () 
     await expect(engagement.upsertConnector({ name: "Hook", type: "webhook", configuration: { url: "https://hooks.example.test/in" } }))
       .rejects.toThrowError(/secret is required/);
   });
+
+  it("refuses to change a connector to a type that needs a secret it does not have", async () => {
+    await engagement.upsertConnector({ connector_id: "mail", name: "Mail", type: "connected", configuration: {} });
+    const webhook = { connector_id: "mail", name: "Mail", type: "webhook", configuration: { url: "https://hooks.example.test/in" } };
+    await expect(engagement.upsertConnector(webhook)).rejects.toThrowError(/secret is required/);
+    expect(engagement.snapshot().connectors[0]).toMatchObject({ type: "connected" });
+    await expect(engagement.upsertConnector({ ...webhook, secret: "sixteen-byte-secret" })).resolves.toMatchObject({ type: "webhook" });
+    // The secret is kept, so a later edit does not ask for it again.
+    await expect(engagement.upsertConnector({ ...webhook, name: "Hook" })).resolves.toMatchObject({ name: "Hook" });
+  });
 });

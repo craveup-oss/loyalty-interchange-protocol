@@ -224,12 +224,14 @@ deliveries enforce `member.attributes.marketing_consent`; transactional
 deliveries are explicit. The bundled webhook adapter signs each message,
 retains delivery attempts and errors, and retries with bounded exponential
 backoff. Provider SDKs plug in through `MessagingConnectorAdapter` without
-changing protocol routes.
+changing protocol routes. An adapter that knows a guest's address sends one
+marketing copy per address, and none to an address whose holder said no (see
+[messaging connectors](engagement.md#messaging-connectors)).
 
 Nothing new is sent to an erased member, for either purpose. Deliveries that
 were waiting are marked skipped with `member_erased`. A request already handed
 to the connector when the erasure arrives completes and is recorded as
-delivered. Erasure removes what the job stored about them (see
+delivered, unless the adapter was still waiting to send it. Erasure removes what the job stored about them (see
 [customer identity](customer-identity.md#deletion)). With more than one server
 on one database, a server that has not restarted can still send to them.
 

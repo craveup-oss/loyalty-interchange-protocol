@@ -4,6 +4,7 @@ export * from "./campaigns.js";
 export * from "./customer-data.js";
 export * from "./evented-engine.js";
 export * from "./engagement.js";
+export { DeliveryStopped, type DeliveryStopReason } from "./engagement-recheck.js";
 export * from "./location-reports.js";
 export * from "./locations.js";
 export * from "./memberships.js";

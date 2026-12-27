@@ -87,6 +87,24 @@ describe("the Google section over HTTP", () => {
     expect((await post("finish", { binding: started["binding"]! })).result).toMatchObject({ ok: true });
   });
 
+  it("answers with a sentence, not a server error, when the connected address cannot be sent from", async () => {
+    const { google, running, url } = await start();
+    google.accountEmail = "\u00f6wner@example.test";
+    google.redirectUris = [`${running.url}${CALLBACK_PATH}`];
+    const headers = json({ authorization: `Bearer ${API_KEY}` });
+    const post = async (action: string, body: object) => {
+      const response = await fetch(`${url}/settings/google/${action}`, { method: "POST", headers, body: JSON.stringify(body) });
+      return { status: response.status, ...await response.json() as { result: Record<string, string> } };
+    };
+    await post("save-client", { client_id: google.clientId });
+    await fetch(`${url}/settings/google`, { method: "PUT", headers, body: JSON.stringify({ secrets: { client_secret: google.clientSecret } }) });
+    const { result: started } = await post("connect", { page: running.url });
+    await fetch(`${running.url}${CALLBACK_PATH}?${new URLSearchParams(await google.consent(started["url"]!) as Record<string, string>)}`, { redirect: "manual" });
+    expect((await post("finish", { binding: started["binding"]! })).result).toMatchObject({ ok: true });
+    const shown = await post("preview-test", {});
+    expect(shown).toMatchObject({ status: 200, result: { ok: false, message: expect.stringMatching(/nothing was sent/i) } });
+  });
+
   it("lets only an owner or admin press anything, and needs the CSRF token", async () => {
     const { platform, url } = await start();
     const { secret: key } = await platform.access.createApiKey({ name: "Viewer", role: "viewer" }, platform.access.rootPrincipal());

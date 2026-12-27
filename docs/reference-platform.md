@@ -197,9 +197,10 @@ address.
 Only an owner or admin can connect, and the sign-in has to finish in the
 browser tab that started it. When several servers share one database, it also
 has to come back to the server it started on, like the Admin sign-in itself.
-Saving a different client ID disconnects the address. A test email is never
-sent a second time by itself, even when Google did not say whether it went out,
-and each one counts against the daily limit in the section.
+Saving a different client ID disconnects the address and cancels a sign-in that
+is not finished yet. A test email is never sent a second time by itself, even
+when Google did not say whether it went out, and each one counts against the
+daily limit in the section.
 
 ### Server address and private AI addresses
 

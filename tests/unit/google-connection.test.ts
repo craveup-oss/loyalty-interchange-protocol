@@ -40,7 +40,7 @@ describe("connecting a Google account", () => {
     google.redirectUris = [REDIRECT];
     endpoints = await google.start();
     secrets = new MemorySecretStore();
-    settings = new MemorySettingsStore();
+    settings = new MemorySettingsStore({}, secrets);
     clock = Date.parse("2026-12-01T10:00:00.000Z");
     connection = makeConnection();
     await connection.saveClient({ client_id: google.clientId, client_secret: google.clientSecret });

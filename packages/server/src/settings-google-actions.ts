@@ -20,6 +20,7 @@ export interface GoogleActionOptions {
 
 type Context = Pick<SettingsActionContext<GoogleSettings>, "store" | "input" | "actor">;
 
+const CLIENT_SAVE_ATTEMPTS = 5;
 const NOT_THIS_BROWSER = "That sign-in was not finished in time, was already used, or was started somewhere else. Choose Connect to start again.";
 const END_IT_YOURSELF = "Google could not be asked to end the old access. Remove this app yourself on the Linked apps page of your Google Account.";
 
@@ -85,17 +86,28 @@ export class GoogleActions {
     return { address, ...(address.ok ? { guide: shownGuide(address.uri) } : {}) };
   }
 
-  /** A different client ID ends the connection first, here and at Google. */
+  /**
+   * A different client ID ends the connection first, here and at Google, and
+   * any sign-in still under way. If another server stores a connection just
+   * before the new ID is stored, that one is ended too, and the save tried again.
+   */
   public async saveClient({ store, input }: Context): Promise<object> {
     const clientId = checkedClientId(input["client_id"]);
-    const { client_id: previous, connection } = await store.values();
-    if (previous === clientId) return { ok: true, message: "Saved." };
-    const ended = connection ? await this.end(store) : undefined;
-    await store.change(({ values: { connection: _ended, ...rest } }) => ({
-      values: { ...rest, client_id: clientId },
-      secrets: { refresh_token: null }
-    }));
-    return { ok: true, message: ["Saved.", ended, previous ? "Save the client secret that belongs to this client ID too." : undefined].filter(Boolean).join(" ") };
+    let ended: string | undefined;
+    for (let attempt = 0; attempt < CLIENT_SAVE_ATTEMPTS; attempt += 1) {
+      const { client_id: previous, connection } = await store.values();
+      if (previous === clientId) return { ok: true, message: ["Saved.", ended].filter(Boolean).join(" ") };
+      await this.refuseUnreadable(store);
+      if (connection) ended = await this.end(store);
+      else this.connection(store).cancelSignIns();
+      const saved = await store.change(({ values }) => values.connection
+        ? {}
+        : { values: { ...values, client_id: clientId }, secrets: { refresh_token: null } });
+      if (saved.client_id === clientId) {
+        return { ok: true, message: ["Saved.", ended, previous ? "Save the client secret that belongs to this client ID too." : undefined].filter(Boolean).join(" ") };
+      }
+    }
+    throw new SettingsError("Google was connected somewhere else at the same moment. Try again.", "settings_conflict", 409);
   }
 
   /** Starts the sign-in. The binding stays in the browser tab, and only that tab can finish. */

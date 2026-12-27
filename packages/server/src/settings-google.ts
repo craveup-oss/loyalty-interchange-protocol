@@ -50,10 +50,10 @@ export function googleSettingsSection(
     defaults: () => ({}),
     validate: validateGoogleFields,
     secrets: {
-      // First, because an unreadable one means the server's secret key changed: that comes before entering anything again.
+      // These two first, because an unreadable one means the server's secret key changed: that comes before entering anything again.
       refresh_token: { label: "Google connection", internal: true, required: true, fix: GOOGLE_UNREADABLE.fix },
-      client_secret: { label: "client secret", required: true },
-      signing_key: { label: "signing key", internal: true }
+      signing_key: { label: "Google sign-in key", internal: true, required: true, fix: GOOGLE_UNREADABLE.fix },
+      client_secret: { label: "client secret", required: true }
     },
     facts: (snapshot) => googleFacts(snapshot, endpoints.test),
     info: (snapshot) => googleInfo(snapshot, { now: now(), testMode: endpoints.test, publicUrl }),

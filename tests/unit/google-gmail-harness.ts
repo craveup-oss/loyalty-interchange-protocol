@@ -85,7 +85,7 @@ export async function gmailHarness(overrides: GmailSettings = {}, timeoutMs = 2_
     public_url: "https://rewards.example.com",
     spacing_seconds: 3,
     ...overrides
-  });
+  }, secrets);
   const clock = { now: Date.now(), jump: 0 };
   const waits: number[] = [];
   let revokeDown = false;

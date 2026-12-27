@@ -4,7 +4,7 @@ import { NOT_ACCEPTED, REFUSED, SLOW_DOWN, UNREACHABLE } from "./google/gmail-er
 import { requestGmailSend, type GmailRequestResult } from "./google/gmail-request.js";
 import { GMAIL_DAY_MS, GMAIL_SENDING_NOT_ALLOWED, gmailLimits } from "./google/gmail-rules.js";
 import { GoogleConnectorError } from "./google/interfaces.js";
-import { buildGmailMessage, encodeGmailRaw } from "./google/mime.js";
+import { GmailMessageError, buildGmailMessage, encodeGmailRaw } from "./google/mime.js";
 import { googlePermissionsIn } from "./google/permissions.js";
 import type { GoogleSectionStore, GoogleSettings, GoogleTestEmail } from "./settings-google-stores.js";
 import { testsInLastDay } from "./settings-google-view.js";
@@ -73,12 +73,43 @@ function checkLimit(values: GoogleSettings, now: number): void {
   }
 }
 
+/** The email as Google takes it, or a sentence about why it cannot be made. */
+function rawEmail(message: Message, now: number): string {
+  const mailbox = { email: message.email, ...(message.name ? { name: message.name } : {}) };
+  try {
+    return encodeGmailRaw(buildGmailMessage({
+      from: mailbox, to: { email: message.email }, subject: message.subject, text: message.text, date: new Date(now)
+    }));
+  } catch (error) {
+    if (!(error instanceof GmailMessageError)) throw error;
+    // Checked here because its own sentence asks to correct a typing mistake, and nobody typed this address.
+    const reason = /^[\x21-\x7e]+$/.test(message.email)
+      ? error.message
+      : `${message.email} has letters or signs that OpenRegulars cannot send email from yet.`;
+    throw new SettingsError(`${reason} Nothing was sent.`, "cannot_be_sent", 409);
+  }
+}
+
+/**
+ * Access for this address. Another server may have switched accounts while this
+ * one still held access for the earlier address, so that is dropped once.
+ */
+async function accessFor(connection: GoogleConnection, email: string): Promise<string> {
+  const held = await connection.accessToken();
+  if (connection.isConnectedAs(email, held)) return held;
+  connection.forgetAccessToken(held);
+  const token = await connection.accessToken();
+  if (!connection.isConnectedAs(email, token)) throw new SettingsError(CHANGED, "changed", 409);
+  return token;
+}
+
 /** Sends nothing. Google is asked for access here, so an ended connection shows before the owner confirms. */
 export async function previewGoogleTest({ connection, store, now }: GoogleTestDeps): Promise<GoogleTestPreview> {
   await connection.accessToken();
   const values = await store.values();
   const message = compose(values);
   checkLimit(values, now());
+  rawEmail(message, now());
   return {
     id: randomUUID(),
     from: message.name ? `${message.name} <${message.email}>` : message.email,
@@ -127,8 +158,7 @@ async function settle({ store }: GoogleTestDeps, id: string, outcome: "sent" | "
 
 async function request({ connection, fetch }: GoogleTestDeps, message: Message, raw: string): Promise<GmailRequestResult> {
   const attempt = async (): Promise<{ token: string; result: GmailRequestResult }> => {
-    const token = await connection.accessToken();
-    if (!connection.isConnectedAs(message.email, token)) throw new SettingsError(CHANGED, "changed", 409);
+    const token = await accessFor(connection, message.email);
     return { token, result: await requestGmailSend({ fetch, url: connection.endpoints.gmailSend, token, raw, timeoutMs: TIMEOUT_MS }) };
   };
   const first = await attempt();
@@ -145,11 +175,7 @@ export async function sendGoogleTest(deps: GoogleTestDeps, input: Record<string,
   const message = await reserve(deps, id, shown);
   let result: GmailRequestResult;
   try {
-    const mailbox = { email: message.email, ...(message.name ? { name: message.name } : {}) };
-    const raw = encodeGmailRaw(buildGmailMessage({
-      from: mailbox, to: { email: message.email }, subject: message.subject, text: message.text, date: new Date(deps.now())
-    }));
-    result = await request(deps, message, raw);
+    result = await request(deps, message, rawEmail(message, deps.now()));
   } catch (error) {
     // Thrown only while no request was under way, so the email did not go out.
     await settle(deps, id, "not_sent");

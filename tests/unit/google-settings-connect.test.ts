@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GoogleEndpoints } from "@loyalty-interchange/server";
 import { googleFacts } from "../../packages/server/src/settings-google-view.js";
 import { FakeGoogle } from "./google-fakes.js";
-import { BACK, OWNER, PAGE, REDIRECT, googleHarness, type Told } from "./google-settings-harness.js";
+import { BACK, OWNER, PAGE, REDIRECT, googleHarness, type GoogleHarness, type Told } from "./google-settings-harness.js";
 import { MemoryStore } from "./settings-fixtures.js";
 
 type Started = { url: string; binding: string };
@@ -216,6 +216,108 @@ describe("connecting Google from Settings", () => {
     expect((await h.view()).info).toMatchObject({ state: "ready_to_connect" });
     expect((await h.view()).values.connection).toBeUndefined();
     await expect(h.run("save-client", { client_id: "GOCSPX-looks-like-a-secret" })).rejects.toThrow(/ends in \.apps\.googleusercontent\.com/);
+  });
+
+  describe("when the client ID changes while a first sign-in is still being finished", () => {
+    const OTHER_CLIENT = "999-other.apps.googleusercontent.com";
+    const answered = async (h: GoogleHarness) => {
+      const { url, binding } = await h.run<Started>("connect", { page: PAGE });
+      await h.arrive(await google.consent(url) as Record<string, string>);
+      return binding;
+    };
+    const nothingKept = async (h: GoogleHarness): Promise<void> => {
+      expect(await h.section.readSecret("refresh_token")).toEqual({ state: "missing" });
+      expect((await h.view()).values.connection).toBeUndefined();
+      expect((await h.view()).values.client_id).toBe(OTHER_CLIENT);
+      expect(google.liveRefreshTokens()).toEqual([]);
+    };
+
+    it("cancels the sign-in at once and hands the new access back", async () => {
+      const h = await withClient();
+      const binding = await answered(h);
+      const paused = google.pause("/token");
+      const finishing = h.run("finish", { binding });
+      await paused.reached;
+      const saved = await h.run("save-client", { client_id: OTHER_CLIENT });
+      paused.resume();
+      expect(saved.message).not.toMatch(/disconnected/);
+      expect(await finishing).toMatchObject({ ok: false, message: expect.stringMatching(/Start again/) });
+      expect(google.issuedRefreshTokens).toHaveLength(1);
+      await nothingKept(h);
+    });
+
+    it("cancels a sign-in that is waiting on Google's screen, without asking Google anything", async () => {
+      const h = await withClient();
+      const binding = await answered(h);
+      await h.run("save-client", { client_id: OTHER_CLIENT });
+      await h.run("save-client", { client_id: google.clientId });
+      expect(await h.run("finish", { binding })).toMatchObject({ ok: false });
+      expect(google.requests.token).toBe(0);
+    });
+
+    it("stores nothing when another server changes it in the very step that would store the sign-in", async () => {
+      const h = await withClient();
+      const other = await googleHarness(google, endpoints, { store: h.store });
+      const binding = await answered(h);
+      const save = h.store.save.bind(h.store);
+      vi.spyOn(h.store, "save").mockImplementationOnce(async (state, revision) => {
+        await other.run("save-client", { client_id: OTHER_CLIENT });
+        return save(state, revision);
+      });
+      expect(await h.run("finish", { binding })).toMatchObject({ ok: false, message: expect.stringMatching(/Start again/) });
+      expect(google.issuedRefreshTokens).toHaveLength(1);
+      await nothingKept(h);
+    });
+
+    it("ends a connection another server stored just before the new client ID was", async () => {
+      const h = await withClient();
+      const other = await googleHarness(google, endpoints, { store: h.store });
+      const binding = await answered(other);
+      const save = h.store.save.bind(h.store);
+      vi.spyOn(h.store, "save").mockImplementationOnce(async (state, revision) => {
+        expect(await other.run("finish", { binding })).toMatchObject({ ok: true });
+        return save(state, revision);
+      });
+      expect((await h.run("save-client", { client_id: OTHER_CLIENT })).message).toMatch(/owner@example\.test is disconnected/);
+      await nothingKept(h);
+    });
+  });
+
+  it("keeps a sign-in when only the client secret changes meanwhile, and works once the right one is there", async () => {
+    let now = Date.now();
+    const h = await withClient({ now: () => now });
+    const { url, binding } = await h.run<Started>("connect", { page: PAGE });
+    await h.arrive(await google.consent(url) as Record<string, string>);
+    const paused = google.pause("/token");
+    const finishing = h.run("finish", { binding });
+    await paused.reached;
+    await h.settings.update("google", { secrets: { client_secret: null } });
+    paused.resume();
+    expect(await finishing).toMatchObject({ ok: true });
+    expect((await h.view()).info["state"]).toBe("client_secret_needed");
+    now += 2 * 60 * 60_000;
+    await h.settings.update("google", { secrets: { client_secret: "another-wrong-example" } });
+    expect(await h.run("preview-test")).toMatchObject({ ok: false, message: expect.stringMatching(/did not accept the client ID and client secret/) });
+    await h.settings.update("google", { secrets: { client_secret: google.clientSecret } });
+    expect(await h.run("preview-test")).toMatchObject({ ok: true });
+  });
+
+  it("keeps another server's new connection when Google refuses the one this server still held", async () => {
+    let now = Date.now();
+    const h = await googleHarness(google, endpoints, { now: () => now });
+    await h.connect();
+    const other = await googleHarness(google, endpoints, { store: h.store, now: () => now });
+    now += 2 * 60 * 60_000;
+    google.endRefreshTokens();
+    const paused = google.pause("/token");
+    const looking = h.run("preview-test");
+    await paused.reached;
+    expect(await other.connect()).toMatchObject({ ok: true });
+    paused.resume();
+    expect(await looking).toMatchObject({ ok: false });
+    expect((await h.view()).info["state"]).toBe("connected");
+    expect(await h.section.readSecret("refresh_token")).toEqual({ state: "saved", value: google.issuedRefreshTokens.at(-1) });
+    expect(await h.run("preview-test")).toMatchObject({ ok: true });
   });
 
   it("keeps an owner's save and a connection made at the same moment", async () => {

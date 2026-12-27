@@ -120,6 +120,24 @@ describe("Send a test email to yourself", () => {
     expect(google.requests.send).toBe(0);
   });
 
+  it("sends from the new account at once after another server switched accounts", async () => {
+    const before = await preview();
+    const other = await googleHarness(google, endpoints, { store: h.store });
+    google.accountEmail = "second@example.test";
+    await other.connect();
+    expect(await send(before)).toMatchObject({ ok: false, message: expect.stringMatching(/changed/) });
+    expect(await send(await preview())).toEqual({ ok: true, message: "Sent to second@example.test. Look in that inbox." });
+    expect(google.sent.map(({ raw }) => /^To: (.*)\r$/m.exec(raw)?.[1])).toEqual(["second@example.test"]);
+  });
+
+  it("says already when showing the email that a connected address cannot be sent from", async () => {
+    google.accountEmail = "\u00f6wner@example.test";
+    await h.connect();
+    expect(await h.run("preview-test")).toEqual({ ok: false, message: expect.stringMatching(/letters or signs.*nothing was sent/i) });
+    expect(google.requests.send).toBe(0);
+    expect((await info())["sent_last_day"]).toBe(0);
+  });
+
   it("does not send when the attempt cannot be written down first", async () => {
     const shown = await preview();
     h.store.failNextSave = true;

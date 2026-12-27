@@ -71,7 +71,10 @@ export function googleStores(store: GoogleSectionStore): { secrets: GoogleSecret
     },
     gmail: {
       read: () => store.values(),
-      update: (change) => store.change(({ values }) => ({ values: change(values) }))
+      update: (change, refreshToken) => store.change(({ values }) => ({
+        values: change(values),
+        ...(refreshToken !== undefined ? { secrets: { refresh_token: refreshToken } } : {})
+      }))
     }
   };
 }

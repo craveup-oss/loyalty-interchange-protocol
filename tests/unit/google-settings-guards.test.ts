@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GOOGLE_TEST_ACKNOWLEDGEMENT, createDemoPlatform, type GoogleEndpoints } from "@loyalty-interchange/server";
 import { googleSettingsSection } from "../../packages/server/src/settings-google.js";
+import { GOOGLE_UNREADABLE } from "../../packages/server/src/settings-google-stores.js";
 import { makeProgram } from "../fixtures.js";
 import { FakeGoogle } from "./google-fakes.js";
-import { PAGE, context, googleHarness } from "./google-settings-harness.js";
+import { PAGE, REDIRECT, context, googleHarness } from "./google-settings-harness.js";
 import { OTHER_MASTER, box } from "./settings-fixtures.js";
 
 describe("what an owner's save may change in the Google section", () => {
@@ -97,6 +98,40 @@ describe("a saved connection the server can no longer read", () => {
     await first.connect();
     const h = await googleHarness(google, endpoints, { store: first.store, secrets: box(OTHER_MASTER) });
     expect((await h.view()).status.problem).toMatchObject({ fix: expect.stringMatching(/^Put the earlier secret key back/) });
+  });
+
+  it("gives one instruction that works when the secret key was lost before any account was connected", async () => {
+    const first = await googleHarness(google, endpoints);
+    google.redirectUris = [REDIRECT];
+    await first.run("save-client", { client_id: google.clientId });
+    await first.settings.update("google", { secrets: { client_secret: google.clientSecret } });
+    await first.run("connect", { page: PAGE });
+    const h = await googleHarness(google, endpoints, { store: first.store, secrets: box(OTHER_MASTER) });
+    const lost = await h.view();
+    expect(lost.info["state"]).toBe("unreadable");
+    expect(lost.status.problem?.fix).toBe(GOOGLE_UNREADABLE.fix);
+    // Entering the client secret first does not change what is asked for.
+    await h.settings.update("google", { secrets: { client_secret: google.clientSecret } });
+    expect((await h.view()).status.problem?.fix).toBe(GOOGLE_UNREADABLE.fix);
+
+    expect(await h.run("disconnect", { start_again: true })).toMatchObject({ ok: true });
+    expect((await h.view()).status).toEqual({ tone: "off", main: "Ready to connect" });
+    expect(await h.connect()).toMatchObject({ ok: true });
+  });
+
+  it("refuses a new client ID and a new sign-in while only the connection is unreadable, and changes nothing", async () => {
+    const h = await googleHarness(google, endpoints);
+    await h.connect();
+    const other = await googleHarness(google, endpoints, { secrets: box(OTHER_MASTER) });
+    await other.connect();
+    h.store.current!.state.sections["google"]!.secrets!["refresh_token"] =
+      other.store.current!.state.sections["google"]!.secrets!["refresh_token"]!;
+    h.store.current!.revision += 1;
+    const before = structuredClone(h.store.current);
+    const refusal = { status: 409, code: "google_unreadable", message: expect.stringMatching(/Start again/) };
+    await expect(h.run("connect", { page: PAGE })).rejects.toMatchObject(refusal);
+    await expect(h.run("save-client", { client_id: "999-other.apps.googleusercontent.com" })).rejects.toMatchObject(refusal);
+    expect(h.store.current).toEqual(before);
   });
 
   it("asks for the client secret, not the connection, when both are gone", async () => {

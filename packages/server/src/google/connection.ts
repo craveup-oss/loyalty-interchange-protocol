@@ -236,7 +236,7 @@ export class GoogleConnection {
     }
     this.supersede();
     const connected = this.generation;
-    const replaced = await this.replaceConnection(signIn);
+    const replaced = await this.replaceConnection(signIn, pending.clientId);
     // Not kept if a disconnect arrived while this was saved; it runs next and removes what was stored.
     if (connected === this.generation) this.keepAccess(signIn.accessToken, signIn.email, signIn.expiresInSeconds);
     // A different account's old access is no longer needed. The same account's is left alone:
@@ -246,26 +246,29 @@ export class GoogleConnection {
 
   /**
    * Saves a new sign-in and returns another account's token that it replaced.
-   * The old token goes first and the new one comes last, so a token is never
-   * stored next to another account's address, wherever this stops.
+   * The address and its token are stored together, and only while the client
+   * that issued them is still the one in Settings: another server may have
+   * changed it. Otherwise nothing is stored and the new token is handed back.
    */
-  private async replaceConnection(signIn: GoogleSignIn): Promise<string | undefined> {
-    const unused = [signIn.refreshToken];
+  private async replaceConnection(signIn: GoogleSignIn, clientId: string): Promise<string | undefined> {
     try {
       const previousEmail = (await this.settings.read()).connection?.email;
       const previous = await this.secrets.read("google.refresh_token");
-      await this.secrets.remove("google.refresh_token");
-      if (previous) unused.push(previous);
-      await this.updateSettings((current) => ({
-        ...current,
-        connection: {
-          email: signIn.email, scopes: signIn.scopes, connected_at: new Date(this.now()).toISOString(), state: "connected"
-        }
-      }));
-      await this.secrets.write("google.refresh_token", signIn.refreshToken);
+      await this.settings.update((current) => {
+        if (current.client_id !== clientId) throw new GoogleConnectorError("authorization_expired", EXPIRED, 409);
+        return {
+          ...current,
+          connection: {
+            id: randomUUID(), email: signIn.email, scopes: signIn.scopes,
+            connected_at: new Date(this.now()).toISOString(), state: "connected"
+          }
+        };
+      }, signIn.refreshToken);
       return previousEmail && previousEmail !== signIn.email ? previous : undefined;
-    } catch {
-      throw await handBack(this.http, unused, new GoogleConnectorError("not_saved", NOT_CONNECTED_YET, 500));
+    } catch (error) {
+      throw await handBack(this.http, [signIn.refreshToken], error instanceof GoogleConnectorError
+        ? error
+        : new GoogleConnectorError("not_saved", NOT_CONNECTED_YET, 500));
     }
   }
 
@@ -300,6 +303,11 @@ export class GoogleConnection {
   public disconnect(): Promise<GoogleDisconnectResult> {
     this.supersede();
     return this.exclusive(() => this.endConnection());
+  }
+
+  /** Ends every sign-in that is not finished yet, such as when its client is being replaced. Waits for nothing. */
+  public cancelSignIns(): void {
+    this.supersede();
   }
 
   /** Cuts off everything under way: nothing started before this may store or return a token. */
@@ -364,10 +372,12 @@ export class GoogleConnection {
       if (refreshed.failure === "invalid_grant") {
         // Only this answer means the token is dead. Anything else may pass, so the token is kept.
         this.access = undefined;
-        await this.secrets.remove("google.refresh_token");
-        await this.updateSettings((current) => current.connection
-          ? { ...current, connection: { ...current.connection, state: "reconnect_needed" } }
-          : current);
+        // Another server may have connected again meanwhile. That newer token was not refused, so it stays.
+        const refused = settings.connection.id;
+        await this.settings.update((current) => {
+          if (!current.connection || current.connection.id !== refused) throw new GoogleConnectorError("reconnect_needed", ENDED, 409);
+          return { ...current, connection: { ...current.connection, state: "reconnect_needed" } };
+        }, null);
       }
       throw tokenFailure(refreshed.failure, "reconnect_needed", RECONNECT);
     }

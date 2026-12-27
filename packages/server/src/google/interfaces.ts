@@ -11,6 +11,8 @@ export interface GoogleSecretStore {
 }
 
 export interface GmailConnectionRecord {
+  /** New with every sign-in and stored in the same step as its refresh token, so it tells whose token is stored. */
+  id?: string;
   /** The address mail is sent from. */
   email: string;
   scopes: string[];
@@ -36,11 +38,13 @@ export interface GmailSettings {
  * Implemented by the settings work. `update` must apply the change to the
  * latest stored record in one step, because the Settings screen edits the same
  * record: a save from there must not undo a connection made at the same moment,
- * or the other way round.
+ * or the other way round. A `refreshToken` is stored in that same step, and
+ * null removes it. When `change` throws, nothing is stored and `update` rejects
+ * with that error.
  */
 export interface GmailSettingsStore {
   read(): Promise<GmailSettings>;
-  update(change: (current: GmailSettings) => GmailSettings): Promise<GmailSettings>;
+  update(change: (current: GmailSettings) => GmailSettings, refreshToken?: string | null): Promise<GmailSettings>;
 }
 
 /** The existing consent path. `CustomerDataService` already has this shape. */

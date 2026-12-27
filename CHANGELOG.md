@@ -49,7 +49,9 @@
   refuses a draft only for what code can decide in any language: an unfilled
   blank, a link or email address the owner did not give, a number or amount
   written in digits that is in neither those facts nor the owner's own note,
-  and a reward the facts do not show. It cannot tell whether a draft makes a
+  and another reward's name. Numbers are compared by value, the owner is told
+  which of these it was, and [what the check misses](docs/ai-drafting.md) is
+  written down. It cannot tell whether a draft makes a
   promise in words, so every draft comes with the same sentence telling the
   owner to read it before sending, and with a list of offer-like phrases a
   short English word list noticed. An empty list means nothing either way. The

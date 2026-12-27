@@ -1,19 +1,10 @@
 import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
-import {
-  AI_DEFAULT_GUIDANCE,
-  AI_GUEST_DRAFT_NOTICE,
-  AI_GUEST_DRAFT_OPT_OUT_LINE,
-  AI_GUIDANCE_LIMIT,
-  AI_LOCKED_RULES,
-  AI_PROMISE_RULE,
-  aiGuidanceOverrideToStore,
-  buildGuestDraftPrompt,
-  draftGuestMessage,
-  effectiveAiGuidance,
-  generateAiObject,
-  guestDraftFactsUsed,
-} from "@loyalty-interchange/server";
+import { AI_GUEST_DRAFT_NOTICE } from "../../packages/server/src/ai/draft-check.js";
+import { guestDraftFactsUsed } from "../../packages/server/src/ai/draft-facts.js";
+import { AI_GUEST_DRAFT_OPT_OUT_LINE, buildGuestDraftPrompt, draftGuestMessage } from "../../packages/server/src/ai/guest-draft.js";
+import { AI_DEFAULT_GUIDANCE, AI_GUIDANCE_LIMIT, AI_LOCKED_RULES, AI_PROMISE_RULE, aiGuidanceOverrideToStore, effectiveAiGuidance } from "../../packages/server/src/ai/guidance.js";
+import { generateAiObject } from "../../packages/server/src/ai/structured.js";
 import { body, closeModelsAfterEach, dataBlock, facts, good, input, kindOf, model, sent } from "./ai-draft-kit.js";
 
 closeModelsAfterEach();

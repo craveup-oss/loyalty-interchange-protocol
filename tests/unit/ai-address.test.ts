@@ -1,16 +1,8 @@
 import { describe, expect, it } from "vitest";
-import {
-  AI_PROVIDER_KINDS,
-  AI_PROVIDER_TRAITS,
-  AiError,
-  aiBaseAddress,
-  aiKeyScope,
-  aiSettingsChangeClearsKey,
-  aiAddressOnOwnNetwork,
-  isNeverAllowedAiAddress,
-  isOwnNetworkHost,
-  resolveAiDestination
-} from "@loyalty-interchange/server";
+import { aiBaseAddress, aiKeyScope, aiSettingsChangeClearsKey, aiAddressOnOwnNetwork, isNeverAllowedAiAddress, isOwnNetworkHost, resolveAiDestination } from "../../packages/server/src/ai/address.js";
+import { AiError } from "../../packages/server/src/ai/errors.js";
+import { AI_PROVIDER_TRAITS } from "../../packages/server/src/ai/traits.js";
+import { AI_PROVIDER_KINDS } from "../../packages/server/src/ai/types.js";
 
 const kindOf = (run: () => unknown): string => {
   try {

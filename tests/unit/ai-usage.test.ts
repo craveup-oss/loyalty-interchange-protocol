@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_TASKS, summarizeAiUsage, type AiUsageEntry } from "@loyalty-interchange/server";
+import { AI_TASKS, summarizeAiUsage, type AiUsageEntry } from "../../packages/server/src/ai/usage.js";
 
 const entry = (overrides: Partial<AiUsageEntry>): AiUsageEntry => ({
   at: "2026-12-05T10:00:00.000Z",

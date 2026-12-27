@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as library from "@loyalty-interchange/server";
-import { createAiProvider, type AiProvider } from "@loyalty-interchange/server";
+import { createAiProvider } from "../../packages/server/src/ai/provider.js";
+import { type AiProvider } from "../../packages/server/src/ai/types.js";
 import { KEY, MARKER, anthropicAnswer, ask, hostedTransport, kindOf, shape, shapeAsJson, useFakes, type FakeAi } from "./ai-fake-provider.js";
 
 const ANTHROPIC = "https://api.anthropic.com";

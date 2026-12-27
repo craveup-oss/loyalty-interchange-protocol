@@ -2,16 +2,10 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Type } from "@sinclair/typebox";
 import { afterEach, expect } from "vitest";
-import {
-  AiError,
-  sendAiRequest,
-  type AiTransport,
-  type AiUsageCap,
-  type AiUsageEntry,
-  type AiUsageOutcome,
-  type AiUsageRequest,
-  type AiUsageSink
-} from "@loyalty-interchange/server";
+import { AiError } from "../../packages/server/src/ai/errors.js";
+import { sendAiRequest } from "../../packages/server/src/ai/http.js";
+import { type AiTransport } from "../../packages/server/src/ai/types.js";
+import { type AiUsageCap, type AiUsageEntry, type AiUsageOutcome, type AiUsageRequest, type AiUsageSink } from "../../packages/server/src/ai/usage.js";
 
 export interface FakeAiRequest {
   method: string;

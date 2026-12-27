@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createAiProvider, type AiProvider, type AiTransport } from "@loyalty-interchange/server";
+import { createAiProvider } from "../../packages/server/src/ai/provider.js";
+import { type AiProvider, type AiTransport } from "../../packages/server/src/ai/types.js";
 import { KEY, MARKER, ask, chatAnswer, hostedTransport, kindOf, shape, shapeAsJson, useFakes, type FakeAi } from "./ai-fake-provider.js";
 
 const HOSTED = "https://ai.example.test";

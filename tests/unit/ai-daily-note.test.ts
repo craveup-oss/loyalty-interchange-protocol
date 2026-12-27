@@ -1,16 +1,8 @@
 import { describe, expect, it } from "vitest";
-import {
-  AI_DAILY_NOTE_LONGEST_WAIT_MS,
-  aiDailyNoteCacheKey,
-  buildDailyNotePrompt,
-  createAiProvider,
-  createAiService,
-  draftDailyNote,
-  findDailyNoteProblem,
-  type AiProvider,
-  type AiSettings,
-  type DailyNoteNumbers
-} from "@loyalty-interchange/server";
+import { AI_DAILY_NOTE_LONGEST_WAIT_MS, aiDailyNoteCacheKey, buildDailyNotePrompt, draftDailyNote, findDailyNoteProblem, type DailyNoteNumbers } from "../../packages/server/src/ai/daily-note.js";
+import { createAiProvider } from "../../packages/server/src/ai/provider.js";
+import { createAiService } from "../../packages/server/src/ai/service.js";
+import { type AiProvider, type AiSettings } from "../../packages/server/src/ai/types.js";
 import { KEY, RememberingUsage, chatAnswer, hostedTransport, noNetwork, useFakes, type FakeAi, type FakeAiReply } from "./ai-fake-provider.js";
 
 const HOSTED = "https://ai.example.test";

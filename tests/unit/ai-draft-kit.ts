@@ -1,5 +1,8 @@
 import { afterEach } from "vitest";
-import { AiError, createAiProvider, type AiProvider, type GuestDraftFacts, type GuestDraftInput } from "@loyalty-interchange/server";
+import { AiError } from "../../packages/server/src/ai/errors.js";
+import { type GuestDraftFacts, type GuestDraftInput } from "../../packages/server/src/ai/guest-draft.js";
+import { createAiProvider } from "../../packages/server/src/ai/provider.js";
+import { type AiProvider } from "../../packages/server/src/ai/types.js";
 import { hostedTransport, startFakeAi, type FakeAi, type FakeAiReply, type FakeAiRequest } from "./ai-fake-provider.js";
 
 const HOSTED = "https://ai.example.test";

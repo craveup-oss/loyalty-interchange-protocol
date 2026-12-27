@@ -51,8 +51,9 @@ export interface AiUsageSink {
    */
   reserve(request: AiUsageRequest, cap: AiUsageCap | undefined): Promise<string | undefined>;
   /**
-   * Completes a reservation with its outcome, or removes it for "not_sent". A reservation
-   * that is never settled still counts as one request.
+   * Completes a reservation with its outcome, or removes it for "not_sent". It is not waited
+   * for. A reservation that is never settled still counts as one request, and is passed to
+   * summarizeAiUsage without an outcome.
    */
   settle(reservation: string, outcome: AiUsageOutcome | "not_sent"): Promise<void>;
 }

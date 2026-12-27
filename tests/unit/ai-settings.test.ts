@@ -1,18 +1,8 @@
 import { describe, expect, it } from "vitest";
-import {
-  AI_TIMEOUT_SECONDS,
-  AiError,
-  aiConnectionFingerprint,
-  aiCurrentTest,
-  aiTemperature,
-  aiTestToSave,
-  aiTimeoutMs,
-  aiTimeoutSecondsToStore,
-  createAiProvider,
-  testAiConnection,
-  type AiProvider,
-  type AiSettings
-} from "@loyalty-interchange/server";
+import { AiError } from "../../packages/server/src/ai/errors.js";
+import { createAiProvider, testAiConnection } from "../../packages/server/src/ai/provider.js";
+import { AI_TIMEOUT_SECONDS, aiConnectionFingerprint, aiCurrentTest, aiTemperature, aiTestToSave, aiTimeoutMs, aiTimeoutSecondsToStore } from "../../packages/server/src/ai/settings.js";
+import { type AiProvider, type AiSettings } from "../../packages/server/src/ai/types.js";
 import { KEY, MARKER, anthropicAnswer, chatAnswer, hostedTransport, noNetwork, useFakes, type FakeAi } from "./ai-fake-provider.js";
 
 const fake = useFakes();

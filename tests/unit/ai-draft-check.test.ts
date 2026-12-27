@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  AI_GUEST_DRAFT_BODY_LIMIT,
-  AI_GUEST_DRAFT_NOTICE,
-  AI_PROMISE_RULE,
-  draftGuestMessage,
-  findGuestDraftProblem,
-  guestDraftMentions,
-  type GuestDraftInput
-} from "@loyalty-interchange/server";
+import { AI_GUEST_DRAFT_BODY_LIMIT, AI_GUEST_DRAFT_NOTICE, findGuestDraftProblem, guestDraftMentions } from "../../packages/server/src/ai/draft-check.js";
+import { draftGuestMessage, type GuestDraftInput } from "../../packages/server/src/ai/guest-draft.js";
+import { AI_PROMISE_RULE } from "../../packages/server/src/ai/guidance.js";
 import { body, closeModelsAfterEach, facts, good, input, kindOf, model, sent } from "./ai-draft-kit.js";
 
 closeModelsAfterEach();

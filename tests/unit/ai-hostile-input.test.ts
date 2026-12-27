@@ -1,6 +1,9 @@
 import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
-import { draftDailyNote, draftGuestMessage, generateAiObject, type AiProvider } from "@loyalty-interchange/server";
+import { draftDailyNote } from "../../packages/server/src/ai/daily-note.js";
+import { draftGuestMessage } from "../../packages/server/src/ai/guest-draft.js";
+import { generateAiObject } from "../../packages/server/src/ai/structured.js";
+import { type AiProvider } from "../../packages/server/src/ai/types.js";
 import { closeModelsAfterEach, input, kindOf, model } from "./ai-draft-kit.js";
 
 closeModelsAfterEach();

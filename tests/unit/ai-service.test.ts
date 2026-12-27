@@ -1,18 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  AI_ERROR_MESSAGES,
-  AI_GUEST_DRAFT_NOTICE,
-  aiConnectionFingerprint,
-  aiCurrentTest,
-  aiMonthStart,
-  createAiService,
-  describeAiDataFlow,
-  type AiKeySource,
-  type AiService,
-  type AiSettings,
-  type AiUsageSink,
-  type GuestDraftRequest
-} from "@loyalty-interchange/server";
+import { describeAiDataFlow } from "../../packages/server/src/ai/data-flow.js";
+import { AI_GUEST_DRAFT_NOTICE } from "../../packages/server/src/ai/draft-check.js";
+import { AI_ERROR_MESSAGES } from "../../packages/server/src/ai/errors.js";
+import { createAiService, type AiService, type GuestDraftRequest } from "../../packages/server/src/ai/service.js";
+import { aiConnectionFingerprint, aiCurrentTest } from "../../packages/server/src/ai/settings.js";
+import { type AiKeySource, type AiSettings } from "../../packages/server/src/ai/types.js";
+import { aiMonthStart, type AiUsageSink } from "../../packages/server/src/ai/usage.js";
 import { RememberingUsage, hostedTransport, noNetwork, startFakeAi, type FakeAi, type FakeAiReply } from "./ai-fake-provider.js";
 
 const HOSTED = "https://ai.example.test";

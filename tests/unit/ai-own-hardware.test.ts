@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createAiProvider, type AiProvider } from "@loyalty-interchange/server";
+import { createAiProvider } from "../../packages/server/src/ai/provider.js";
+import { type AiProvider } from "../../packages/server/src/ai/types.js";
 import { KEY, MARKER, ask, chatAnswer, kindOf, noNetwork, shape, shapeAsJson, useFakes, type FakeAi } from "./ai-fake-provider.js";
 
 const fake = useFakes();

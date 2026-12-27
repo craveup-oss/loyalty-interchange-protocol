@@ -2,7 +2,9 @@ import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import { connect } from "node:tls";
 import { afterEach, describe, expect, it } from "vitest";
-import { AiError, createAiProvider, sendAiRequest } from "@loyalty-interchange/server";
+import { AiError } from "../../packages/server/src/ai/errors.js";
+import { sendAiRequest } from "../../packages/server/src/ai/http.js";
+import { createAiProvider } from "../../packages/server/src/ai/provider.js";
 import { MARKER, ask, chatAnswer, kindOf, useFakes } from "./ai-fake-provider.js";
 import { createTestAuthority } from "./ai-test-certificates.js";
 

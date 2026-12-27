@@ -1,9 +1,9 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, PlugZap } from "lucide-react";
 import { messageOf } from "../../admin-api.js";
 import type { SectionProps } from "../types.js";
 import { testLine, type AiInfo, type TestLine } from "./ai.js";
-import { AiSaves } from "./saves.js";
+import { AiDestinations, AiSaves, settledFor } from "./saves.js";
 
 interface Answer {
   ok: boolean;
@@ -27,23 +27,30 @@ function unkeptLine(answer: Answer): TestLine {
  */
 export function TestConnection({ info, canEdit, run }: { info: AiInfo; canEdit: boolean; run: SectionProps["run"] }) {
   const queue = useContext(AiSaves);
+  const destinations = useContext(AiDestinations);
+  const stamp = useRef(info.stamp);
+  stamp.current = info.stamp;
   const [running, setRunning] = useState(false);
   const [unkept, setUnkept] = useState<TestLine>();
   const [error, setError] = useState("");
   useEffect(() => { setUnkept(undefined); setError(""); }, [info.stamp]);
 
   async function test() {
+    const clicked = destinations.onScreen();
     setRunning(true);
     setError("");
     setUnkept(undefined);
     try {
-      const why = await queue.settle();
+      const why = await settledFor(queue, clicked, destinations.saved);
       if (why) {
-        setError(`${why} The test was not run, so that it does not test older settings.`);
+        setError(`${why} The test was not run, so that it does not test other settings than the ones you see.`);
         return;
       }
+      const tested = stamp.current;
       const answer = await run("test") as Answer;
-      if (!answer.kept) setUnkept(unkeptLine(answer));
+      // A result for settings that have changed since is never shown as the current one.
+      if (stamp.current !== tested) setUnkept(unkeptLine({ ...answer, kept: false, changed: true }));
+      else if (!answer.kept) setUnkept(unkeptLine(answer));
     } catch (cause) {
       setError(messageOf(cause, "The test could not be run. Try again."));
     } finally {

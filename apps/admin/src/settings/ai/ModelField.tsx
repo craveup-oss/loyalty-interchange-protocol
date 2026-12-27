@@ -7,7 +7,7 @@ import { useAutosave } from "../autosave.js";
 import { Field } from "../controls.js";
 import type { SectionProps } from "../types.js";
 import { modelOptions } from "./ai.js";
-import { AiSaves } from "./saves.js";
+import { AiDestinations, AiSaves, settledFor } from "./saves.js";
 
 type Listed =
   | { phase: "idle" }
@@ -38,12 +38,14 @@ export function ModelField({ model, auto, canEdit, listFor, run, onSave }: {
   const choice = useAutosave<{ model: string }>({ model: model ?? "" }, useCallback((patch) => onSave(patch.model ?? ""), [onSave]));
 
   const queue = useContext(AiSaves);
+  const destinations = useContext(AiDestinations);
   const fetchList = useCallback(async (clicked: boolean) => {
+    const seen = destinations.onScreen();
     const mine = ++asked.current;
     setListed({ phase: "loading" });
     try {
       // The list is for what is saved, so it is not asked for while the screen shows something else.
-      const why = clicked ? await queue.settle() : await queue.quiet();
+      const why = clicked ? await settledFor(queue, seen, destinations.saved) : await queue.quiet();
       if (mine !== asked.current) return;
       if (why) {
         setListed({ phase: "failed", message: `${why} The list was not fetched.` });
@@ -54,7 +56,7 @@ export function ModelField({ model, auto, canEdit, listFor, run, onSave }: {
     } catch (cause) {
       if (mine === asked.current) setListed({ phase: "failed", message: messageOf(cause, "Could not list the models. Try again.") });
     }
-  }, [run, queue]);
+  }, [run, queue, destinations]);
 
   useEffect(() => {
     asked.current += 1;

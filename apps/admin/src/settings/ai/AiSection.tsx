@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { SaveNote } from "../SaveNote.js";
 import { TextField } from "../TextField.js";
 import { useAutosave } from "../autosave.js";
@@ -26,7 +26,7 @@ import {
   type AiValues
 } from "./ai.js";
 import "./ai.css";
-import { AiSaves, createSaveQueue, pendingProvider, saveKeyFor } from "./saves.js";
+import { AiDestinations, AiSaves, createSaveQueue, pendingProvider, saveKeyFor, type Destination, type Destinations } from "./saves.js";
 
 const CREATIVITY: Array<Choice<AiCreativity>> = [
   { value: "precise", name: "Close to the facts", kind: "Plain", sentence: "Short, direct sentences and nothing decorative." },
@@ -37,13 +37,15 @@ const DOCKER_HINT = "If OpenRegulars runs in Docker, “localhost” means the c
 
 type Save = (change: SectionChange) => Promise<unknown>;
 
-function ConnectionCard({ values, info, provider, section, canEdit, secretStorage, run, save, saveKey, keyDropped }: Pick<SectionProps, "section" | "canEdit" | "secretStorage" | "run"> & {
+function ConnectionCard({ values, info, provider, section, canEdit, secretStorage, run, save, saveKey, addressOnScreen, keyDropped }: Pick<SectionProps, "section" | "canEdit" | "secretStorage" | "run"> & {
   values: AiValues;
   info: AiInfo;
   /** The card shown as chosen, which may be a click the server has not confirmed yet. */
   provider: AiProviderKind;
   save: Save;
-  saveKey: (value: string | null) => Promise<unknown>;
+  saveKey: (value: string | null, enteredFor: Destination) => Promise<unknown>;
+  /** The address text on screen, kept for whoever needs to know what a click was for. */
+  addressOnScreen: MutableRefObject<string>;
   keyDropped: boolean;
 }) {
   const card = info.cards[provider];
@@ -51,6 +53,9 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
   const saveValue = useCallback((name: keyof AiValues) => (value: unknown) => save({ values: { [name]: value } }), [save]);
   const thinking = useAutosave<{ thinking: AiThinking }>({ thinking: values.thinking ?? "automatic" }, useCallback((patch) => save({ values: patch }), [save]));
   const fixedHost = card.flow.host;
+  // Another card starts from its own address, so the old one is not shown while the choice is being saved.
+  const address = provider === values.provider ? values.address ?? "" : "";
+  if (!card.address) addressOnScreen.current = "";
   return (
     <SettingsCard title="Connection">
       {card.address ? (
@@ -58,9 +63,11 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
           helper={card.default_address
             ? `Leave empty for ${card.default_address}. ${DOCKER_HINT}`
             : `The address of the server's API, usually ending in /v1. ${DOCKER_HINT}`}
+          key={provider}
           onSave={saveValue("address")}
+          onScreen={addressOnScreen}
           placeholder={card.default_address ?? "https://"}
-          value={values.address ?? ""}
+          value={address}
         />
       ) : (
         <div className="settings-field">
@@ -76,7 +83,7 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
         onSave={saveValue("model")}
         run={run}
       />
-      <KeyField onSave={saveKey} state={keyState(card, key, secretStorage, canEdit)} />
+      <KeyField key={provider} onSave={saveKey} state={keyState(card, key, secretStorage, canEdit)} />
       {keyDropped && card.key !== "none" ? <p className="ai-dropped" role="status">{KEY_DROPPED_NOTE}</p> : null}
       {card.thinking ? (
         <>
@@ -169,10 +176,16 @@ export function AiSection(props: SectionProps) {
     return after;
   })()), [queue, upstream]);
 
-  const saveKey = useCallback((value: string | null) => saveKeyFor(queue, () => {
-    const seen = shown.current.values as unknown as AiValues;
-    return { provider: seen.provider, address: seen.address };
-  }, save, value), [queue, save]);
+  const providerOnScreen = useRef(values.provider);
+  const addressOnScreen = useRef(values.address ?? "");
+  const destinations = useMemo<Destinations>(() => ({
+    onScreen: () => ({ provider: providerOnScreen.current, address: addressOnScreen.current }),
+    saved: () => {
+      const saved = shown.current.values as unknown as AiValues;
+      return { provider: saved.provider, address: saved.address ?? "" };
+    }
+  }), []);
+  const saveKey = useCallback((value: string | null, enteredFor: Destination) => saveKeyFor(queue, enteredFor, destinations.saved, save, value), [queue, destinations, save]);
 
   const enabled = useAutosave<{ enabled: boolean }>({ enabled: values.enabled }, useCallback((patch) => save({ values: patch }), [save]));
   const chosen = useAutosave<{ provider: AiProviderKind }>({ provider: values.provider }, useCallback(async (patch) => {
@@ -186,9 +199,11 @@ export function AiSection(props: SectionProps) {
   useEffect(() => () => pendingProvider.set(undefined), []);
 
   const provider = chosen.draft.provider;
+  providerOnScreen.current = provider;
   const flow = provider === values.provider ? info.flow : info.cards[provider].flow;
   return (
     <AiSaves.Provider value={queue}>
+      <AiDestinations.Provider value={destinations}>
       <SettingsCard>
         <SwitchRow
           checked={enabled.draft.enabled}
@@ -209,10 +224,11 @@ export function AiSection(props: SectionProps) {
         <p className="ai-lead">Choosing another service starts again from its own address, with no model chosen and no saved key.</p>
         <SaveNote state={chosen.state} />
       </SettingsCard>
-      <ConnectionCard canEdit={canEdit} info={info} keyDropped={keyDropped} provider={provider} run={run} save={save} saveKey={saveKey} secretStorage={secretStorage} section={section} values={values} />
+      <ConnectionCard addressOnScreen={addressOnScreen} canEdit={canEdit} info={info} keyDropped={keyDropped} provider={provider} run={run} save={save} saveKey={saveKey} secretStorage={secretStorage} section={section} values={values} />
       <WritingCard info={info} save={save} values={values} />
       <TryIt canEdit={canEdit} enabled={values.enabled} info={info} run={run} />
       <UsageCard usage={info.usage} />
+      </AiDestinations.Provider>
     </AiSaves.Provider>
   );
 }

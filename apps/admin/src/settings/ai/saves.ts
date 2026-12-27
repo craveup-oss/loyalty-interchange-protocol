@@ -68,22 +68,54 @@ export function createSaveQueue(): SaveQueue {
   };
 }
 
+/** A provider and the address text beside it: what a key or a request is for. */
+export interface Destination {
+  provider: AiProviderKind;
+  address: string;
+}
+
+export function sameDestination(a: Destination, b: Destination): boolean {
+  return a.provider === b.provider && a.address.trim() === b.address.trim();
+}
+
+const CHANGED_WHILE_WAITING = "The service or address on this screen changed while this was waiting.";
+
 /**
- * Saves a key only once every other change has reached the server, and says which service
- * and address the owner was looking at. The server refuses the key if that is not what it
- * has saved, so a key never ends up belonging to another address than the one on screen.
+ * Hands over what is typed and waits. Resolves to undefined only when the server then has
+ * exactly the provider and address that were on screen at the click, `clicked`, which the
+ * caller reads before anything is awaited. Otherwise to the reason to stop.
+ */
+export async function settledFor(queue: SaveQueue, clicked: Destination, saved: () => Destination, how: "all" | "fields" = "all"): Promise<string | undefined> {
+  const why = how === "fields" ? await queue.settleFields() : await queue.settle();
+  if (why) return why;
+  return sameDestination(clicked, saved()) ? undefined : CHANGED_WHILE_WAITING;
+}
+
+/**
+ * Saves a key for the provider and address the owner was looking at when they entered it:
+ * `entered` is read before anything is awaited. Every other change is saved first. If the
+ * server then has another provider or address, the key is not sent; when it is sent it
+ * says what it was entered for, and the server refuses it if its own record differs.
  */
 export async function saveKeyFor(
   queue: SaveQueue,
-  seen: () => { provider: AiProviderKind; address?: string | undefined },
+  entered: Destination,
+  saved: () => Destination,
   save: (change: SectionChange) => Promise<unknown>,
   value: string | null
 ): Promise<unknown> {
   if (value === null) return save({ secrets: { api_key: null } });
-  const why = await queue.settleFields();
-  if (why) throw new Error(`${why} The key was not saved and is still in the field.`);
-  const { provider, address } = seen();
-  return save({ values: { key_for: { provider, address: address ?? "" } }, secrets: { api_key: value } });
+  const why = await settledFor(queue, entered, saved, "fields");
+  if (why) throw new Error(`${why}${why === CHANGED_WHILE_WAITING ? " Check them, then save the key again." : ""} The key was not saved and is still in the field.`);
+  return save({ values: { key_for: { provider: entered.provider, address: entered.address.trim() } }, secrets: { api_key: value } });
+}
+
+/**
+ * Whether leaving the key field may save what is in it. Only while the provider and address
+ * are still the ones it was typed for: after that the owner saves it again themselves.
+ */
+export function mayAutoSubmitKey(typedFor: Destination | undefined, now: Destination): boolean {
+  return typedFor !== undefined && sameDestination(typedFor, now);
 }
 
 export interface PendingChoice<T> {
@@ -112,3 +144,12 @@ export function createPendingChoice<T>(): PendingChoice<T> {
 export const pendingProvider = createPendingChoice<AiProviderKind>();
 
 export const AiSaves = createContext<SaveQueue>(createSaveQueue());
+
+/** What the screen shows now and what the server has, read at the moment of asking. */
+export interface Destinations {
+  onScreen(): Destination;
+  saved(): Destination;
+}
+
+const NOWHERE: Destination = { provider: "local", address: "" };
+export const AiDestinations = createContext<Destinations>({ onScreen: () => NOWHERE, saved: () => NOWHERE });

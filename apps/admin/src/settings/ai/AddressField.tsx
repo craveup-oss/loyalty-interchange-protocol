@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { messageOf } from "../../admin-api.js";
 import { Field } from "../controls.js";
 import { delayedSave } from "../delayed-save.js";
@@ -11,8 +11,10 @@ import { AiSaves } from "./saves.js";
  * The server address. It saves after a pause once it reads as a whole address, and on
  * leaving the field. Half-typed text is only pointed out when the owner leaves.
  */
-export function AddressField({ value, placeholder, helper, onSave }: {
+export function AddressField({ value, placeholder, helper, onSave, onScreen }: {
   value: string;
+  /** Always holds the text the owner sees in this field. */
+  onScreen: MutableRefObject<string>;
   placeholder: string | undefined;
   helper: string;
   onSave: (address: string) => Promise<unknown>;
@@ -54,6 +56,7 @@ export function AddressField({ value, placeholder, helper, onSave }: {
 
   const latestText = useRef(text);
   latestText.current = text;
+  onScreen.current = text;
   const latestProblem = useRef(problem);
   latestProblem.current = problem;
   useEffect(() => queue.register({
@@ -72,6 +75,7 @@ export function AddressField({ value, placeholder, helper, onSave }: {
     if (!live.current.typing) live.current.report("typing");
     live.current.typing = true;
     setProblem("");
+    onScreen.current = next;
     setText(next);
     if (addressReadyToSave(next)) saver.set(next);
     else saver.cancel();

@@ -4,23 +4,25 @@ import { messageOf } from "../../admin-api.js";
 import { SettingsCard } from "../controls.js";
 import type { SectionProps } from "../types.js";
 import { mentionsLine, sampleIsCurrent, type AiInfo, type AiSample } from "./ai.js";
-import { AiSaves } from "./saves.js";
+import { AiDestinations, AiSaves, settledFor } from "./saves.js";
 
 /** One sample message for a made-up guest, through the real service with the saved settings. */
 export function TryIt({ info, enabled, canEdit, run }: { info: AiInfo; enabled: boolean; canEdit: boolean; run: SectionProps["run"] }) {
   const queue = useContext(AiSaves);
+  const destinations = useContext(AiDestinations);
   const [writing, setWriting] = useState(false);
   const [sample, setSample] = useState<AiSample>();
   const [error, setError] = useState("");
 
   async function write() {
+    const clicked = destinations.onScreen();
     setWriting(true);
     setError("");
     try {
-      const why = await queue.settle();
+      const why = await settledFor(queue, clicked, destinations.saved);
       if (why) {
         setSample(undefined);
-        setError(`${why} No sample was written, so that it does not use older settings.`);
+        setError(`${why} No sample was written, so that it does not use other settings than the ones you see.`);
         return;
       }
       setSample(await run("try") as AiSample);

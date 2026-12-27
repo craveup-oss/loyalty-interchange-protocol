@@ -193,6 +193,22 @@ describe("a key is saved for the service and address the owner is looking at", (
     expect((await view()).values).not.toHaveProperty("key_for");
   });
 
+  it("typed for one provider is refused once another provider is saved, and that provider never sees it", async () => {
+    const first = await fake(localReply());
+    const second = await fake(localReply());
+    const { settings, save, run, ai } = await compatible(first.url);
+    await save({ provider: "lm-studio", address: second.url, model: "gemma4" });
+
+    await expect(settings.update("ai", { values: { key_for: { provider: "openai-compatible", address: first.url } }, secrets: { api_key: AI_KEY } }))
+      .rejects.toMatchObject({ message: MISMATCH, code: "ai_key_scope_changed", status: 409 });
+
+    expect(await ai.readSecret("api_key")).toEqual({ state: "missing" });
+    await run("models");
+    await run("test");
+    expect(sentKeys(second)).toEqual([undefined, undefined]);
+    expect(first.requests).toHaveLength(0);
+  });
+
   it("is saved when it matches, and what it was for is not stored", async () => {
     const server = await fake(localReply());
     const { settings, run, view } = await compatible(server.url);

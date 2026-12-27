@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hostedTransport, useFakes, MARKER } from "./ai-fake-provider.js";
 import { AI_KEY, NEXT_KEY, aiHarness, localReply, withLocalModel } from "./settings-ai-kit.js";
-import { MemoryStore } from "./settings-fixtures.js";
 
 const fake = useFakes();
 const HOSTED = "https://ai.example.test";

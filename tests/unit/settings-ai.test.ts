@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SettingsError } from "@loyalty-interchange/server";
 import { noNetwork, useFakes, MARKER } from "./ai-fake-provider.js";
 import { AI_KEY, aiHarness, localReply, withLocalModel, withLocalModel as localModel } from "./settings-ai-kit.js";
-import { MemoryStore, OTHER_MASTER, box } from "./settings-fixtures.js";
+import { OTHER_MASTER, box } from "./settings-fixtures.js";
 
 const fake = useFakes();
 const HOSTED = "https://ai.example.test";

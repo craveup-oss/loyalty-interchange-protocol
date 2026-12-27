@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hostedTransport, useFakes } from "./ai-fake-provider.js";
-import { AI_KEY, NEXT_KEY, aiHarness, localReply, withLocalModel } from "./settings-ai-kit.js";
+import { AI_KEY, NEXT_KEY, aiHarness, localReply } from "./settings-ai-kit.js";
 import { MemoryStore } from "./settings-fixtures.js";
 
 /** A store where another server gets its save in just before this one's next save. */
@@ -16,15 +16,6 @@ class RacingStore extends MemoryStore {
 
 const fake = useFakes();
 const HOSTED = "https://ai.example.test";
-const refusal = async (run: Promise<unknown>): Promise<{ message: string; code: string }> => {
-  try {
-    await run;
-  } catch (error) {
-    const { message, code } = error as { message: string; code?: string; kind?: string };
-    return { message, code: code ?? `ai_${(error as { kind: string }).kind}` };
-  }
-  throw new Error("expected a refusal");
-};
 
 describe("the key belongs to one provider at one address", () => {
   const keyed = async () => {

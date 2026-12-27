@@ -96,7 +96,7 @@ function claim(databasePath: string): () => void {
     return lockSqliteDatabase(databasePath);
   } catch (error) {
     if (error instanceof Error && error.message.includes("already in use")) {
-      throw new BackupError(`OpenRegulars is running on ${databasePath}. Stop the server, then restore.`, error);
+      throw new BackupError(`OpenRegulars is running on ${databasePath}. Stop the server, then restore.`);
     }
     throw error;
   }

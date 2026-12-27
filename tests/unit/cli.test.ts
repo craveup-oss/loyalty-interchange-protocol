@@ -232,15 +232,21 @@ describe("lip cloud-verify command", () => {
       expect(listed.stdout).toContain(backupPath.split("/").at(-1));
 
       const refused = await execFileAsync(process.execPath, [
-        cliEntry, "backup", "restore", backupPath, "--database", database
+        cliEntry, "backup", "restore", backupPath, "--database", database, "--yes"
       ]).catch((error: { code: number; stderr: string }) => error) as { code: number; stderr: string };
       expect(refused.code).toBe(1);
       expect(refused.stderr).toMatch(/^\[fail\] .*Stop the server, then restore/);
     } finally {
       await running.close();
     }
-    const restored = await execFileAsync(process.execPath, [
+    const unconfirmed = await execFileAsync(process.execPath, [
       cliEntry, "backup", "restore", backupPath, "--database", database
+    ]).catch((error: { code: number; stderr: string }) => error) as { code: number; stderr: string };
+    expect(unconfirmed.code).toBe(1);
+    expect(unconfirmed.stderr).toMatch(/no terminal to confirm in.*--yes/);
+
+    const restored = await execFileAsync(process.execPath, [
+      cliEntry, "backup", "restore", backupPath, "--database", database, "--yes"
     ]);
     expect(restored.stdout).toMatch(/Anything earned or redeemed after this backup was made will be gone/);
     expect(restored.stdout).toMatch(/^Restored\./m);

@@ -2,7 +2,14 @@
 
 import { resolve } from "node:path";
 import { Command, InvalidArgumentError } from "commander";
-import { runBackupList, runBackupNow, runBackupRestore, type BackupCommandOptions, type BackupNowOptions } from "./backup.js";
+import {
+  runBackupList,
+  runBackupNow,
+  runBackupRestore,
+  type BackupCommandOptions,
+  type BackupNowOptions,
+  type BackupRestoreOptions
+} from "./backup.js";
 import { runCloudVerification } from "./cloud-verify.js";
 import { defaultConfig, initializeConfig, readConfig } from "./config.js";
 import { formatReport, runBaselineConformance, runDoctor } from "./diagnostics.js";
@@ -254,7 +261,9 @@ backup
   .command("restore <file>")
   .description("Replace a stopped server's database with a backup; anything earned or redeemed since is lost")
   .option(...databaseOption)
-  .action(async (file: string, options: BackupCommandOptions) => {
+  .option("-y, --yes", "replace without asking; needed when there is no terminal to confirm in")
+  .option("--new-database", "restore even though no database exists at the path yet")
+  .action(async (file: string, options: BackupRestoreOptions) => {
     await runBackupRestore(file, options);
   });
 

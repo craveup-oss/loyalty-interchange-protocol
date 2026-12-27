@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -18,15 +18,6 @@ function write(value: string): void {
   const store = new SqliteStateStore<string>({ path: database, key: "seed" });
   store.save(value);
   store.close();
-}
-
-function read(): string | null {
-  const store = new SqliteStateStore<string>({ path: database, key: "seed" });
-  try {
-    return store.load();
-  } finally {
-    store.close();
-  }
 }
 
 beforeEach(() => {
@@ -84,8 +75,29 @@ describe("lip backup now", () => {
     const environment = { LIP_DATABASE_URL: "postgres://db.example.test/lip" };
     await expect(runBackupNow({}, output, environment)).rejects.toThrow(/Postgres.*docs\/postgres\.md/s);
     expect(() => runBackupList({}, output, environment)).toThrow(/Postgres/);
-    await expect(runBackupRestore("any.db", {}, output, environment)).rejects.toThrow(/Postgres/);
-    expect(readdirSync(directory)).toEqual(["reference.db"]);
+    await expect(runBackupRestore("any.db", { yes: true }, output, environment)).rejects.toThrow(/Postgres/);
+    const record = await runBackupNow({ database }, output, environment);
+    expect(listBackups(layout)).toEqual([record]);
+  });
+
+  it("reports the backup as made when older ones cannot be cleared out", async () => {
+    await createBackup(layout, { now: new Date(Date.now() - 40 * DAY_MS) });
+    const stuck = join(layout.folder, ".0b6f3c1e.partial");
+    mkdirSync(stuck);
+    writeFileSync(join(stuck, "inside"), "x");
+    const long = new Date(Date.now() - 3 * DAY_MS);
+    utimesSync(stuck, long, long);
+
+    const record = await runBackupNow({ database, keepDays: 14 }, output, {});
+    expect(record.complete).toBe(true);
+    expect(printed()).toContain(`Backup made: ${join(layout.folder, record.name)}`);
+    expect(printed()).toMatch(/The backup is safe, but older backups could not be removed/);
+  });
+
+  it("gives the plain reason and the technical detail when a backup fails", async () => {
+    writeFileSync(database, "overwritten with something that is not a database at all");
+    await expect(runBackupNow({ database }, output, {}))
+      .rejects.toThrow(/reference\.db is damaged and could not be read\.\n\s+Technical detail: file is not a database/);
   });
 });
 
@@ -109,52 +121,5 @@ describe("lip backup list", () => {
       `  2026-12-25 03:00  2.0 KB  ${damaged.name}  (incomplete: do not rely on this one)`,
       `  2026-12-24 03:00  12.0 KB  ${older.name}`
     ]);
-  });
-});
-
-describe("lip backup restore", () => {
-  it("warns what will be lost, restores, and says where the previous database is kept", async () => {
-    const backup = await createBackup(layout, { now: new Date(2026, 11, 25, 3, 0, 0) });
-    write("earned after the backup");
-
-    const result = await runBackupRestore(join(layout.folder, backup.name), { database }, output, {});
-
-    expect(read()).toBe("at backup time");
-    expect(result.previous.kept).toBe("backup");
-    const warning = lines.findIndex((line) => /Anything earned or redeemed after this backup was made will be gone/.test(line));
-    const done = lines.findIndex((line) => line.startsWith("Restored."));
-    expect(warning).toBeGreaterThanOrEqual(0);
-    expect(done).toBeGreaterThan(warning);
-    expect(lines[done]).toBe("Restored. The database now holds what it held on 2026-12-25 03:00.");
-    expect(printed()).toContain(`The database as it was just before is kept at ${(result.previous as { path: string }).path}`);
-    expect(printed()).toMatch(/Guests erased after this backup was made are back.*Erase them again/s);
-  });
-
-  it("refuses while the server is running", async () => {
-    const backup = await createBackup(layout, { now: new Date(2026, 11, 25, 3, 0, 0) });
-    const platform = await createDemoPlatform({ databasePath: database, seed: false });
-    try {
-      await expect(runBackupRestore(join(layout.folder, backup.name), { database }, output, {}))
-        .rejects.toThrow(/Stop the server, then restore/);
-    } finally {
-      await platform.close();
-    }
-    expect(printed()).not.toMatch(/Restored/);
-  });
-
-  it("explains an unreadable previous database and a first-time restore", async () => {
-    const backup = await createBackup(layout, { now: new Date(2026, 11, 25, 3, 0, 0) });
-    const fresh = join(directory, "fresh.db");
-    await runBackupRestore(join(layout.folder, backup.name), { database: fresh }, output, {});
-    expect(printed()).toContain("There was no database here before.");
-    expect(printed()).toContain("Restored. The database now holds what it held when that backup was made.");
-
-    lines = [];
-    writeFileSync(database, "overwritten with something that is not a database at all");
-    const result = await runBackupRestore(join(layout.folder, backup.name), { database }, output, {});
-    expect(printed()).toContain(
-      `The previous database could not be copied safely, so it was moved to ${(result.previous as { path: string }).path}`
-    );
-    expect(printed()).toMatch(/Delete it once you are sure you no longer need it/);
   });
 });

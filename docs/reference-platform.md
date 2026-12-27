@@ -226,6 +226,13 @@ retains delivery attempts and errors, and retries with bounded exponential
 backoff. Provider SDKs plug in through `MessagingConnectorAdapter` without
 changing protocol routes.
 
+Nothing new is sent to an erased member, for either purpose. Deliveries that
+were waiting are marked skipped with `member_erased`. A request already handed
+to the connector when the erasure arrives completes and is recorded as
+delivered. Erasure removes what the job stored about them (see
+[customer identity](customer-identity.md#deletion)). With more than one server
+on one database, a server that has not restarted can still send to them.
+
 ## Extension path
 
 SQLite adapters implement the synchronous `StateStore<T>` contract. PostgreSQL

@@ -146,6 +146,8 @@ The Admin API calculates member, balance, daily ledger, reward, and campaign agg
 
 Persisted messaging jobs target existing static or dynamic segments. Marketing deliveries enforce `member.attributes.marketing_consent`; transactional deliveries are explicit. The bundled webhook adapter signs each message, retains delivery attempts and errors, and retries with bounded exponential backoff. Provider SDKs plug in through `MessagingConnectorAdapter` without changing protocol routes.
 
+Nothing new is sent to an erased member, for either purpose. Deliveries that were waiting are marked skipped with `member_erased`. A request already handed to the connector when the erasure arrives completes and is recorded as delivered. Erasure removes what the job stored about them (see [customer identity](/guides/customer-identity#deletion)). With more than one server on one database, a server that has not restarted can still send to them.
+
 ## Extension path
 
 SQLite adapters implement the synchronous `StateStore<T>` contract. PostgreSQL uses `AsyncStateStore<T>`, normalized engine repositories, optimistic revisions, transaction advisory locks, and scheduler leases. POS and ordering integrations should continue to target `/lip/v1`; vendor-specific mappings belong in adapter packages and conformance fixtures.

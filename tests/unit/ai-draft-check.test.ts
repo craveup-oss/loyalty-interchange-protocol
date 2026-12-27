@@ -172,6 +172,50 @@ describe("the owner's own offer", () => {
     expect(findGuestDraftProblem(body("Hi Dana, we would love to see you."), note)).toMatchObject({ kind: "offer_changed" });
   });
 
+  it.each([
+    "No need to offer 10% off.",
+    "No need to give them 10% off.",
+    "No need to include 10% off this time.",
+    "No need to promise 10% off.",
+    "No need to wait for 10% off.",
+    "Don't wait for 10% off.",
+    "That is why not offering 10% off is right for us."
+  ])("reads \"%s\" as ruling the offer out: no permission, and nothing the draft must carry", (text) => {
+    const note = withNote(text);
+    expect(findGuestDraftProblem(body("Hi Dana, it has been 41 days. We would love to see you."), note)).toBeUndefined();
+    expect(findGuestDraftProblem(body("Hi Dana, come by for 10% off."), note)).toMatchObject({ kind: "draft_rejected" });
+  });
+
+  it("does not take \"no need to mention the free dessert\" as permission to offer one", () => {
+    const note = withNote("No need to mention the free dessert.");
+    expect(findGuestDraftProblem(body("Hi Dana, it has been 41 days. We would love to see you."), note)).toBeUndefined();
+    expect(findGuestDraftProblem(body("Hi Dana, a free dessert is on the menu for you."), note)).toMatchObject({ kind: "draft_rejected" });
+  });
+
+  it.each([
+    ["No need to book, 10% off is yours.", "Hi Dana, come by for 10% off."],
+    ["Don't forget to mention 10% off.", "Hi Dana, come by for 10% off."],
+    ["Do not forget to include 10% off.", "Hi Dana, come by for 10% off."],
+    ["Do not miss 10% off.", "Hi Dana, come by for 10% off."],
+    ["Don't wait to give them 10% off.", "Hi Dana, come by for 10% off."],
+    ["We can't wait to give you 10% off.", "Hi Dana, come by for 10% off."],
+    ["We cannot wait to give you 10% off.", "Hi Dana, come by for 10% off."],
+    ["Why not offer 10% off?", "Hi Dana, here is our offer: 10% off."],
+    ["Not only a visit: promise 10% off.", "Hi Dana, come by for 10% off."],
+    ["Give them 10% off, no catch.", "Hi Dana, come by for 10% off."],
+    ["Give them 10% off, no strings.", "Hi Dana, come by for 10% off."]
+  ])("still reads \"%s\" as permission, and as something the draft must carry", (text, draft) => {
+    const note = withNote(text);
+    expect(findGuestDraftProblem(body(draft), note)).toBeUndefined();
+    expect(findGuestDraftProblem(body("Hi Dana, we would love to see you."), note)).toMatchObject({ kind: "offer_changed" });
+  });
+
+  it("still lets \"No need to book, your free dessert is waiting\" permit the free dessert", () => {
+    const note = withNote("No need to book, your free dessert is waiting.");
+    expect(findGuestDraftProblem(body("Hi Dana, your free dessert is here for you."), note)).toBeUndefined();
+    expect(findGuestDraftProblem(body("Hi Dana, we would love to see you."), note)).toMatchObject({ kind: "offer_changed" });
+  });
+
   it("does not take a thing the owner ruled out as permission to offer it", () => {
     const note = withNote("Invite them back. Do not mention any discount.");
     expect(findGuestDraftProblem(body("Hi Dana, it has been 41 days. We would love to see you."), note)).toBeUndefined();

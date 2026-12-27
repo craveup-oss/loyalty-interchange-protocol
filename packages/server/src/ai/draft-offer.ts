@@ -32,8 +32,13 @@ export function termsIn(text: string): DraftTerms {
 }
 
 const RULED_OUT = /\b(?:no|not|never|without|cannot|avoid|skip|stop)\b|n't\b/i;
-/** Everyday phrases with a "not" in them that rule nothing out. */
-const NOT_A_REFUSAL = /\b(?:don't (?:miss|forget|wait)|do not (?:miss|forget|wait)|can't wait|cannot wait|why not|not only|no need|no catch|no strings)\b/gi;
+/**
+ * Everyday phrases with a "not" in them that rule nothing out. Each is kept narrow enough
+ * that it cannot stand in front of an offer and refuse it: "no need to offer", "don't wait
+ * for a discount" and "why not offering" are refusals and stay ones.
+ */
+const NOT_A_REFUSAL =
+  /\b(?:(?:don't|do not) (?:miss|forget)|(?:don't|do not|no need to) wait(?! for\b)|can't wait|cannot wait|why not(?! \w+ing\b)|not only|no need to (?:book|reserve|call|rush|hurry)|no catch|no strings)\b/gi;
 
 export interface OwnerOffer extends DraftTerms {
   /** Every word of the note, for sentences that carry the offer. */

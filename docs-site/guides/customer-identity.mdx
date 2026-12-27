@@ -158,6 +158,24 @@ handled the erasure stops sending. Another server that has not reloaded still
 holds the enrollment event and the member's waiting messages, and can send to
 the member, until it restarts. Restart the other servers after an erasure.
 
+Backups made before an erasure keep that guest's details until they age out.
+OpenRegulars does not rewrite old backups. If `lip backup now --keep-days 14`
+runs every night, the guest is gone from the `backups` folder about 14 days
+after the erasure. If it stops running, the newest good backup stays, and the
+guest with it. A backup made after the erasure does not hold the details: each
+backup is rebuilt as it is made, so deleted text left in unused parts of the
+live file is not carried into it.
+
+Three kinds of copy stay until you delete them: backups you moved elsewhere, a
+`…-before-restore.db` backup until `--keep-days` removes it, and a database
+that `lip backup restore` kept as `<database>.replaced-…`. The same holds for
+Postgres backups, for as long as your provider keeps them.
+
+Restoring a backup made before an erasure brings the guest back. Keep your own
+list of erasure requests with their dates, outside OpenRegulars. After any
+restore, erase again every guest on that list who was erased after the backup
+was made, and check each with `inspect`.
+
 The application remains responsible for:
 
 - deleting or disabling the account at Clerk/Auth0;

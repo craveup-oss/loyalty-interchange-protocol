@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add full backups for SQLite installs: `lip backup now` copies the whole
+  database while the server runs, rebuilds the copy so erased text is not
+  carried along, and checks it before keeping it; `lip backup list` shows what
+  exists; and `lip backup restore <file>` replaces a stopped server's database
+  after asking you to confirm (`--yes` for scripts) and keeping the current
+  one. Backups are unencrypted, owner-only files beside the database, on the
+  same disk, until you copy them elsewhere. Postgres installs use the
+  database's own backups.
 - Redesign Admin Home, Members, and Marketing around what an owner does next:
   who is close to a reward, who stopped coming, who agreed to emails, and
   whether past rewards worked. Marketing drafts the message and sends nothing.

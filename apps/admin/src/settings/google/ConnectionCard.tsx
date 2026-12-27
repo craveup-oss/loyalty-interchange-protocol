@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { messageOf } from "../../admin-api.js";
 import { SettingsCard } from "../controls.js";
 import type { SectionProps } from "../types.js";
@@ -55,6 +55,7 @@ function DisconnectButton({ info, run, disabled, onOutcome }: {
   disabled: boolean;
   onOutcome: (outcome: Outcome) => void;
 }) {
+  const opener = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const fresh = info.state === "unreadable";
@@ -75,7 +76,7 @@ function DisconnectButton({ info, run, disabled, onOutcome }: {
 
   return (
     <>
-      <button className="home-secondary" disabled={disabled} onClick={() => setAsking(true)} type="button">{fresh ? "Start again" : "Disconnect"}</button>
+      <button className="home-secondary" disabled={disabled} onClick={() => setAsking(true)} ref={opener} type="button">{fresh ? "Start again" : "Disconnect"}</button>
       {asking ? (
         <ConfirmDialog
           busy={busy}
@@ -83,6 +84,7 @@ function DisconnectButton({ info, run, disabled, onOutcome }: {
           confirm={fresh ? "Remove and start again" : "Disconnect"}
           onCancel={() => setAsking(false)}
           onConfirm={() => void disconnect()}
+          opener={opener}
           title={fresh ? "Start again with Google?" : `Disconnect ${who}?`}
         >
           {fresh

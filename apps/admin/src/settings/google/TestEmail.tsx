@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { messageOf } from "../../admin-api.js";
 import { SettingsCard } from "../controls.js";
 import type { SectionProps } from "../types.js";
@@ -25,7 +25,8 @@ export function TestEmailFacts({ email }: { email: TestPreview }) {
   );
 }
 
-export function TestEmailCard({ info, canEdit, run, onOutcome }: SectionProps & { info: GoogleInfo; onOutcome: (outcome: Outcome) => void }) {
+export function TestEmailCard({ info, canEdit, run, onOutcome }: SectionProps & { info: GoogleInfo; onOutcome: (outcome: Outcome | undefined) => void }) {
+  const opener = useRef<HTMLButtonElement>(null);
   const [preparing, setPreparing] = useState(false);
   const [sending, setSending] = useState(false);
   const [shown, setShown] = useState<TestPreview>();
@@ -33,6 +34,7 @@ export function TestEmailCard({ info, canEdit, run, onOutcome }: SectionProps & 
 
   async function show() {
     setPreparing(true);
+    onOutcome(undefined);
     try {
       const answer = await run("preview-test") as { ok: true; email: TestPreview } | { ok: false; message: string };
       if (answer.ok) setShown(answer.email);
@@ -61,13 +63,13 @@ export function TestEmailCard({ info, canEdit, run, onOutcome }: SectionProps & 
     <SettingsCard title="Send a test email to yourself">
       <p className="google-text">It goes to {info.email} and nobody else. You see the whole email before it is sent.</p>
       <div className="google-buttons">
-        <button className="home-secondary" disabled={!canEdit || !info.send_allowed || preparing} onClick={() => void show()} type="button">
+        <button className="home-secondary" disabled={!canEdit || !info.send_allowed || preparing} onClick={() => void show()} ref={opener} type="button">
           {preparing ? "Writing…" : "Show the test email"}
         </button>
         <p className="google-quiet">{lastTestLine(info.last_test, new Date())}.</p>
       </div>
       {shown ? (
-        <ConfirmDialog busy={sending} busyLabel="Sending…" confirm="Send this email" onCancel={() => setShown(undefined)} onConfirm={() => void send(shown)} title="Send this test email?">
+        <ConfirmDialog busy={sending} busyLabel="Sending…" confirm="Send this email" onCancel={() => setShown(undefined)} onConfirm={() => void send(shown)} opener={opener} title="Send this test email?">
           <TestEmailFacts email={shown} />
         </ConfirmDialog>
       ) : null}

@@ -1,18 +1,27 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 
 /** Asks before doing something. Escape and Cancel both leave everything as it was. */
-export function ConfirmDialog({ title, confirm, busyLabel, busy, onConfirm, onCancel, children }: {
+export function ConfirmDialog({ title, confirm, busyLabel, busy, opener, onConfirm, onCancel, children }: {
   title: string;
   confirm: string;
   busyLabel: string;
   busy: boolean;
+  /** The button that asked. Focus goes back to it when the dialog closes. */
+  opener: RefObject<HTMLButtonElement>;
   onConfirm: () => void;
   onCancel: () => void;
   children: ReactNode;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => {
+    const shown = dialog.current;
+    shown?.showModal();
+    return () => {
+      shown?.close();
+      opener.current?.focus();
+    };
+  }, [opener]);
   return (
     <dialog
       aria-describedby={`${id}-body`}

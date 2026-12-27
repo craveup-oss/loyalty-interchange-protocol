@@ -307,4 +307,103 @@ describe("platform HTTP API", () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  describe("marketing consent on the profile and the member record", () => {
+    const setup = async (databasePath: string, reset = true) => createDemoPlatform({ databasePath, reset, seed: false });
+    const recorded = ({ customerData, engine }: Awaited<ReturnType<typeof setup>>, id: string) => ({
+      profile: customerData.profile(id)?.consent.marketing,
+      member: engine.member(id)?.attributes?.["marketing_consent"]
+    });
+    const enrollAtCheckout = ({ engine }: Awaited<ReturnType<typeof setup>>, id: string, attributes: Record<string, unknown>) => engine.enroll({
+      context: {
+        protocol_version: "1.0", profile: "foodservice/1.0", request_id: id, idempotency_key: id,
+        occurred_at: new Date().toISOString(), source: { system: "pos", instance: "test" }
+      },
+      program_id: engine.getProgramDefinition().program_id, member_id: id,
+      identity: { type: "external", value: id, issuer: "pos" }, attributes
+    });
+
+    it("changes nothing when the rest of the request is invalid", async () => {
+      const directory = mkdtempSync(join(tmpdir(), "lip-consent-invalid-"));
+      const platform = await setup(join(directory, "reference.db"));
+      try {
+        await platform.customerData.upsertProfile({ member_id: "ana", consent: { marketing: false } });
+        const invalid = { marketing: true, source: "x".repeat(101) };
+        await expect(platform.customerData.upsertProfile({ member_id: "ana", consent: invalid })).rejects.toThrow();
+        await expect(platform.customerData.upsertProfile({ member_id: "ana", consent: { marketing: "yes" as unknown as boolean } })).rejects.toThrow();
+        await expect(platform.customerData.upsertProfile({ member_id: "new", consent: invalid })).rejects.toThrow();
+        expect((await platform.customerData.importMembers({ idempotency_key: "bad", rows: [{ member_id: "ana", consent: invalid }] })).status).toBe("failed");
+        expect(recorded(platform, "ana")).toEqual({ profile: false, member: false });
+        expect(platform.engine.member("new")).toBeUndefined();
+      } finally {
+        await platform.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it("keeps an answer given at checkout, and does not turn silence into a no", async () => {
+      const directory = mkdtempSync(join(tmpdir(), "lip-consent-default-"));
+      const platform = await setup(join(directory, "reference.db"));
+      try {
+        enrollAtCheckout(platform, "agreed", { marketing_consent: true });
+        await platform.customerData.upsertProfile({ member_id: "agreed", phone: "+15555550101" });
+        expect(recorded(platform, "agreed")).toEqual({ profile: true, member: true });
+
+        await platform.customerData.importMemberCsv({ idempotency_key: "silent", csv: "member_id,email\nsilent,silent@example.test" });
+        expect(platform.customerData.profile("silent")?.consent).toMatchObject({ marketing: false, source: "not_asked" });
+        expect(recorded(platform, "silent").member).toBeUndefined();
+      } finally {
+        await platform.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it("lets a closed account say no, but not yes", async () => {
+      const directory = mkdtempSync(join(tmpdir(), "lip-consent-closed-"));
+      const platform = await setup(join(directory, "reference.db"));
+      try {
+        for (const id of ["admin", "api"]) await platform.customerData.upsertProfile({ member_id: id, consent: { marketing: true } });
+        platform.engine.cancelMember("admin");
+        platform.engine.cancelMember("api");
+        await platform.customerData.setMarketingConsent("admin", false, "admin");
+        await platform.customerData.upsertProfile({ member_id: "api", consent: { marketing: false } });
+        expect(recorded(platform, "admin")).toEqual({ profile: false, member: false });
+        expect(recorded(platform, "api")).toEqual({ profile: false, member: false });
+        await expect(platform.customerData.setMarketingConsent("admin", true, "admin")).rejects.toMatchObject({ status: 409 });
+
+        platform.engine.eraseMember("admin");
+        await platform.customerData.setMarketingConsent("admin", false, "admin");
+        expect(platform.engine.inspectMemberErasure("admin").erased).toBe(true);
+      } finally {
+        await platform.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it("settles older records that disagree at startup, and a no wins", async () => {
+      const directory = mkdtempSync(join(tmpdir(), "lip-consent-repair-"));
+      const databasePath = join(directory, "reference.db");
+      const before = await setup(databasePath);
+      for (const [id, marketing] of [["refused", false], ["agreed", true]] as const) {
+        await before.customerData.upsertProfile({ member_id: id, consent: { marketing } });
+      }
+      // Earlier versions changed only the profile.
+      const state = before.engine.exportState();
+      for (const [, member] of state.members) {
+        if (member.member_id === "refused") member.attributes = { marketing_consent: true };
+        else delete member.attributes;
+      }
+      before.store.save(state);
+      await before.close();
+
+      const after = await setup(databasePath, false);
+      try {
+        expect(recorded(after, "refused")).toEqual({ profile: false, member: false });
+        expect(recorded(after, "agreed")).toEqual({ profile: true, member: true });
+      } finally {
+        await after.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+  });
 });

@@ -302,6 +302,9 @@ function validateProperties(value: Record<string, unknown> | undefined): Record<
   return properties;
 }
 
+/** The source of a consent nobody has given or refused yet. */
+const CONSENT_NOT_ASKED = "not_asked";
+
 function profileFingerprint(input: CustomerProfileInput): string {
   return createHash("sha256").update(JSON.stringify(input)).digest("hex");
 }
@@ -342,6 +345,7 @@ export class CustomerDataService {
     }
     const service = new CustomerDataService(options, state, loaded?.revision ?? 0);
     if (!loaded) await service.save();
+    await service.settleConsent();
     return service;
   }
 
@@ -412,10 +416,9 @@ export class CustomerDataService {
         attributes: Object.fromEntries(Object.entries(attributes).filter(([key]) =>
           !["name", "display_name", "email", "phone", "marketing_consent"].includes(key)
         )),
-        consent: {
-          marketing: attributes["marketing_consent"] === true,
-          source: "demo-seed"
-        }
+        ...(typeof attributes["marketing_consent"] === "boolean"
+          ? { consent: { marketing: attributes["marketing_consent"], source: "demo-seed" } }
+          : {})
       }, false);
       if (profile) created += 1;
     }
@@ -636,6 +639,9 @@ export class CustomerDataService {
     const birthDate = optionalIsoDate(input.birth_date, "birth_date")?.slice(0, 10);
     const attributes = validateProperties(input.attributes);
     const existing = this.state.profiles.find((profile) => profile.member_id === memberId);
+    const now = timestamp();
+    // Everything that can be rejected comes before the member record changes.
+    const consent = this.consentFor(memberId, input.consent, existing, now);
     if (enrollMember) {
       this.engine.enroll({
         context: {
@@ -658,12 +664,11 @@ export class CustomerDataService {
           ...(displayName ? { display_name: displayName } : {}),
           ...(email ? { email } : {}),
           ...(phone ? { phone } : {}),
-          marketing_consent: input.consent?.marketing ?? false
+          ...(input.consent ? { marketing_consent: input.consent.marketing } : {})
         }
       });
     }
     if (!enrollMember && input.consent) this.shareConsent(memberId, input.consent.marketing);
-    const now = timestamp();
     const profile: CustomerProfile = {
       member_id: memberId,
       ...(externalId ? { external_id: externalId } : existing?.external_id ? { external_id: existing.external_id } : {}),
@@ -672,13 +677,7 @@ export class CustomerDataService {
       ...(phone ? { phone } : existing?.phone ? { phone: existing.phone } : {}),
       ...(birthDate ? { birth_date: birthDate } : existing?.birth_date ? { birth_date: existing.birth_date } : {}),
       attributes: { ...(existing?.attributes ?? {}), ...attributes },
-      consent: input.consent
-        ? {
-            marketing: input.consent.marketing,
-            source: optionalText(input.consent.source, "consent.source", 100) ?? "api",
-            updated_at: optionalIsoDate(input.consent.updated_at, "consent.updated_at") ?? now
-          }
-        : existing?.consent ?? { marketing: false, source: "api", updated_at: now },
+      consent,
       created_at: existing?.created_at ?? now,
       updated_at: now
     };
@@ -691,11 +690,50 @@ export class CustomerDataService {
     return profile;
   }
 
+  private consentFor(
+    memberId: string,
+    input: CustomerProfileInput["consent"],
+    existing: CustomerProfile | undefined,
+    now: string
+  ): CustomerConsent {
+    if (input) {
+      if (typeof input.marketing !== "boolean") {
+        throw new EngineError("validation_failed", "consent.marketing must be true or false", 422);
+      }
+      return {
+        marketing: input.marketing,
+        source: optionalText(input.source, "consent.source", 100) ?? "api",
+        updated_at: optionalIsoDate(input.updated_at, "consent.updated_at") ?? now
+      };
+    }
+    if (existing) return existing.consent;
+    const recorded = this.engine.member(memberId)?.attributes?.["marketing_consent"];
+    return typeof recorded === "boolean"
+      ? { marketing: recorded, source: "member", updated_at: now }
+      : { marketing: false, source: CONSENT_NOT_ASKED, updated_at: now };
+  }
+
   /** Messages and exports read consent from the member record, so it has to match the profile. */
   private shareConsent(memberId: string, marketing: boolean): void {
-    const member = this.engine.inspectAdmin().members.find((candidate) => candidate.member.member_id === memberId)?.member;
-    if (!member || member.status === "closed") return;
-    if ((member.attributes?.["marketing_consent"] === true) !== marketing) this.engine.setMarketingConsent(memberId, marketing);
+    const member = this.engine.member(memberId);
+    if (!member || (marketing && member.status === "closed")) return;
+    if (member.attributes?.["marketing_consent"] !== marketing) this.engine.setMarketingConsent(memberId, marketing);
+  }
+
+  /** Earlier versions changed only the profile. Where the two disagree, a no wins. */
+  private async settleConsent(): Promise<void> {
+    const unsettled = () => this.state.profiles.filter(({ member_id: memberId, consent }) => {
+      const member = this.engine.member(memberId);
+      const recorded = member?.attributes?.["marketing_consent"];
+      return consent.marketing
+        ? member !== undefined && member.status !== "closed" && recorded === undefined
+        : recorded === true;
+    });
+    if (unsettled().length === 0) return;
+    await this.executeEngineOperation(() => {
+      for (const { member_id: memberId, consent } of unsettled()) this.shareConsent(memberId, consent.marketing);
+      this.persistEngine(this.engine.exportState());
+    });
   }
 
   private normalizedEventFacts(input: {

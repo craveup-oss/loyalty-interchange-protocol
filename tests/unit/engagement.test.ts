@@ -177,6 +177,49 @@ describe("engagement integrations", () => {
     }
   });
 
+  it("stops at a guest who opts out while a marketing job is sending, and never markets to closed accounts", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "lip-engagement-midrun-"));
+    const path = join(directory, "reference.db");
+    const engine = new LoyaltyEngine(makeProgram());
+    const ids = ["first", "second", "closed"];
+    for (const id of ids) {
+      const enrollment = makeEnroll(`midrun-${id}`);
+      enrollment.member_id = id;
+      enrollment.identity.value = id;
+      enrollment.attributes = { email: `${id}@example.test`, marketing_consent: true };
+      engine.enroll(enrollment);
+    }
+    const campaigns = await CampaignService.create({
+      store: new AsyncSqliteStateStore<CampaignState>({ path, key: "campaigns" }), engine, persistEngine: () => undefined, reset: true
+    });
+    await campaigns.upsertSegment({ segment_id: "all", name: "All", member_ids: ids });
+    const sent: string[] = [];
+    const adapter: MessagingConnectorAdapter = {
+      type: "recording",
+      deliver: async ({ delivery }) => {
+        sent.push(delivery.member.member_id);
+        engine.setMarketingConsent("second", false);
+      }
+    };
+    const engagement = await EngagementService.create({
+      store: new AsyncSqliteStateStore<EngagementState>({ path, key: "engagement" }), engine, campaigns, reset: true, schedulerIntervalMs: false, adapters: [adapter]
+    });
+    try {
+      await engagement.upsertConnector({ connector_id: "crm", name: "CRM", type: "recording", configuration: {}, secret: "sixteen-byte-secret" });
+      const job = await engagement.enqueue({ idempotency_key: "midrun", connector_id: "crm", segment_id: "all", template_id: "hello", content: {}, purpose: "marketing" });
+      engine.cancelMember("closed");
+      await engagement.runJob(job.job_id);
+      expect(sent).toEqual(["first"]);
+      const exported = JSON.stringify(memberExport(engine, { format: "json", marketingOnly: true }));
+      expect(exported).toContain("first@example.test");
+      expect(exported).not.toMatch(/second@|closed@/);
+    } finally {
+      await engagement.close();
+      await campaigns.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("aggregates engagement analytics and exports consent-safe CRM rows", async () => {
     const directory = mkdtempSync(join(tmpdir(), "lip-engagement-analytics-"));
     const path = join(directory, "reference.db");

@@ -31,8 +31,11 @@ with spreadsheet formula characters are escaped to prevent formula injection.
 `POST /admin/api/v1/members/consent` with `{"member_id": "...", "marketing": false}`
 records a guest's yes or no. It updates the customer profile and the member
 record together, so audiences, messages, and exports agree. It never enrolls a
-guest, and closed accounts return `409`. Admin has the same control on each
-guest under **Members**.
+guest. A closed account can be set to `false`, but `true` returns `409`. Admin has
+the same control on each open account under **Members**.
+
+A guest nobody has asked has `consent.source` set to `not_asked`. If an older
+database holds two different answers, they are settled at startup and a no wins.
 
 ## Messaging connectors
 
@@ -53,8 +56,9 @@ Message jobs require an idempotency key, connector, segment, template id,
 content object, and purpose. Marketing jobs skip members unless
 `member.attributes.marketing_consent === true`; transactional jobs do not use
 marketing consent. Consent is checked again just before each delivery, so a
-guest who opts out after a job is queued is skipped. Delivery state, attempts, bounded exponential backoff, and
-the most recent error are persisted across restarts.
+guest who opts out after a job is queued, or while it is running, is skipped.
+Closed accounts get no marketing. Delivery state, attempts, bounded exponential
+backoff, and the most recent error are persisted across restarts.
 
 Custom providers implement `MessagingConnectorAdapter` and are registered when
 constructing `EngagementService`. This keeps provider-specific SDKs and

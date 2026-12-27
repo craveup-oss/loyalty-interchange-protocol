@@ -142,7 +142,7 @@ Membership plans are program configuration. The non-normative Admin API grants o
 
 The Admin API calculates member, balance, daily ledger, reward, and campaign aggregates from engine state. CRM member exports are available as JSON or formula-safe CSV and filter out members without marketing consent by default.
 
-`POST /admin/api/v1/members/consent` with a `member_id` and `marketing` set to `true` or `false` records a guest's yes or no on the customer profile and the member record together. It never enrolls a guest, and closed accounts return `409`. Consent is checked again just before each marketing delivery.
+`POST /admin/api/v1/members/consent` with a `member_id` and `marketing` set to `true` or `false` records a guest's yes or no on the customer profile and the member record together. It never enrolls a guest. A closed account can be set to `false`, but `true` returns `409`. A guest nobody has asked has the consent source `not_asked`. Consent is checked again just before each marketing delivery, and closed accounts get no marketing.
 
 Persisted messaging jobs target existing static or dynamic segments. Marketing deliveries enforce `member.attributes.marketing_consent`; transactional deliveries are explicit. The bundled webhook adapter signs each message, retains delivery attempts and errors, and retries with bounded exponential backoff. Provider SDKs plug in through `MessagingConnectorAdapter` without changing protocol routes.
 

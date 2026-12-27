@@ -45,6 +45,15 @@ The check will not be extended with more wording rules. These are the gaps:
 - **Times.** A bare "7" in the note allows "7am" and "7pm". A time in words,
   such as "오후 7시", reads as the plain number 7.
 - **Number spelling.** "1.500" reads as 1500, not as one and a half.
+- **Long runs of digits.** Seven or more digits with spaces, dots or dashes
+  between them, such as "555-0100" or "24-26 2026", pass as the one number they
+  spell or when each group was given. So a phone number in the note also allows
+  its groups as plain numbers: "555-0100" allows "555 guests", never "555%" or
+  "$100".
+- **One unit for several numbers.** In "9 or 10% off" both numbers are
+  percentages. The joining words are a short list (to, or, and, a comma, a dash,
+  and the same in Spanish, French, German and Korean). Across any other word the
+  first number reads as a plain number.
 - **Bare web addresses.** A dotted word with no `www.`, no `/` and no `@` is
   taken as a link, except when its ending is capitalised like the start of a
   sentence ("Thanks.See"), is not in Latin letters ("пример.рф"), or follows
@@ -53,7 +62,8 @@ The check will not be extended with more wording rules. These are the gaps:
   refused. A draft with a missing space, such as "soon.see you", is refused
   and written again.
 - **Other rewards.** A one-word reward name such as "Coffee" is an ordinary
-  word too, so it is not looked for.
+  word too, so it is not looked for. Another reward's name inside the guest's
+  own reward ("Free Coffee" in "Free Coffee Refill") is not counted.
 - **Formatting marks** such as `**bold**` are not refused.
 - **The daily note** is checked for digits, links and blanks only. A number in
   words, or a name at the start of a sentence, is not caught.

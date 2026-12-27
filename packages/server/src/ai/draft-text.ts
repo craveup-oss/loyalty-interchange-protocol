@@ -123,6 +123,8 @@ export interface NumberFound extends Found {
   value: number;
   /** For a time, the minutes after midnight it can mean: "7:00" is 420 or 1140, "7pm" only 1140. */
   minutes?: number[];
+  /** For a long run of digits, its groups: "24-26 2026" may be a phone number, or a range and a year. */
+  parts?: number[];
 }
 
 // One short list of currency signs, codes and words. It is not complete: an amount in a currency
@@ -165,21 +167,28 @@ function amountAt(text: string, { start, end }: Found, value: number): NumberFou
   return { start: start - (before?.[0].length ?? 0), end: unitFrom + (unit?.[0].length ?? 0), kind, value: scaled };
 }
 
-/** In "$12-15" and "10 to 15%" the sign or unit is written once and belongs to both numbers. */
+const SHARED_UNIT_BETWEEN = /^\s*(?:-|–|—|~|\/|,|&|to|a|or|and|o|y|e|ou|et|oder|und|또는)\s*$/iu;
+
+/**
+ * In "$12-15", "10 to 15%" and "5, 9 or 10% off" the sign or unit is written once and belongs
+ * to every number in the list: a unit reaches back over the numbers before it, a sign forward.
+ */
 function sharingUnits(text: string, numbers: NumberFound[]): NumberFound[] {
-  return numbers.map((number, index) => {
-    if (number.kind !== "plain") return number;
-    const near = [numbers[index - 1], numbers[index + 1]].find(
-      (other) => other !== undefined && (other.kind === "money" || other.kind === "percent") && /^\s*(?:-|–|—|~|to|a)\s*$/i.test(text.slice(Math.min(number.end, other.end), Math.max(number.start, other.start)))
-    );
-    return near === undefined ? number : { ...number, kind: near.kind };
-  });
+  const joined = (a: NumberFound, b: NumberFound): boolean => SHARED_UNIT_BETWEEN.test(text.slice(a.end, b.start));
+  const takes = (number: NumberFound, from: NumberFound | undefined, linked: boolean): NumberFound =>
+    number.kind === "plain" && from !== undefined && (from.kind === "money" || from.kind === "percent") && linked ? { start: number.start, end: number.end, kind: from.kind, value: number.value } : number;
+  const back = numbers.reduceRight<NumberFound[]>((done, number) => [takes(number, done[0], done[0] !== undefined && joined(number, done[0])), ...done], []);
+  return back.reduce<NumberFound[]>((done, number) => {
+    const before = done.at(-1);
+    return [...done, takes(number, before, before !== undefined && joined(before, number))];
+  }, []);
 }
 
 /**
  * Every number written in digits, read by value and not by spelling. Pass comparable text.
  * A run of seven or more digits with spaces, dots or dashes in it is one number, so a phone
- * number or a date compares by its digits.
+ * number compares by its digits. Its groups are kept as `parts`, because the same run may be
+ * a range and a year.
  */
 export function numbersIn(text: string): NumberFound[] {
   // A sign or unit decides first: "$7:00" and "7:00%" are amounts, never times.
@@ -188,7 +197,10 @@ export function numbersIn(text: string): NumberFound[] {
     return amount.kind === "plain" ? time : amount;
   });
   const rest = times.reduce(blank, text);
-  const phones = [...rest.matchAll(PHONE)].map(({ 0: found, index }) => amountAt(text, { start: index, end: index + found.length }, Number(found.replace(/\D/g, ""))));
+  const phones = [...rest.matchAll(PHONE)].map(({ 0: found, index }) => {
+    const amount = amountAt(text, { start: index, end: index + found.length }, Number(found.replace(/\D/g, "")));
+    return amount.kind === "plain" ? { ...amount, parts: found.split(/\D+/).filter((group) => group !== "").map(Number) } : amount;
+  });
   const others = [...phones.reduce(blank, rest).matchAll(NUMBER)].map(({ 0: found, index }) =>
     amountAt(text, { start: index, end: index + found.length }, Number(found.replace(/[.,](?=\d{3}(?!\d))/g, "").replace(",", ".")))
   );
@@ -203,5 +215,5 @@ export function givenBy(number: NumberFound, noted: readonly NumberFound[]): boo
       known.kind === "time" ? known.minutes?.some((minute) => number.minutes?.includes(minute)) === true : known.kind === "plain" && known.value === number.value
     );
   }
-  return noted.some((known) => known.value === number.value);
+  return noted.some((known) => known.value === number.value || known.parts?.includes(number.value) === true);
 }

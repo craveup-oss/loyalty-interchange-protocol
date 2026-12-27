@@ -9,3 +9,4 @@ export * from "./unsubscribe.js";
 export * from "./send-log.js";
 export * from "./gmail-adapter.js";
 export * from "./gmail-rules.js";
+export * from "./setup-guide.js";

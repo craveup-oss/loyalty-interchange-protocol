@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { gmailSetupGuide } from "@loyalty-interchange/server";
+
+const REDIRECT = "https://rewards.example.com/admin/api/v1/google/callback";
+
+describe("the owner's steps for setting up Gmail", () => {
+  const guide = gmailSetupGuide({ redirectUri: REDIRECT });
+  const shown = [guide.title, ...guide.intro, ...guide.steps.flatMap((step) => [step.title, ...step.body]), ...guide.notes.flatMap((note) => [note.title, ...note.body])].join("\n");
+
+  it("is numbered, complete, and shows the exact address to paste into Google", () => {
+    expect(guide.steps.length).toBeGreaterThanOrEqual(7);
+    for (const step of guide.steps) {
+      expect(step.title.length).toBeGreaterThan(5);
+      expect(step.body.length).toBeGreaterThan(0);
+    }
+    expect(shown).toContain(REDIRECT);
+    expect(shown).toMatch(/Client ID/);
+    expect(shown).toMatch(/Client secret/);
+    expect(shown).toMatch(/Gmail API/);
+  });
+
+  it("explains the warning screen, the test-user step and the weekly reconnect", () => {
+    expect(shown).toMatch(/has not verified|hasn.t verified/i);
+    expect(shown).toMatch(/Test users/);
+    expect(shown).toMatch(/7 days/);
+    expect(shown).toMatch(/Internal/);
+    expect(shown).toMatch(/In production/);
+    expect(shown).toMatch(/cannot read/i);
+  });
+
+  it("is written for the owner, without internal words", () => {
+    expect(shown).not.toMatch(/\bOAuth\b|refresh token|access token|PKCE|\blip\b|\bLIP\b|endpoint|payload/);
+    expect(shown).toContain("OpenRegulars");
+  });
+
+  it("records where each claim comes from and says which ones could not be checked", () => {
+    const pages = [...guide.steps, ...guide.notes].flatMap((part) => part.sources);
+    expect(pages.length).toBeGreaterThan(8);
+    for (const page of pages) expect(page).toMatch(/^https:\/\/(developers|support|knowledge\.workspace)\.google\.com\//);
+    const unverified = [...guide.steps, ...guide.notes].flatMap((part) => part.unverified ?? []);
+    expect(unverified.length).toBeGreaterThan(0);
+    // Nothing unverified is shown to the owner as if it were certain.
+    for (const claim of unverified) expect(shown).not.toContain(claim);
+  });
+});

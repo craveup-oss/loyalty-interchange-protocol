@@ -10,6 +10,13 @@
   one. Backups are unencrypted, owner-only files beside the database, on the
   same disk, until you copy them elsewhere. Postgres installs use the
   database's own backups.
+- Add a server library for sending email through the owner's own Gmail account
+  (`packages/server/src/google/`): connect with Google, send one plain-text
+  email per guest on the existing connector path so the consent checks are
+  reused, an unsubscribe link, a daily limit, and a guard against sending the
+  same message twice. Nothing uses it yet: Settings and the routes come next,
+  and no request goes to Google until an owner connects an account.
+  Messaging adapters can now declare `requiresSecret: false`.
 - Redesign Admin Home, Members, and Marketing around what an owner does next:
   who is close to a reward, who stopped coming, who agreed to emails, and
   whether past rewards worked. Marketing drafts the message and sends nothing.

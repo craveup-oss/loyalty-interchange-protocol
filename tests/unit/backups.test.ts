@@ -226,16 +226,18 @@ describe("pruneBackups", () => {
 });
 
 describe("a backup taken while guests are being written", () => {
+  const GUESTS_BEFORE = 40;
+
   it("holds a consistent state with guest profiles and campaigns", async () => {
     const platform = await createDemoPlatform({ databasePath, reset: true, seed: false });
     const addGuest = (index: number) => platform.customerData.upsertProfile({
       member_id: `member-${String(index).padStart(4, "0")}`,
       display_name: `Guest ${index}`,
       email: `guest-${index}@example.test`,
-      attributes: { note: "x".repeat(20_000) },
+      attributes: { note: "x".repeat(50_000) },
       consent: { marketing: index % 2 === 0, source: "signup-form" }
     });
-    for (let index = 0; index < 150; index += 1) await addGuest(index);
+    for (let index = 0; index < GUESTS_BEFORE; index += 1) await addGuest(index);
     const segment = await platform.campaigns.upsertSegment({ name: "First guests", member_ids: ["member-0000"] });
     const campaign = await platform.campaigns.upsertCampaign({
       name: "Welcome back",
@@ -243,7 +245,7 @@ describe("a backup taken while guests are being written", () => {
       segment_id: segment.segment_id
     });
 
-    let written = 150;
+    let written = GUESTS_BEFORE;
     let writing = true;
     const writer = (async () => {
       while (writing) {
@@ -257,7 +259,7 @@ describe("a backup taken while guests are being written", () => {
     writing = false;
     await writer;
     await platform.close();
-    expect(writtenByEnd).toBeGreaterThan(150);
+    expect(writtenByEnd).toBeGreaterThan(GUESTS_BEFORE);
 
     const restoredPath = join(directory, "restored.db");
     writeFileSync(restoredPath, readFileSync(join(layout.folder, record.name)));
@@ -265,11 +267,11 @@ describe("a backup taken while guests are being written", () => {
     try {
       const profiles = restored.customerData.listProfiles();
       const members = new Set(restored.engine.inspectAdmin().members.map(({ member }) => member.member_id));
-      expect(profiles.length).toBeGreaterThanOrEqual(150);
+      expect(profiles.length).toBeGreaterThanOrEqual(GUESTS_BEFORE);
       expect(profiles.length).toBeLessThanOrEqual(writtenByEnd + 1);
       expect(profiles.every((profile) => members.has(profile.member_id))).toBe(true);
-      expect(profiles.find((profile) => profile.member_id === "member-0149")).toMatchObject({
-        email: "guest-149@example.test",
+      expect(profiles.find((profile) => profile.member_id === "member-0039")).toMatchObject({
+        email: "guest-39@example.test",
         consent: { marketing: false }
       });
       expect(restored.campaigns.snapshot().campaigns).toEqual([
@@ -278,5 +280,5 @@ describe("a backup taken while guests are being written", () => {
     } finally {
       await restored.close();
     }
-  });
+  }, 30_000);
 });

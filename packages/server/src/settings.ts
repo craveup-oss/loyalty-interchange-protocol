@@ -6,77 +6,20 @@ import {
   type SecretStorageStatus
 } from "./secrets.js";
 import {
-  sectionStatus,
-  type SecretState,
-  type SectionFacts,
-  type SectionStatus
-} from "./settings-status.js";
+  SettingsError,
+  type RegisteredSettingsSection,
+  type SettingsSectionSnapshot,
+  type SettingsValues as Values
+} from "./settings-section.js";
+import { sectionStatus, type SecretState, type SectionStatus } from "./settings-status.js";
+
+export * from "./settings-section.js";
 
 const SECTION_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const SECRET_NAME = /^[a-z][a-z0-9_]{0,39}$/;
 const MAX_SECRET_CHARACTERS = 4096;
 /** Shorter secrets show no last characters: four would give too much away. */
 const MIN_CHARACTERS_FOR_LAST4 = 12;
-
-type Values = Record<string, unknown>;
-
-/** A refusal the owner can read. Sections throw it from validate and actions. */
-export class SettingsError extends Error {
-  public readonly code: string;
-  public readonly status: number;
-
-  public constructor(message: string, code = "validation_failed", status = 422) {
-    super(message);
-    this.name = "SettingsError";
-    this.code = code;
-    this.status = status;
-  }
-}
-
-export interface SettingsSecretDefinition {
-  /** How the owner knows this value, such as "API key". */
-  label: string;
-  /** The section cannot work without it while switched on. */
-  required?: boolean;
-}
-
-export interface SettingsSectionSnapshot<T> {
-  values: T;
-  secrets: Record<string, SecretState>;
-}
-
-export interface SettingsActionContext<T> extends SettingsSectionSnapshot<T> {
-  input: Record<string, unknown>;
-  actor: string;
-  /** The decrypted secret, for use on the server only. */
-  secret(name: string): string | undefined;
-  /** Saves values the action itself worked out, without owner validation. */
-  save(values: T): Promise<void>;
-}
-
-/**
- * One Settings section. Its values are a small JSON object that must never
- * hold a secret or a guest's details: secrets go through `secrets`.
- */
-export interface SettingsSection<T extends object> {
-  id: string;
-  defaults(): T;
-  /** Returns the whole next object for an owner's change, or throws SettingsError. */
-  validate(input: Record<string, unknown>, current: T): T;
-  secrets?: Record<string, SettingsSecretDefinition>;
-  facts(snapshot: SettingsSectionSnapshot<T>): SectionFacts | Promise<SectionFacts>;
-  /** Read-only details for the section's own screen. */
-  info?(snapshot: SettingsSectionSnapshot<T>): Values | Promise<Values>;
-  /** Buttons such as "Send a test": POST /admin/api/v1/settings/<id>/<action>. */
-  actions?: Record<string, (context: SettingsActionContext<T>) => Promise<unknown>>;
-}
-
-export type RegisteredSettingsSection = SettingsSection<Values>;
-
-/** Registers a typed section. The service only ever hands it its own values. */
-export function settingsSection<T extends object>(section: SettingsSection<T>): RegisteredSettingsSection {
-  return section as unknown as RegisteredSettingsSection;
-}
 
 export interface StoredSettingsSection {
   values: Values;
@@ -222,6 +165,11 @@ export class SettingsService {
     };
   }
 
+  /** What sections offer to every Admin page, merged into the Admin snapshot. */
+  public shell(): Values {
+    return Object.assign({}, ...[...this.sections.values()].map((section) => section.shell?.(this.snapshot(section))));
+  }
+
   /** Saves an owner's change: `{ values?, secrets?: { name: text | null } }`. */
   public async update(sectionId: string, input: unknown): Promise<SettingsSectionView> {
     const section = this.section(sectionId);
@@ -266,7 +214,15 @@ export class SettingsService {
       save: (values) => this.commit((state) => this.withSection(state, sectionId, {
         ...state.sections[sectionId],
         values: structuredClone(values)
-      }))
+      })),
+      change: async (update) => {
+        let next: Values = {};
+        await this.commit((state) => {
+          next = structuredClone(update({ ...section.defaults(), ...structuredClone(state.sections[sectionId]?.values) }));
+          return this.withSection(state, sectionId, { ...state.sections[sectionId], values: next });
+        });
+        return structuredClone(next);
+      }
     });
     return { result, section: await this.sectionView(sectionId) };
   }

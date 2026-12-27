@@ -2,15 +2,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { AsyncStateStore, VersionedState } from "@loyalty-interchange/storage";
+import { StateRevisionConflictError, type AsyncStateStore, type VersionedState } from "@loyalty-interchange/storage";
 import {
   SecretBox,
   SettingsService,
   aboutSection,
+  dailyUpdateCheck,
   isNewerVersion,
   productVersion,
   sqliteDatabaseBytes,
   type AboutSectionOptions,
+  type AboutSettings,
   type SettingsState
 } from "@loyalty-interchange/server";
 
@@ -19,10 +21,13 @@ class MemoryStore implements AsyncStateStore<SettingsState> {
   public async load(): Promise<VersionedState<SettingsState> | null> {
     return this.current ? structuredClone(this.current) : null;
   }
-  public async save(state: SettingsState): Promise<number> {
-    const revision = (this.current?.revision ?? 0) + 1;
-    this.current = { state: structuredClone(state), revision };
-    return revision;
+  public async save(state: SettingsState, expectedRevision?: number): Promise<number> {
+    const actual = this.current?.revision ?? 0;
+    if (expectedRevision !== undefined && expectedRevision !== actual) {
+      throw new StateRevisionConflictError(expectedRevision, actual);
+    }
+    this.current = { state: structuredClone(state), revision: actual + 1 };
+    return actual + 1;
   }
   public async clear(): Promise<void> { this.current = null; }
   public async close(): Promise<void> { return; }
@@ -98,15 +103,27 @@ describe("About section", () => {
     expect((await settings.sectionView("about")).info?.["database"]).toEqual({ driver: "sqlite", persistent: true });
   });
 
-  it("has nothing the owner can change by hand", async () => {
+  it("lets the owner change the daily switch and nothing the server worked out", async () => {
     const { settings } = await about();
 
-    await expect(settings.update("about", {
-      values: { update_check: { checked_at: "2026-12-26T10:53:00.000Z", latest_version: "0.3.2", release_url: "https://example.test" } }
-    })).rejects.toMatchObject({ status: 422 });
+    expect(settings.read<AboutSettings>("about")).toEqual({ check_daily: true });
+    expect((await settings.update("about", { values: { check_daily: false } })).values).toEqual({ check_daily: false });
+
+    const planted = [
+      { update_check: { checked_at: "2026-12-26T10:53:00.000Z", latest_version: "9.9.9", release_url: "https://elsewhere.example.test" } },
+      { settings_opened_at: "2026-01-01T00:00:00.000Z" },
+      { daily_attempt_on: "2026-01-01" },
+      { check_daily: "yes" },
+      { dismissed_version: "https://elsewhere.example.test" },
+      { anything_else: true }
+    ];
+    for (const values of planted) {
+      await expect(settings.update("about", { values })).rejects.toMatchObject({ status: 422 });
+    }
+    expect(settings.read<AboutSettings>("about")).toEqual({ check_daily: false });
   });
 
-  it("asks GitHub only when told to, and sends nothing about this install", async () => {
+  it("asks GitHub once when the button is pressed, and sends nothing about this install", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(release("v0.3.2"));
     const { settings, store } = await about({ fetchImpl, now: () => new Date("2026-12-26T10:53:00.000Z") });
 
@@ -134,6 +151,7 @@ describe("About section", () => {
       newer: false
     });
     expect(store.current!.state.sections["about"]!.values).toEqual({
+      check_daily: true,
       update_check: {
         checked_at: "2026-12-26T10:53:00.000Z",
         latest_version: "0.3.2",
@@ -147,7 +165,7 @@ describe("About section", () => {
     const { section } = await settings.run("about", "check-updates", {}, "owner-1");
 
     expect(section.status).toEqual({
-      tone: "attention",
+      tone: "on",
       main: "OpenRegulars 0.3.2",
       quiet: "Version 0.4.0 is available"
     });
@@ -228,6 +246,192 @@ describe("About section", () => {
     now = new Date("2026-12-26T10:54:01.000Z");
     await settings.run("about", "check-updates", {}, "owner-1");
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("automatic update check", () => {
+  const DAY_ONE = "2026-12-26T10:53:00.000Z";
+  const DAY_TWO = "2026-12-27T11:00:00.000Z";
+  const DAY_THREE = "2026-12-28T11:00:00.000Z";
+
+  async function daily(tag = "v0.3.2", store = new MemoryStore()) {
+    const clock = { now: new Date(DAY_ONE) };
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => release(tag));
+    const { settings } = await about({ fetchImpl, now: () => clock.now }, store);
+    const use = (): Promise<boolean> => dailyUpdateCheck(settings, () => clock.now);
+    return { clock, fetchImpl, settings, store, use };
+  }
+
+  it("never asks GitHub before someone who can change settings has opened Settings", async () => {
+    const { clock, fetchImpl, settings, use } = await daily();
+
+    for (const at of [DAY_ONE, DAY_TWO, DAY_THREE]) {
+      clock.now = new Date(at);
+      await settings.view();
+      expect(await use()).toBe(false);
+    }
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("waits a full day after Settings was first opened, then asks once a day", async () => {
+    const { clock, fetchImpl, settings, use } = await daily();
+
+    await settings.run("about", "opened", {}, "owner-1");
+    await Promise.all([use(), use(), use()]);
+    clock.now = new Date("2026-12-27T10:52:00.000Z");
+    expect(await use()).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(settings.read<AboutSettings>("about")).toEqual({ check_daily: true, settings_opened_at: DAY_ONE });
+
+    clock.now = new Date(DAY_TWO);
+    expect(await Promise.all([use(), use(), use()])).toEqual([true, false, false]);
+    clock.now = new Date("2026-12-27T23:59:00.000Z");
+    expect(await use()).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0]![0]).toBe("https://api.github.com/repos/craveup-oss/openregulars/releases/latest");
+    expect(fetchImpl.mock.calls[0]![1]?.headers).toEqual({ accept: "application/vnd.github+json", "user-agent": "openregulars-update-check" });
+    expect(fetchImpl.mock.calls[0]![1]?.body).toBeUndefined();
+    expect((await settings.sectionView("about")).info?.["update"]).toMatchObject({ checked_at: DAY_TWO, latest_version: "0.3.2" });
+
+    clock.now = new Date(DAY_THREE);
+    expect(await use()).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("remembers the first opening only", async () => {
+    const { clock, settings } = await daily();
+
+    await settings.run("about", "opened", {}, "owner-1");
+    clock.now = new Date(DAY_TWO);
+    await settings.run("about", "opened", {}, "owner-2");
+
+    expect(settings.read<AboutSettings>("about").settings_opened_at).toBe(DAY_ONE);
+  });
+
+  it("counts a failed check as that day's one attempt and keeps the last good answer", async () => {
+    const { clock, fetchImpl, settings, use } = await daily();
+    await settings.run("about", "opened", {}, "owner-1");
+    await settings.run("about", "check-updates", {}, "owner-1");
+    fetchImpl.mockClear();
+
+    clock.now = new Date(DAY_TWO);
+    fetchImpl.mockRejectedValueOnce(new TypeError("fetch failed"));
+    expect(await use()).toBe(false);
+    expect(await use()).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect((await settings.sectionView("about")).info?.["update"]).toMatchObject({ checked_at: DAY_ONE });
+
+    clock.now = new Date(DAY_THREE);
+    expect(await use()).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks nothing while the daily switch is off", async () => {
+    const { clock, fetchImpl, settings, use } = await daily();
+    await settings.run("about", "opened", {}, "owner-1");
+    await settings.update("about", { values: { check_daily: false } });
+
+    clock.now = new Date(DAY_TWO);
+    expect(await use()).toBe(false);
+    await expect(settings.run("about", "daily-check", {}, "owner-1")).resolves.toMatchObject({ result: { checked: false } });
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    await settings.update("about", { values: { check_daily: true } });
+    expect(await use()).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not check again on a day the owner already pressed the button", async () => {
+    const { clock, fetchImpl, settings, use } = await daily();
+    await settings.run("about", "opened", {}, "owner-1");
+
+    clock.now = new Date(DAY_TWO);
+    await settings.run("about", "check-updates", {}, "owner-1");
+    expect(await use()).toBe(false);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks once when two servers share the database", async () => {
+    const store = new MemoryStore();
+    const here = await daily("v0.3.2", store);
+    await here.settings.run("about", "opened", {}, "owner-1");
+    const there = await daily("v0.3.2", store);
+
+    here.clock.now = new Date(DAY_TWO);
+    there.clock.now = new Date(DAY_TWO);
+    const asked = await Promise.all([here.use(), there.use()]);
+
+    expect(asked.filter(Boolean)).toHaveLength(1);
+    expect(here.fetchImpl.mock.calls.length + there.fetchImpl.mock.calls.length).toBe(1);
+  });
+
+  it("keeps a switch the owner flipped while GitHub was answering", async () => {
+    const { clock, fetchImpl, settings, use } = await daily();
+    await settings.run("about", "opened", {}, "owner-1");
+    clock.now = new Date(DAY_TWO);
+    let answer: (response: Response) => void = () => undefined;
+    fetchImpl.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+
+    const checking = use();
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    await settings.update("about", { values: { check_daily: false } });
+    answer(release("v0.4.0"));
+    await checking;
+
+    expect(settings.read<AboutSettings>("about")).toMatchObject({
+      check_daily: false,
+      update_check: { latest_version: "0.4.0" }
+    });
+  });
+
+  it("does nothing on a server whose settings have no About", async () => {
+    const settings = await SettingsService.create({
+      store: new MemoryStore(),
+      secrets: new SecretBox({ source: { kind: "memory", key: "example-master-key-for-unit-tests-0001" }, scope: "test" }),
+      sections: []
+    });
+
+    expect(await dailyUpdateCheck(settings)).toBe(false);
+  });
+});
+
+describe("what About tells every Admin page", () => {
+  it("gives the version, and a notice only for a newer version the owner has not put off", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => release("v0.4.0"));
+    let now = new Date("2026-12-26T10:53:00.000Z");
+    const { settings } = await about({ fetchImpl, now: () => now });
+
+    expect(settings.shell()).toEqual({ product_version: "0.3.2" });
+
+    await settings.run("about", "check-updates", {}, "owner-1");
+    expect(settings.shell()).toEqual({
+      product_version: "0.3.2",
+      update_notice: {
+        latest_version: "0.4.0",
+        release_url: "https://github.com/craveup-oss/openregulars/releases/tag/v0.4.0"
+      }
+    });
+
+    await settings.update("about", { values: { dismissed_version: "0.4.0" } });
+    expect(settings.shell()).toEqual({ product_version: "0.3.2" });
+    expect((await settings.sectionView("about")).status.quiet).toBe("Version 0.4.0 is available");
+
+    fetchImpl.mockImplementation(async () => release("v0.4.1"));
+    now = new Date("2026-12-27T10:53:00.000Z");
+    await settings.run("about", "check-updates", {}, "owner-1");
+    expect(settings.shell()).toMatchObject({ update_notice: { latest_version: "0.4.1" } });
+  });
+
+  it("gives no notice when up to date or when its own version is unknown", async () => {
+    const current = await about({ fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(release("v0.3.2")) });
+    await current.settings.run("about", "check-updates", {}, "owner-1");
+    expect(current.settings.shell()).toEqual({ product_version: "0.3.2" });
+
+    const unknown = await about({ version: "unknown", fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(release("v0.4.0")) });
+    await unknown.settings.run("about", "check-updates", {}, "owner-1");
+    expect(unknown.settings.shell()).toEqual({ product_version: "unknown" });
   });
 });
 

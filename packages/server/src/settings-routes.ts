@@ -1,3 +1,4 @@
+import { dailyUpdateCheck } from "./about-section.js";
 import type { SettingsService } from "./settings.js";
 
 const BASE = "/admin/api/v1/settings";
@@ -5,8 +6,18 @@ const BASE = "/admin/api/v1/settings";
 export interface SettingsRoute {
   /** Writes need a workspace administrator and, for sessions, the CSRF token. */
   write: boolean;
-  /** Refusals are thrown as SettingsError. */
-  respond(body: unknown, actor: string): Promise<unknown>;
+  /** Refusals are thrown as SettingsError. `canEdit`: this sign-in may change settings. */
+  respond(body: unknown, actor: string, canEdit: boolean): Promise<unknown>;
+}
+
+/**
+ * What the Admin snapshot says about Settings. The snapshot is read whenever
+ * someone uses Admin, so this is also where the daily update check starts; it
+ * never waits for the answer.
+ */
+export function settingsSnapshotFields(settings: SettingsService): Record<string, unknown> {
+  void dailyUpdateCheck(settings);
+  return { settings_available: true, ...settings.shell() };
 }
 
 /** Every settings path and its methods, for 405 answers and request metrics. */
@@ -26,7 +37,10 @@ export function matchSettingsRoute(
   path: string
 ): SettingsRoute | undefined {
   if (method === "GET" && path === BASE) {
-    return { write: false, respond: () => settings.view() };
+    return {
+      write: false,
+      respond: async (_body, _actor, canEdit) => ({ ...await settings.view(), can_edit: canEdit })
+    };
   }
   if (!path.startsWith(`${BASE}/`)) return undefined;
   const [sectionId, action, ...rest] = path.slice(BASE.length + 1).split("/");

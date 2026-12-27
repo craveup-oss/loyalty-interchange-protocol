@@ -87,9 +87,11 @@ The shared development token is suitable for bootstrapping a local reference env
 
 Admin has a Settings page at the bottom of the sidebar. Its overview shows one card per section with a status, and lists anything that needs fixing together with the one thing to do about it. `/admin/?section=about` opens Settings on a section.
 
-The first section is About: the OpenRegulars version, the server address, the database kind and size, the number of guests, how sign-in is set up, and whether usage reports are sent. **Check for updates** asks GitHub for the latest release of `craveup-oss/openregulars` only when someone presses it. The request carries nothing about the install, and OpenRegulars never checks on its own.
+The first section is About. It lists the OpenRegulars version, the server address, the database kind and size, how sign-in is set up and the number of guests, links to the setup guide, and shows whether usage reports are sent. That last switch cannot be changed in Settings, because the server's environment decides it.
 
-Settings are read with `GET /admin/api/v1/settings` and saved one section at a time with `PUT /admin/api/v1/settings/<section>`. A section's buttons are `POST /admin/api/v1/settings/<section>/<action>`. Reading needs an Admin sign-in that covers the whole workspace. Changing also needs the owner or admin role and the same CSRF token as other Admin writes. People limited to some locations cannot open Settings.
+About also checks for a newer version. **Check for updates daily** is on by default: at most once a day, on a day when Admin is used, the server asks GitHub for the latest release of `craveup-oss/openregulars`. The request carries nothing about the owner or the install. On a new install it cannot run until 24 hours after an owner or admin first opens Settings, so it can be switched off before it has ever run. **Check for updates** asks straight away. When a newer version is out, the sidebar says so until someone presses **Not now**. [Privacy and optional telemetry](/guides/telemetry#update-check) has the exact request.
+
+Settings are read with `GET /admin/api/v1/settings` and saved one section at a time with `PUT /admin/api/v1/settings/<section>`. A section's buttons are `POST /admin/api/v1/settings/<section>/<action>`. Reading needs an Admin sign-in that covers the whole workspace. Changing also needs the owner or admin role and the same CSRF token as other Admin writes; other roles see Settings but cannot change it. People limited to some locations cannot open Settings.
 
 ### Saved passwords and keys
 

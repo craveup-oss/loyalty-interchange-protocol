@@ -18,6 +18,7 @@ export * from "./settings-routes.js";
 export * from "./settings-sections.js";
 export * from "./settings-status.js";
 export * from "./settings.js";
+export * from "./update-check.js";
 export * from "./telemetry.js";
 export * from "./webhook-outbox.js";
 export * from "./webhook-history.js";

@@ -1,22 +1,23 @@
 import { statSync } from "node:fs";
-import { SettingsError, settingsSection, type RegisteredSettingsSection } from "./settings.js";
+import type { SettingsService } from "./settings.js";
+import { SettingsError, settingsSection, type RegisteredSettingsSection } from "./settings-section.js";
 import type { TelemetryStatus } from "./telemetry.js";
+import { RELEASED_VERSION, isNewerVersion, latestRelease, type UpdateCheck } from "./update-check.js";
 
-const RELEASES = "https://github.com/craveup-oss/openregulars/releases/tag/";
-const LATEST_RELEASE = "https://api.github.com/repos/craveup-oss/openregulars/releases/latest";
-const RELEASE_TAG = /^v?(\d+\.\d+\.\d+)$/;
-const VERSION = /^(\d+)\.(\d+)\.(\d+)(-.+)?$/;
-const CHECK_TIMEOUT_MS = 5_000;
+export const ABOUT_SECTION_ID = "about";
 const RECHECK_AFTER_MS = 60_000;
-
-export interface UpdateCheck {
-  checked_at: string;
-  latest_version: string;
-  release_url: string;
-}
+const FIRST_CHECK_AFTER_MS = 24 * 60 * 60 * 1_000;
 
 export interface AboutSettings {
-  /** The last check that got an answer. Only "Check for updates" writes it. */
+  /** The owner's switch for the automatic check. */
+  check_daily: boolean;
+  /** "Not now": the newer version the owner does not want to hear about again. */
+  dismissed_version?: string;
+  /** When someone who may change settings first opened Settings. */
+  settings_opened_at?: string;
+  /** The last day (UTC) with an automatic check, whether or not it worked. */
+  daily_attempt_on?: string;
+  /** The last check that got an answer. */
   update_check?: UpdateCheck;
 }
 
@@ -29,17 +30,7 @@ export interface AboutSectionOptions {
   now?: () => Date;
 }
 
-/** Undefined when either version cannot be read, so nothing is claimed. */
-export function isNewerVersion(latest: string, current: string): boolean | undefined {
-  const next = VERSION.exec(latest);
-  const mine = VERSION.exec(current);
-  if (!next || !mine) return undefined;
-  for (const index of [1, 2, 3]) {
-    const difference = Number(next[index]) - Number(mine[index]);
-    if (difference !== 0) return difference > 0;
-  }
-  return next[4] === undefined && mine[4] !== undefined;
-}
+class NotDue extends Error {}
 
 /** Bytes on disk for a SQLite database, including its write-ahead log. */
 export function sqliteDatabaseBytes(path: string): number | undefined {
@@ -52,79 +43,123 @@ export function sqliteDatabaseBytes(path: string): number | undefined {
   }
 }
 
-function checkFailed(message: string): SettingsError {
-  return new SettingsError(message, "update_check_failed", 502);
+function dayOf(date: Date): string {
+  return date.toISOString().slice(0, 10);
 }
 
-async function latestRelease(fetchImpl: typeof fetch): Promise<string> {
-  let response: Response;
-  try {
-    // A fixed address and fixed headers: nothing about this install is sent.
-    response = await fetchImpl(LATEST_RELEASE, {
-      headers: { accept: "application/vnd.github+json", "user-agent": "openregulars-update-check" },
-      redirect: "error",
-      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS)
-    });
-  } catch {
-    throw checkFailed("OpenRegulars could not reach GitHub to check for updates. Check the server's internet connection and try again.");
-  }
-  if (!response.ok) {
-    throw checkFailed("GitHub did not answer the update check. Try again in a few minutes.");
-  }
-  const release = await response.json().catch(() => undefined) as { tag_name?: unknown } | undefined;
-  const version = typeof release?.tag_name === "string" ? RELEASE_TAG.exec(release.tag_name)?.[1] : undefined;
-  if (!version) throw checkFailed("GitHub's answer about the latest release could not be read. Try again later.");
-  return version;
+/**
+ * The automatic check waits until a day after someone who may change settings
+ * first opened Settings, where its switch is, so it can be switched off before
+ * it has ever run. After that it runs at most once a day.
+ */
+function dailyCheckDue(values: AboutSettings, now: Date): boolean {
+  const today = dayOf(now);
+  return values.check_daily &&
+    values.settings_opened_at !== undefined &&
+    now.getTime() - Date.parse(values.settings_opened_at) >= FIRST_CHECK_AFTER_MS &&
+    values.daily_attempt_on !== today &&
+    values.update_check?.checked_at.slice(0, 10) !== today;
 }
 
-/** Settings > About: what is installed, and an update check that runs only on request. */
+function ownerChange(input: Record<string, unknown>, current: AboutSettings): AboutSettings {
+  const { check_daily: daily = current.check_daily, dismissed_version: dismissed, ...rest } = input;
+  if (Object.keys(rest).length > 0) throw new SettingsError("That cannot be changed here.");
+  if (typeof daily !== "boolean") throw new SettingsError("Choose on or off.");
+  if (dismissed !== undefined && (typeof dismissed !== "string" || !RELEASED_VERSION.test(dismissed))) {
+    throw new SettingsError("That is not a version of OpenRegulars.");
+  }
+  return { ...current, check_daily: daily, ...(dismissed === undefined ? {} : { dismissed_version: dismissed }) };
+}
+
+/** Settings > About: what is installed, and whether a newer version is out. */
 export function aboutSection(options: AboutSectionOptions): RegisteredSettingsSection {
   const now = options.now ?? (() => new Date());
+  const check = (): Promise<UpdateCheck> => latestRelease(options.fetchImpl ?? fetch, now());
   const name = options.version === "unknown"
     ? "OpenRegulars (version unknown)"
     : `OpenRegulars ${options.version}`;
+  const newer = (values: AboutSettings): boolean | undefined =>
+    values.update_check ? isNewerVersion(values.update_check.latest_version, options.version) : undefined;
   return settingsSection<AboutSettings>({
-    id: "about",
-    defaults: () => ({}),
-    validate() {
-      throw new SettingsError("There is nothing to change in About.");
-    },
+    id: ABOUT_SECTION_ID,
+    defaults: () => ({ check_daily: true }),
+    validate: ownerChange,
     facts({ values }) {
-      const check = values.update_check;
-      if (!check) return { on: true, main: name, quiet: "Not checked for updates yet" };
-      const newer = isNewerVersion(check.latest_version, options.version);
-      if (newer === undefined) {
-        return { on: true, main: name, quiet: `The latest release is ${check.latest_version}` };
-      }
-      return newer
-        ? { on: true, main: name, notice: `Version ${check.latest_version} is available` }
-        : { on: true, main: name, quiet: "Up to date when last checked" };
+      const latest = values.update_check?.latest_version;
+      if (!latest) return { on: true, main: name, quiet: "Not checked for updates yet" };
+      const isNewer = newer(values);
+      if (isNewer === undefined) return { on: true, main: name, quiet: `The latest release is ${latest}` };
+      return { on: true, main: name, quiet: isNewer ? `Version ${latest} is available` : "Up to date when last checked" };
     },
     async info({ values }) {
       const bytes = await options.databaseBytes?.().catch(() => undefined);
-      const check = values.update_check;
-      const newer = check ? isNewerVersion(check.latest_version, options.version) : undefined;
+      const isNewer = newer(values);
       return {
         version: options.version,
         database: { ...options.storage, ...(bytes === undefined ? {} : { size_bytes: bytes }) },
         telemetry: options.telemetry(),
-        ...(check ? { update: { ...check, ...(newer === undefined ? {} : { newer }) } } : {})
+        ...(values.update_check
+          ? { update: { ...values.update_check, ...(isNewer === undefined ? {} : { newer: isNewer }) } }
+          : {})
+      };
+    },
+    shell({ values }) {
+      const found = values.update_check;
+      const tell = found !== undefined && newer(values) === true && values.dismissed_version !== found.latest_version;
+      return {
+        product_version: options.version,
+        ...(tell ? { update_notice: { latest_version: found.latest_version, release_url: found.release_url } } : {})
       };
     },
     actions: {
-      "check-updates": async ({ values, save }) => {
+      /** The "Check for updates" button. */
+      "check-updates": async ({ values, change }) => {
         const last = values.update_check ? Date.parse(values.update_check.checked_at) : undefined;
         if (last !== undefined && now().getTime() - last < RECHECK_AFTER_MS) return { checked: false };
-        const version = await latestRelease(options.fetchImpl ?? fetch);
-        await save({
-          update_check: {
-            checked_at: now().toISOString(),
-            latest_version: version,
-            release_url: `${RELEASES}v${version}`
-          }
-        });
+        const found = await check();
+        await change((current) => ({ ...current, update_check: found }));
+        return { checked: true };
+      },
+      /** Settings was opened by someone who may change it. Only the first time is kept. */
+      opened: async ({ values, change }) => {
+        if (values.settings_opened_at) return { first: false };
+        await change((current) => current.settings_opened_at
+          ? current
+          : { ...current, settings_opened_at: now().toISOString() });
+        return { first: true };
+      },
+      /** The automatic check. It decides for itself whether one is due. */
+      "daily-check": async ({ change }) => {
+        try {
+          // Today is taken before GitHub is asked, so a failure or a second server cannot ask again.
+          await change((current) => {
+            if (!dailyCheckDue(current, now())) throw new NotDue();
+            return { ...current, daily_attempt_on: dayOf(now()) };
+          });
+        } catch (error) {
+          if (error instanceof NotDue) return { checked: false };
+          throw error;
+        }
+        const found = await check();
+        await change((current) => ({ ...current, update_check: found }));
         return { checked: true };
       }
     }
   });
+}
+
+/**
+ * Runs today's automatic check when one is due. Call it when the Admin is
+ * used, never at startup. Resolves true when GitHub answered. A failure waits
+ * for tomorrow: About only ever shows the last answer GitHub gave.
+ */
+export async function dailyUpdateCheck(settings: SettingsService, now: () => Date = () => new Date()): Promise<boolean> {
+  if (!settings.sectionIds().includes(ABOUT_SECTION_ID)) return false;
+  if (!dailyCheckDue(settings.read<AboutSettings>(ABOUT_SECTION_ID), now())) return false;
+  try {
+    const { result } = await settings.run(ABOUT_SECTION_ID, "daily-check", {}, "server");
+    return (result as { checked: boolean }).checked;
+  } catch {
+    return false;
+  }
 }

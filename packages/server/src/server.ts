@@ -57,7 +57,7 @@ import {
 import { locationReport } from "./location-reports.js";
 import type { LocationDirectoryService } from "./locations.js";
 import { SettingsError, type SettingsService } from "./settings.js";
-import { matchSettingsRoute, settingsRoutePaths } from "./settings-routes.js";
+import { matchSettingsRoute, settingsRoutePaths, settingsSnapshotFields } from "./settings-routes.js";
 
 const MAX_BODY_BYTES = 1_048_576;
 const DEFAULT_LOCAL_API_KEY = "lip-dev-key";
@@ -1697,7 +1697,7 @@ export function createReferenceRequestHandler(
           ...(options.admin?.campaigns
             ? { analytics: engagementAnalytics(engine, options.admin.campaigns) }
             : {}),
-          ...(options.admin?.settings ? { settings_available: true } : {}),
+          ...(options.admin?.settings ? settingsSnapshotFields(options.admin.settings) : {}),
           ...snapshot
         });
         return;
@@ -1711,13 +1711,13 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
+        const principal = await adminPrincipal(request, options, adminSessions);
+        const administers = principal !== undefined && (
+          principal.actor_type === "root" ||
+          (options.admin?.access?.hasPermission(principal, "access:manage") === true &&
+            !options.admin.access.locationScopeFor(principal))
+        );
         if (settingsRoute.write) {
-          const principal = await adminPrincipal(request, options, adminSessions);
-          const administers = principal !== undefined && (
-            principal.actor_type === "root" ||
-            (options.admin?.access?.hasPermission(principal, "access:manage") === true &&
-              !options.admin.access.locationScopeFor(principal))
-          );
           if (!administers) {
             sendJson(
               response,
@@ -1739,7 +1739,8 @@ export function createReferenceRequestHandler(
         }
         sendJson(response, 200, await settingsRoute.respond(
           settingsRoute.write ? await readBody(request) : undefined,
-          await adminActor(request, options, adminSessions)
+          await adminActor(request, options, adminSessions),
+          administers
         ));
         return;
       }

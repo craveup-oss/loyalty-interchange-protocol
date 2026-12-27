@@ -24,6 +24,8 @@ interface ReceiptSettings {
   sent?: number;
 }
 
+let gate: Promise<void> = Promise.resolve();
+
 const receipts = (): RegisteredSettingsSection => settingsSection<ReceiptSettings>({
   id: "receipts",
   defaults: () => ({ enabled: false, from: "" }),
@@ -41,7 +43,16 @@ const receipts = (): RegisteredSettingsSection => settingsSection<ReceiptSetting
     ? { on: true, main: `Sending from ${values.from}` }
     : { on: false, main: "Not sending" },
   info: ({ values }) => ({ sent: values.sent ?? 0 }),
+  shell: ({ values }) => ({ receipts_on: values.enabled }),
   actions: {
+    "count-later": async ({ change }) => {
+      await gate;
+      return change((current) => ({ ...current, sent: (current.sent ?? 0) + 1 }));
+    },
+    "count-once": async ({ change }) => change((current) => {
+      if (current.sent) throw new SettingsError("Already counted.", "already_counted", 409);
+      return { ...current, sent: 1 };
+    }),
     "count-one": async ({ values, save, input, actor, secret }) => {
       await save({ ...values, sent: (values.sent ?? 0) + 1 });
       return { counted_by: actor, echo: input["echo"], has_key: secret("api_key") !== undefined };
@@ -116,7 +127,7 @@ describe("settings service", () => {
     });
     expect(settings.read<ReceiptSettings>("receipts")).toEqual({ enabled: false, from: "" });
     expect(settings.sectionIds()).toEqual(["receipts"]);
-    expect(settings.actionNames("receipts")).toEqual(["count-one", "fail"]);
+    expect(settings.actionNames("receipts")).toEqual(["count-later", "count-once", "count-one", "fail"]);
   });
 
   it("saves one section's values and keeps them across a restart", async () => {
@@ -308,6 +319,43 @@ describe("settings service", () => {
     await expect(settings.run("receipts", "unknown", {}, "owner-1")).rejects.toMatchObject({ status: 404 });
     await expect(settings.run("unknown", "count-one", {}, "owner-1")).rejects.toMatchObject({ status: 404 });
     await expect(settings.run("receipts", "count-one", [], "owner-1")).rejects.toMatchObject({ status: 422 });
+  });
+
+  it("lets an action add what it learned without undoing a change made meanwhile", async () => {
+    const settings = await service();
+    let open: () => void = () => undefined;
+    gate = new Promise((resolve) => { open = resolve; });
+
+    const running = settings.run("receipts", "count-later", {}, "owner-1");
+    await settings.update("receipts", { values: { enabled: true, from: "hello@example.test" } });
+    open();
+    const outcome = await running;
+
+    expect(outcome.result).toEqual({ enabled: true, from: "hello@example.test", sent: 1 });
+    expect(settings.read<ReceiptSettings>("receipts")).toEqual({ enabled: true, from: "hello@example.test", sent: 1 });
+  });
+
+  it("lets an action refuse a change after looking at what is stored now", async () => {
+    const store = new MemoryStore();
+    const here = await service(store);
+    const there = await service(store);
+    await there.update("receipts", { values: { from: "other@example.test" } });
+
+    await here.run("receipts", "count-once", {}, "owner-1");
+    expect(here.read<ReceiptSettings>("receipts")).toEqual({ enabled: false, from: "other@example.test", sent: 1 });
+
+    const revision = store.current!.revision;
+    await expect(there.run("receipts", "count-once", {}, "owner-1"))
+      .rejects.toMatchObject({ status: 409, code: "already_counted" });
+    expect(store.current!.revision).toBe(revision);
+  });
+
+  it("collects the small facts sections offer to every Admin page", async () => {
+    const settings = await service();
+
+    expect(settings.shell()).toEqual({ receipts_on: false });
+    await settings.update("receipts", { values: { enabled: true, from: "hello@example.test" } });
+    expect(settings.shell()).toEqual({ receipts_on: true });
   });
 
   it("starts empty again after a reset", async () => {

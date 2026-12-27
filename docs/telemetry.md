@@ -2,7 +2,12 @@
 
 The self-hosted runtime performs no telemetry network request by default.
 `LIP_TELEMETRY_ENABLED` defaults to `false`, and enabling it also requires an
-explicit `LIP_TELEMETRY_ENDPOINT`.
+explicit `LIP_TELEMETRY_ENDPOINT`. Settings > About shows whether usage reports
+are on; because the server's environment decides it, the switch there cannot be
+changed.
+
+Checking for a newer version is a separate request with its own switch. It is
+on by default and described under [Update check](#update-check).
 
 ## Exact heartbeat
 
@@ -33,6 +38,44 @@ export LIP_TELEMETRY_ENDPOINT=https://telemetry.example.test/v1/heartbeat
 npm run dev
 ```
 
+## Update check
+
+This is not telemetry: it tells nobody anything about the install. Unlike
+telemetry it is on by default, so it is described here in full.
+
+**The request.** The server sends
+`GET https://api.github.com/repos/craveup-oss/openregulars/releases/latest`
+with two fixed headers, `accept: application/vnd.github+json` and
+`user-agent: openregulars-update-check`. It has no body, no query, no cookie,
+no install identifier and no version number, and nothing about the restaurant,
+its guests or the server. As with any request, GitHub sees the IP address it
+came from and the time. The request times out after five seconds, follows no
+redirects, and is not retried.
+
+**When it is sent.**
+
+- When someone presses **Check for updates** in Settings > About.
+- Automatically, while **Check for updates daily** is on: at most once per UTC
+  day, and only on a day when Admin's data is loaded, which happens when
+  someone opens or refreshes Admin or a tool such as the MCP server reads the
+  Admin API. The server does not check at startup or on a timer. A failed
+  attempt counts as that day's attempt.
+
+**A new install.** The daily switch starts on. The automatic check still
+cannot run until an owner or admin has opened Settings, and then not until 24
+hours after that first visit, so it can be switched off before it has ever
+run. An install where no owner or admin opens Settings never makes the
+automatic request.
+
+**Switching it off.** Turn off **Check for updates daily** in Settings >
+About. The button keeps working when pressed.
+
+**What is kept.** The latest version number, the time of the check, and a link
+to that version's release notes, built from the version number rather than
+taken from GitHub's answer. They are stored with the other settings and used to
+say that a newer version is out, in About and in a sidebar notice with
+**Not now**.
+
 ## Landing analytics
 
 The static landing page also ships with an empty PostHog project token, so it
@@ -44,4 +87,5 @@ event names. A `before_send` allowlist removes all properties except a known
 walkthrough step.
 
 Do not add form capture, identification, replay, free-form properties, customer
-data, or credentials to either telemetry path.
+data, or credentials to either telemetry path, and do not add anything to the
+update check request.

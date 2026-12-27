@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { startMockServer } from "@loyalty-interchange/cli";
 import {
   SecretBox,
@@ -23,6 +23,7 @@ describe("settings on the SQLite platform", () => {
   };
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
     while (cleanups.length > 0) await cleanups.pop()?.();
   });
 
@@ -107,6 +108,29 @@ describe("settings on the SQLite platform", () => {
     expect(archive).not.toContain("api_key");
   });
 
+  it("makes no request to anyone on a fresh install, however often Admin is read", async () => {
+    const reach = globalThis.fetch;
+    const outside: string[] = [];
+    vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const address = new URL(input instanceof Request ? input.url : String(input));
+      if (address.hostname === "127.0.0.1") return reach(input, init);
+      outside.push(address.href);
+      return Promise.reject(new TypeError("no outside requests in tests"));
+    });
+    const running = await startMockServer({ host: "127.0.0.1", port: 0, apiKey: "settings-mock-key", seed: false });
+    cleanups.push(() => running.close());
+    const headers = { authorization: "Bearer settings-mock-key" };
+
+    for (let reads = 0; reads < 3; reads += 1) {
+      expect((await fetch(`${running.url}/admin/api/v1/snapshot`, { headers })).status).toBe(200);
+      const settings = await fetch(`${running.url}/admin/api/v1/settings`, { headers });
+      expect(await settings.json()).toMatchObject({ sections: { about: { values: { check_daily: true } } } });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(outside).toEqual([]);
+  });
+
   it("is served by the server that npm start runs", async () => {
     const running = await startMockServer({ host: "127.0.0.1", port: 0, apiKey: "settings-mock-key", seed: false });
     cleanups.push(() => running.close());
@@ -120,6 +144,6 @@ describe("settings on the SQLite platform", () => {
       secret_storage: { available: true, source: "memory" },
       sections: { about: { info: { version: productVersion(), database: { driver: "sqlite", persistent: false } } } }
     });
-    expect(await snapshot.json()).toMatchObject({ settings_available: true });
+    expect(await snapshot.json()).toMatchObject({ settings_available: true, product_version: productVersion() });
   });
 });

@@ -1,18 +1,20 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LoyaltyEngine } from "@loyalty-interchange/reference";
 import { AsyncSqliteStateStore } from "@loyalty-interchange/storage-sqlite";
 import {
   SecretBox,
   SettingsError,
   SettingsService,
+  aboutSection,
   createDemoPlatform,
   resolveSecretKey,
   settingsSection,
   startReferenceServer,
   type DemoPlatform,
+  type RegisteredSettingsSection,
   type RunningServer,
   type SecretKeySource,
   type SettingsState
@@ -60,17 +62,21 @@ describe("settings admin API", () => {
   const cleanups: Array<() => Promise<void> | void> = [];
 
   afterEach(async () => {
+    vi.useRealTimers();
     while (cleanups.length > 0) await cleanups.pop()?.();
   });
 
-  async function start(source: SecretKeySource = { kind: "environment", key: "example-master-key-for-unit-tests-0001" }): Promise<Harness> {
+  async function start(
+    source: SecretKeySource = { kind: "environment", key: "example-master-key-for-unit-tests-0001" },
+    more: RegisteredSettingsSection[] = []
+  ): Promise<Harness> {
     const directory = mkdtempSync(join(tmpdir(), "lip-settings-http-"));
     const databasePath = join(directory, "reference.db");
     const platform = await createDemoPlatform({ databasePath, seed: false, program: makeProgram() });
     const settings = await SettingsService.create({
       store: new AsyncSqliteStateStore<SettingsState>({ path: databasePath, key: "test:settings" }),
       secrets: new SecretBox({ source, scope: "test" }),
-      sections: [receipts]
+      sections: [receipts, ...more]
     });
     const running = await startReferenceServer(platform.engine, {
       apiKey: API_KEY,
@@ -220,6 +226,66 @@ describe("settings admin API", () => {
 
     expect((await put(await key("admin"))).status).toBe(200);
     expect(settings.read<ReceiptSettings>("receipts").from).toBe("hello@example.test");
+  });
+
+  it("tells the browser whether this sign-in may change settings", async () => {
+    const { url, platform } = await start();
+    const root = platform.access.rootPrincipal();
+    const mayEdit = async (secret: string): Promise<unknown> =>
+      (await (await fetch(`${url}/settings`, { headers: { authorization: `Bearer ${secret}` } })).json() as { can_edit: unknown }).can_edit;
+    const key = async (role: "admin" | "operator" | "viewer") =>
+      (await platform.access.createApiKey({ name: `${role} key`, role }, root)).secret;
+
+    expect(await mayEdit(API_KEY)).toBe(true);
+    expect(await mayEdit(await key("admin"))).toBe(true);
+    expect(await mayEdit(await key("operator"))).toBe(false);
+    expect(await mayEdit(await key("viewer"))).toBe(false);
+  });
+
+  it("shows the version on every Admin page and checks for updates once a day while Admin is used", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-26T10:53:00.000Z") });
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () =>
+      new Response(JSON.stringify({ tag_name: "v0.4.0" }), { status: 200 }));
+    const { url } = await start(undefined, [aboutSection({
+      version: "0.3.2",
+      storage: { driver: "sqlite", persistent: true },
+      telemetry: () => ({ enabled: false }),
+      fetchImpl
+    })]);
+    const headers = { authorization: `Bearer ${API_KEY}` };
+    const snapshot = async (): Promise<Record<string, unknown>> =>
+      await (await fetch(`${url}/snapshot`, { headers })).json() as Record<string, unknown>;
+
+    for (let reads = 0; reads < 3; reads += 1) {
+      expect(await snapshot()).toMatchObject({ settings_available: true, product_version: "0.3.2" });
+      expect((await fetch(`${url}/settings`, { headers })).status).toBe(200);
+    }
+    vi.setSystemTime(new Date("2026-12-29T10:53:00.000Z"));
+    expect(await snapshot()).not.toHaveProperty("update_notice");
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    expect((await fetch(`${url}/settings/about/opened`, { method: "POST", headers: json(headers), body: "{}" })).status).toBe(200);
+    await snapshot();
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    vi.setSystemTime(new Date("2026-12-30T11:00:00.000Z"));
+    await Promise.all([snapshot(), snapshot(), snapshot()]);
+    await vi.waitFor(async () => expect(await snapshot()).toMatchObject({
+      update_notice: {
+        latest_version: "0.4.0",
+        release_url: "https://github.com/craveup-oss/openregulars/releases/tag/v0.4.0"
+      }
+    }));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    const notNow = await fetch(`${url}/settings/about`, {
+      method: "PUT",
+      headers: json(headers),
+      body: JSON.stringify({ values: { dismissed_version: "0.4.0" } })
+    });
+    expect(notNow.status).toBe(200);
+    expect(await snapshot()).not.toHaveProperty("update_notice");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it("explains a refused value in plain words and never repeats a secret", async () => {

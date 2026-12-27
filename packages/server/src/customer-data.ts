@@ -379,6 +379,18 @@ export class CustomerDataService {
     return structuredClone(result!);
   }
 
+  /** Records a guest's own yes or no. Unlike upsertProfile it never enrolls anyone. */
+  public async setMarketingConsent(memberId: string, marketing: boolean, source: string): Promise<CustomerProfile> {
+    let result: CustomerProfile | undefined;
+    await this.executeEngineOperation(() => {
+      this.engine.setMarketingConsent(memberId, marketing);
+      result = this.upsertProfileInMemory({ member_id: memberId, consent: { marketing, source } }, false);
+      this.persistEngine(this.engine.exportState());
+    });
+    await this.save();
+    return structuredClone(result!);
+  }
+
   /**
    * Copies profile-shaped attributes from already-enrolled synthetic/demo
    * members into the non-protocol customer store. Existing profiles win.
@@ -650,6 +662,7 @@ export class CustomerDataService {
         }
       });
     }
+    if (!enrollMember && input.consent) this.shareConsent(memberId, input.consent.marketing);
     const now = timestamp();
     const profile: CustomerProfile = {
       member_id: memberId,
@@ -676,6 +689,13 @@ export class CustomerDataService {
         : [profile, ...this.state.profiles]
     };
     return profile;
+  }
+
+  /** Messages and exports read consent from the member record, so it has to match the profile. */
+  private shareConsent(memberId: string, marketing: boolean): void {
+    const member = this.engine.inspectAdmin().members.find((candidate) => candidate.member.member_id === memberId)?.member;
+    if (!member || member.status === "closed") return;
+    if ((member.attributes?.["marketing_consent"] === true) !== marketing) this.engine.setMarketingConsent(memberId, marketing);
   }
 
   private normalizedEventFacts(input: {

@@ -543,6 +543,17 @@ export class LoyaltyEngine {
     return this.memberSnapshot(member);
   }
 
+  /** Records whether a guest agreed to marketing. Closed accounts stay as they are. */
+  public setMarketingConsent(memberId: string, marketing: boolean): Member {
+    const member = this.members.get(memberId);
+    if (!member) throw new EngineError("member_not_found", `Member ${memberId} was not found`, 404);
+    if (member.status === "closed") {
+      throw new EngineError("member_not_active", `Member ${memberId} is closed`, 409);
+    }
+    member.attributes = { ...clone(member.attributes ?? {}), marketing_consent: marketing };
+    return this.memberSnapshot(member);
+  }
+
   public getAccount(request: MemberAccountRequest): MemberAccountResponse {
     this.assertProgramId(request.program_id);
     return this.once("account.get", request.context, request, () => {

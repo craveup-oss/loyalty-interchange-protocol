@@ -26,6 +26,14 @@ Unconsented members are excluded by default. An authenticated operator can add
 `include_unconsented=true` for an operational export. CSV values that begin
 with spreadsheet formula characters are escaped to prevent formula injection.
 
+## Marketing consent
+
+`POST /admin/api/v1/members/consent` with `{"member_id": "...", "marketing": false}`
+records a guest's yes or no. It updates the customer profile and the member
+record together, so audiences, messages, and exports agree. It never enrolls a
+guest, and closed accounts return `409`. Admin has the same control on each
+guest under **Members**.
+
 ## Messaging connectors
 
 The bundled `webhook` adapter sends one signed JSON message per eligible
@@ -44,7 +52,8 @@ The signature input is `<timestamp>.<raw-body>`.
 Message jobs require an idempotency key, connector, segment, template id,
 content object, and purpose. Marketing jobs skip members unless
 `member.attributes.marketing_consent === true`; transactional jobs do not use
-marketing consent. Delivery state, attempts, bounded exponential backoff, and
+marketing consent. Consent is checked again just before each delivery, so a
+guest who opts out after a job is queued is skipped. Delivery state, attempts, bounded exponential backoff, and
 the most recent error are persisted across restarts.
 
 Custom providers implement `MessagingConnectorAdapter` and are registered when

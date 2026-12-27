@@ -901,6 +901,9 @@ export function createReferenceRequestHandler(
     allowedMethods.set("/admin/api/v1/members/cancel", ["POST"]);
     allowedMethods.set("/admin/api/v1/members/erase", ["POST"]);
     allowedMethods.set("/admin/api/v1/members/inspect", ["POST"]);
+    if (options.admin?.customerData) {
+      allowedMethods.set("/admin/api/v1/members/consent", ["POST"]);
+    }
     if (options.admin?.access) {
       allowedMethods.set("/admin/api/v1/access/users", ["PUT"]);
       allowedMethods.set("/admin/api/v1/access/api-keys", ["POST"]);
@@ -2273,7 +2276,8 @@ export function createReferenceRequestHandler(
       if (
         adminEnabled &&
         method === "POST" &&
-        (path === "/admin/api/v1/members/cancel" || path === "/admin/api/v1/members/erase")
+        (path === "/admin/api/v1/members/cancel" || path === "/admin/api/v1/members/erase" ||
+          (path === "/admin/api/v1/members/consent" && options.admin?.customerData))
       ) {
         if (!(await isAdminAuthorized(request, options, adminSessions))) {
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
@@ -2301,6 +2305,15 @@ export function createReferenceRequestHandler(
           );
         }
         const memberId = values["member_id"];
+        if (path === "/admin/api/v1/members/consent" && options.admin?.customerData) {
+          if (typeof values["marketing"] !== "boolean") {
+            throw new TransportError(422, "validation_failed", "Request validation failed", "marketing must be true or false");
+          }
+          sendJson(response, 200, {
+            member: await options.admin.customerData.setMarketingConsent(memberId, values["marketing"], "admin")
+          });
+          return;
+        }
         const operation = () => path === "/admin/api/v1/members/erase"
           ? engine.eraseMember(memberId)
           : { member: engine.cancelMember(memberId) };

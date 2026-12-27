@@ -251,4 +251,60 @@ describe("platform HTTP API", () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  it("records a guest's yes or no everywhere marketing is checked", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "lip-consent-"));
+    const platform = await createDemoPlatform({ databasePath: join(directory, "reference.db"), reset: true, seed: false });
+    const apiKey = "platform-api-test-key";
+    const running = await startReferenceServer(platform.engine, {
+      apiKey,
+      persistState: (state) => platform.store.save(state),
+      admin: {
+        campaigns: platform.campaigns, customerData: platform.customerData,
+        engagement: platform.engagement, access: platform.access
+      }
+    });
+    const send = async (path: string, method: string, body: unknown, headers: Record<string, string> = { authorization: `Bearer ${apiKey}` }) =>
+      fetch(`${running.url}${path}`, { method, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+    const consent = "/admin/api/v1/members/consent";
+    const recorded = () => ({
+      profile: platform.customerData.profile("member-001")?.consent.marketing,
+      member: platform.engine.inspectAdmin().members[0]?.member.attributes?.["marketing_consent"]
+    });
+    try {
+      await send("/platform/v1/members", "PUT", {
+        member_id: "member-001", display_name: "Ana", email: "ana@example.test", consent: { marketing: true, source: "signup" }
+      });
+
+      const stopped = await send(consent, "POST", { member_id: "member-001", marketing: false });
+      expect(stopped.status).toBe(200);
+      expect(await stopped.json()).toMatchObject({ member: { consent: { marketing: false, source: "admin" }, display_name: "Ana", email: "ana@example.test" } });
+      expect(recorded()).toEqual({ profile: false, member: false });
+      const exported = await fetch(`${running.url}/admin/api/v1/exports/members?format=json`, { headers: { authorization: `Bearer ${apiKey}` } });
+      expect(JSON.stringify(await exported.json())).not.toContain("ana@example.test");
+
+      await send(consent, "POST", { member_id: "member-001", marketing: true });
+      expect(recorded()).toEqual({ profile: true, member: true });
+
+      // The same change through the platform API must not leave the two apart.
+      await send("/platform/v1/members", "PUT", { member_id: "member-001", consent: { marketing: false } });
+      expect(recorded()).toEqual({ profile: false, member: false });
+      await send("/platform/v1/members", "PUT", { member_id: "member-001", phone: "+15555550101" });
+      expect(recorded()).toEqual({ profile: false, member: false });
+
+      expect((await send(consent, "POST", { member_id: "member-001", marketing: true }, {})).status).toBe(401);
+      expect((await send(consent, "POST", { member_id: "member-001" })).status).toBe(422);
+      expect((await send(consent, "POST", { member_id: "nobody", marketing: true })).status).toBe(404);
+      expect(platform.engine.inspectAdmin().members).toHaveLength(1);
+
+      await send("/admin/api/v1/members/erase", "POST", { member_id: "member-001" });
+      expect((await send(consent, "POST", { member_id: "member-001", marketing: true })).status).toBe(409);
+      await send("/platform/v1/members", "PUT", { member_id: "member-001", consent: { marketing: true } });
+      expect(platform.engine.inspectMemberErasure("member-001").erased).toBe(true);
+    } finally {
+      await running.close();
+      await platform.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });

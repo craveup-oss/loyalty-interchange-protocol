@@ -439,6 +439,16 @@ export class EngagementService {
         await this.saveJob(workingJob);
         continue;
       }
+      // The guest may have opted out after the job was queued.
+      if (workingJob.purpose === "marketing" && member.attributes?.["marketing_consent"] !== true) {
+        workingJob = withDelivery(workingJob, {
+          ...delivery,
+          status: "skipped",
+          error: "marketing_consent_required"
+        });
+        await this.saveJob(workingJob);
+        continue;
+      }
       const attempts = delivery.attempts + 1;
       try {
         await adapter.deliver({

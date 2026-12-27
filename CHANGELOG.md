@@ -28,6 +28,19 @@
   `LIP_SECRET_KEY`, or a `.secret-key` file created beside a SQLite database.
   Postgres servers need `LIP_SECRET_KEY`. Back the key up: without it, saved
   connections must be entered again.
+- Add a server library for sending email through the owner's own Gmail account
+  (`packages/server/src/google/`): connect with Google, send one plain-text
+  email per guest on the existing connector path so the consent checks are
+  reused, an unsubscribe link, a daily limit, and a guard against sending the
+  same message twice. Nothing uses it yet: its Settings section and routes come
+  next, and no request goes to Google until an owner connects an account.
+  Messaging adapters can now declare `requiresSecret: false`.
+- Messaging adapters now receive `recheck()`, `recipients`, and `queued_at`, so
+  one that waits before sending can stop when the guest opts out, is erased, or
+  changes address in the meantime. An adapter that implements `addressFor` sends
+  one marketing copy per address, and none to an address whose holder said no.
+- Fix a messaging connector being changed to a type that needs a secret without
+  having one, after which every delivery failed.
 
 ## 0.4.0 - 2026-12-27
 

@@ -120,7 +120,8 @@ free-form properties on the member's events, and drops their enrollment event
 from pending webhooks and webhook history. In message jobs, nothing new is sent
 to the member after the erasure: deliveries that were waiting are marked skipped
 with `member_erased`. A request already handed to the connector at that moment
-completes and is recorded as delivered, and `inspect` reports `erased: true`
+completes and is recorded as delivered, unless the adapter was still waiting to
+send it, and then it is skipped too. `inspect` reports `erased: true`
 only after the connector has answered. The connector's error text and retry time
 are removed from their deliveries, and a job whose only recipients were erased
 loses its `content`. Later profile writes,

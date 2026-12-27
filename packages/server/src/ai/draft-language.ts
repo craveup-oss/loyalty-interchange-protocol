@@ -19,7 +19,7 @@ const FEWEST_WORDS_IN_A_SENTENCE = 3;
 const ENGLISH_ONLY_SHARE = 0.1;
 const EVERYDAY_SHARE = 0.5;
 const EVERYDAY_SHARE_IN_A_SENTENCE = 1 / 3;
-const NOTE_ENGLISH_ONLY_SHARE = 0.2;
+const NOTE_EVERYDAY_SHARE = 0.4;
 const OTHER_WORDS_SHARE_IN_NOTE = 1 / 3;
 
 const inAnotherScript = (word: string): boolean => /[^\p{Script=Latin}']/u.test(word);
@@ -54,15 +54,18 @@ export function readsAsEnglish(text: string, known: ReadonlySet<string> = new Se
  * Whether the owner's note can be read for what it offers and rules out. Notes are short, so
  * this counts words rather than letters and leans the other way: a note is set aside only
  * when it is plainly not English, because a note wrongly read costs a refused draft while a
- * note wrongly set aside leaves the draft marked as not checked. A short note with nothing English
- * in it but "no" is set aside, because "no" is an everyday word in Spanish and Portuguese
- * and would otherwise be read as ruling the note's own offer out.
+ * note wrongly set aside lets offer and day words through with only a warning. A note is
+ * read when enough of its words are everyday English, when it holds an English offer or day
+ * word, or when it is too short to tell. "No" proves nothing, and a short note with nothing
+ * English in it but "no" is set aside: it is an everyday word in Spanish and Portuguese and
+ * would otherwise be read as ruling the note's own offer out.
  */
 export function noteReadsAsEnglish(note: string): boolean {
   const words = wordsOf(note);
   if (words.length === 0) return true;
   if (share(words, beyondPlainLetters) > OTHER_WORDS_SHARE_IN_NOTE) return false;
-  if (share(words, isEnglishOnly) >= NOTE_ENGLISH_ONLY_SHARE || readsAs(OFFER, note) || readsAs(WHEN, note)) return true;
+  const english = (word: string): boolean => word !== "no" && isEnglish(word);
+  if (share(words, english) >= NOTE_EVERYDAY_SHARE || readsAs(OFFER, note) || readsAs(WHEN, note)) return true;
   return words.length < FEWEST_WORDS_IN_A_NOTE && !words.includes("no");
 }
 

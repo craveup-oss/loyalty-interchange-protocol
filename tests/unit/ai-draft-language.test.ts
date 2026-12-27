@@ -101,7 +101,7 @@ describe("which drafts the promise check can read", () => {
     expect(reviewGuestDraft(body("Hi Dana, it is free 비빔밥 Saturday. We would love to see you."), note)).toMatchObject({ promises: "checked", problem: { kind: "draft_rejected" } });
   });
 
-  it.each(["10% de descuento este viernes", "금요일 디저트 무료", "Dessert offert ce vendredi, sans réservation", "Gratis Dessert am Freitag für alle"])(
+  it.each(["10% de descuento este viernes", "금요일 디저트 무료", "Dessert offert ce vendredi, sans réservation", "Gratis Dessert am Freitag für alle", "Gratis toetje op vrijdag voor iedereen", "Dile a Dana que venga a comer"])(
     "cannot check against a note it cannot read: %s",
     (note) => {
       expect(reviewGuestDraft(body("Hi Dana, it has been 41 days since your last visit. We would love to see you again."), withNote(note))).toEqual({ promises: "note_not_english" });
@@ -121,7 +121,7 @@ describe("which drafts the promise check can read", () => {
     expect(reviewGuestDraft(body("Hi Dana, come by for 10% off."), withNote(note))).toMatchObject({ promises: "checked", problem: { kind: "draft_rejected" } });
   });
 
-  it.each(["10% off", "BOGO ramen", "Ramen special", "Double points all weekend long", "Tell Dana the patio is open again."])("reads the English note \"%s\"", (note) => {
+  it.each(["10% off", "BOGO ramen", "Ramen special", "Double points all weekend long", "Tell Dana the patio is open again.", "Wish Dana a happy birthday", "Ask how her daughter's wedding went"])("reads the English note \"%s\"", (note) => {
     expect(reviewGuestDraft(body("Hi Dana, it has been 41 days since your last visit."), withNote(note)).promises).toBe("checked");
   });
 });

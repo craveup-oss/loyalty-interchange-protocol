@@ -57,7 +57,12 @@ import {
 import { locationReport } from "./location-reports.js";
 import type { LocationDirectoryService } from "./locations.js";
 import { SettingsError, type SettingsService } from "./settings.js";
-import { matchSettingsRoute, settingsRoutePaths, settingsSnapshotFields } from "./settings-routes.js";
+import {
+  answerSettingsPublicRoute,
+  matchSettingsRoute,
+  settingsRoutePaths,
+  settingsSnapshotFields
+} from "./settings-routes.js";
 
 const MAX_BODY_BYTES = 1_048_576;
 const DEFAULT_LOCAL_API_KEY = "lip-dev-key";
@@ -1700,6 +1705,14 @@ export function createReferenceRequestHandler(
           ...(options.admin?.settings ? settingsSnapshotFields(options.admin.settings) : {}),
           ...snapshot
         });
+        return;
+      }
+
+      if (adminEnabled && options.admin?.settings && await answerSettingsPublicRoute(
+        options.admin.settings,
+        { method, path, query: new URL(request.url ?? "/", "http://localhost").searchParams },
+        response
+      )) {
         return;
       }
 

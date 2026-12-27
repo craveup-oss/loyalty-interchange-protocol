@@ -1,38 +1,35 @@
 import type { AsyncStateStore } from "@loyalty-interchange/storage";
+import type { SecretBox, SecretStorageStatus } from "./secrets.js";
 import {
-  SecretStorageUnavailableError,
-  type SealedSecret,
-  type SecretBox,
-  type SecretStorageStatus
-} from "./secrets.js";
+  applyEdit,
+  isPlainObject,
+  ownerSecrets,
+  readStoredSecret,
+  secretPresence,
+  secretStates,
+  type SettingsState,
+  type StoredSettingsSection
+} from "./settings-record.js";
 import {
   SettingsError,
   type RegisteredSettingsSection,
+  type SettingsPublicResponse,
+  type SettingsSectionEdit,
   type SettingsSectionSnapshot,
+  type SettingsSectionStore,
   type SettingsValues as Values
 } from "./settings-section.js";
 import { sectionStatus, type SecretState, type SectionStatus } from "./settings-status.js";
 
 export * from "./settings-section.js";
+export type { SettingsState, StoredSettingsSection } from "./settings-record.js";
 
 const SECTION_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const SECRET_NAME = /^[a-z][a-z0-9_]{0,39}$/;
-const MAX_SECRET_CHARACTERS = 4096;
-/** Shorter secrets show no last characters: four would give too much away. */
-const MIN_CHARACTERS_FOR_LAST4 = 12;
+/** Where a section's own routes may live: beside the Admin API, never inside the Settings API. */
+const PUBLIC_ROUTE = /^\/admin\/api\/v1\/(?!settings(\/|$))[a-z0-9-]+(\/[a-z0-9-]+)*$/;
 /** How often one change is tried while other servers keep saving first. */
 const SAVE_ATTEMPTS = 4;
-
-export interface StoredSettingsSection {
-  values: Values;
-  secrets?: Record<string, { sealed: SealedSecret; updated_at: string }>;
-  updated_at: string;
-}
-
-export interface SettingsState {
-  version: 1;
-  sections: Record<string, StoredSettingsSection>;
-}
 
 export interface SettingsSectionView {
   values: Values;
@@ -60,16 +57,21 @@ interface CapturedSection {
   updatedAt: string | undefined;
 }
 
+/** A section's own route, ready to answer. */
+export interface SettingsPublicEndpoint {
+  method: string;
+  path: string;
+  respond(query: URLSearchParams): Promise<SettingsPublicResponse>;
+}
+
 export interface SettingsServiceOptions {
   store: AsyncStateStore<SettingsState>;
   secrets: SecretBox;
   sections: RegisteredSettingsSection[];
+  /** Stores that live and end with these settings, such as a section's own counters. */
+  closeWith?: Array<{ close(): Promise<void> }>;
   reset?: boolean;
   now?: () => Date;
-}
-
-function isPlainObject(value: unknown): value is Values {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function assertSections(sections: RegisteredSettingsSection[]): void {
@@ -84,6 +86,9 @@ function assertSections(sections: RegisteredSettingsSection[]): void {
     for (const name of Object.keys(section.actions ?? {})) {
       if (!SECTION_ID.test(name)) throw new Error(`Invalid action name in ${section.id}: ${name}`);
     }
+    for (const { path } of section.routes ?? []) {
+      if (!PUBLIC_ROUTE.test(path)) throw new Error(`Invalid route in ${section.id}: ${path}`);
+    }
   }
 }
 
@@ -92,6 +97,7 @@ export class SettingsService {
   private readonly secrets: SecretBox;
   private readonly sections: Map<string, RegisteredSettingsSection>;
   private readonly now: () => Date;
+  private readonly closeWith: Array<{ close(): Promise<void> }>;
   private state: SettingsState;
   private revision: number;
   private queue: Promise<unknown> = Promise.resolve();
@@ -101,6 +107,7 @@ export class SettingsService {
     this.secrets = options.secrets;
     this.sections = new Map(options.sections.map((section) => [section.id, section]));
     this.now = options.now ?? (() => new Date());
+    this.closeWith = options.closeWith ?? [];
     this.state = state;
     this.revision = revision;
   }
@@ -114,6 +121,7 @@ export class SettingsService {
       return service;
     } catch (error) {
       await options.store.close();
+      for (const resource of options.closeWith ?? []) await resource.close();
       throw error;
     }
   }
@@ -123,7 +131,7 @@ export class SettingsService {
   }
 
   public actionNames(sectionId: string): string[] {
-    return Object.keys(this.section(sectionId).actions ?? {});
+    return Object.keys(this.definition(sectionId).actions ?? {});
   }
 
   public currentRevision(): number {
@@ -132,22 +140,46 @@ export class SettingsService {
 
   /** The section's current values, as last loaded or saved by this server. */
   public read<T extends object>(sectionId: string): T {
-    const section = this.section(sectionId);
+    const section = this.definition(sectionId);
     return structuredClone({
       ...section.defaults(),
       ...this.state.sections[sectionId]?.values
     }) as unknown as T;
   }
 
-  /** The decrypted secret for server-side use. Never send it to a client. */
+  /** The decrypted secret for server-side use, or undefined. Use `section(id).readSecret` to tell missing from unreadable. */
   public secret(sectionId: string, name: string): string | undefined {
-    const sealed = this.state.sections[this.section(sectionId).id]?.secrets?.[name]?.sealed;
-    if (!sealed) return undefined;
-    try {
-      return this.secrets.open(`${sectionId}.${name}`, sealed);
-    } catch {
-      return undefined;
-    }
+    const section = this.definition(sectionId);
+    if (!Object.hasOwn(section.secrets ?? {}, name)) return undefined;
+    const reading = readStoredSecret(this.secrets, section, this.state.sections[sectionId], name);
+    return reading.state === "saved" ? reading.value : undefined;
+  }
+
+  /** A section's stored record for server code: fresh reads, and changes on top of the latest record. */
+  public section<T extends object>(sectionId: string): SettingsSectionStore<T> {
+    const section = this.definition(sectionId);
+    const fresh = <R>(read: () => R): Promise<R> => this.enqueue(async () => {
+      await this.reload();
+      return read();
+    });
+    const store: SettingsSectionStore<Values> = {
+      values: () => fresh(() => this.read<Values>(sectionId)),
+      readSecret: (name) => fresh(() => readStoredSecret(this.secrets, section, this.state.sections[sectionId], name)),
+      change: (edit) => this.edit(section, (stored) => edit({
+        values: structuredClone({ ...section.defaults(), ...stored?.values }),
+        secrets: secretPresence(this.secrets, section, stored)
+      }))
+    };
+    return store as unknown as SettingsSectionStore<T>;
+  }
+
+  /** Every section's own routes. Nobody is signed in on them. */
+  public publicRoutes(): SettingsPublicEndpoint[] {
+    return [...this.sections.values()].flatMap((section) => (section.routes ?? []).map((route) => ({
+      method: route.method,
+      path: route.path,
+      respond: (query: URLSearchParams) => route.handle({ query, store: this.section<Values>(section.id) })
+    })));
   }
 
   public async view(): Promise<SettingsView> {
@@ -162,7 +194,7 @@ export class SettingsService {
   }
 
   public sectionView(sectionId: string): Promise<SettingsSectionView> {
-    return this.render(this.capture(this.section(sectionId)));
+    return this.render(this.capture(this.definition(sectionId)));
   }
 
   private capture(section: RegisteredSettingsSection): CapturedSection {
@@ -177,12 +209,14 @@ export class SettingsService {
 
   private async render({ section, snapshot, updatedAt }: CapturedSection): Promise<SettingsSectionView> {
     const info = await section.info?.(snapshot);
+    // Internal secrets are the server's own: no reader sees them, and the owner cannot fix one here.
+    const shown = Object.entries(section.secrets ?? {}).filter(([, definition]) => !definition.internal);
     return {
       values: snapshot.values,
-      secrets: snapshot.secrets,
+      secrets: Object.fromEntries(shown.map(([name]) => [name, snapshot.secrets[name]!])),
       status: sectionStatus({
         facts: await section.facts(snapshot),
-        secrets: Object.entries(section.secrets ?? {}).map(([name, definition]) => ({
+        secrets: shown.map(([name, definition]) => ({
           label: definition.label,
           required: definition.required === true,
           state: snapshot.secrets[name]!
@@ -201,26 +235,25 @@ export class SettingsService {
 
   /** Saves an owner's change: `{ values?, secrets?: { name: text | null } }`. */
   public async update(sectionId: string, input: unknown): Promise<SettingsSectionAnswer> {
-    const section = this.section(sectionId);
+    const section = this.definition(sectionId);
     if (!isPlainObject(input) || Object.keys(input).some((key) => key !== "values" && key !== "secrets")) {
       throw new SettingsError("Send the values or secrets to save.");
     }
-    const { values, secrets } = input;
-    if (values === undefined && secrets === undefined) throw new SettingsError("There is nothing to save.");
+    const { values } = input;
+    if (values === undefined && input["secrets"] === undefined) throw new SettingsError("There is nothing to save.");
     if (values !== undefined && !isPlainObject(values)) throw new SettingsError("Values must be an object.");
-    const sealed = secrets === undefined ? {} : this.sealSecrets(section, secrets);
+    const secrets = input["secrets"] === undefined ? {} : ownerSecrets(section, input["secrets"]);
+    const touched = Object.fromEntries(
+      Object.entries(secrets).map(([name, value]): [string, "set" | "removed"] => [name, value === null ? "removed" : "set"])
+    );
     await this.commit((state) => {
+      const at = this.now().toISOString();
       const stored = state.sections[sectionId];
-      const nextValues = values === undefined
-        ? stored?.values ?? {}
-        : this.validated(section, values, { ...section.defaults(), ...stored?.values });
-      const nextSecrets = Object.fromEntries(
-        Object.entries({ ...stored?.secrets, ...sealed }).filter(([, entry]) => entry !== null)
-      ) as NonNullable<StoredSettingsSection["secrets"]>;
-      return this.withSection(state, sectionId, {
-        values: nextValues,
-        ...(Object.keys(nextSecrets).length > 0 ? { secrets: nextSecrets } : {})
-      });
+      const before = { ...section.defaults(), ...stored?.values };
+      const after = values === undefined ? before : this.validated(section, values, before);
+      const saved = applyEdit(this.secrets, section, stored, { ...(values === undefined ? {} : { values: after }), secrets }, at);
+      const more = section.afterSave?.({ before: structuredClone(before), after: structuredClone(after), secrets: touched });
+      return this.withSection(state, sectionId, more ? applyEdit(this.secrets, section, saved, more, at) : saved);
     });
     return this.answer(sectionId);
   }
@@ -231,7 +264,7 @@ export class SettingsService {
     input: unknown,
     actor: string
   ): Promise<SettingsSectionAnswer & { result: unknown }> {
-    const section = this.section(sectionId);
+    const section = this.definition(sectionId);
     const handler = Object.hasOwn(section.actions ?? {}, action) ? section.actions?.[action] : undefined;
     if (!handler) throw new SettingsError("That action does not exist.", "not_found", 404);
     if (input !== undefined && !isPlainObject(input)) throw new SettingsError("Send an object.");
@@ -240,84 +273,51 @@ export class SettingsService {
       input: input ?? {},
       actor,
       secret: (name) => this.secret(sectionId, name),
-      change: async (update) => {
-        let next: Values = {};
-        await this.commit((state) => {
-          next = structuredClone(update({ ...section.defaults(), ...structuredClone(state.sections[sectionId]?.values) }));
-          return this.withSection(state, sectionId, { ...state.sections[sectionId], values: next });
-        });
-        return structuredClone(next);
-      }
+      change: (update) => this.edit(section, (stored) => ({
+        values: update({ ...section.defaults(), ...structuredClone(stored?.values) })
+      })),
+      store: this.section<Values>(sectionId)
     });
     return { result, ...await this.answer(sectionId) };
   }
 
   public async close(): Promise<void> {
     await this.store.close();
+    for (const resource of this.closeWith) await resource.close();
   }
 
-  private section(sectionId: string): RegisteredSettingsSection {
+  /** Applies an edit to the latest stored record and resolves to the values it stored. */
+  private async edit(
+    section: RegisteredSettingsSection,
+    build: (stored: StoredSettingsSection | undefined) => SettingsSectionEdit<Values>
+  ): Promise<Values> {
+    let next: Values = {};
+    await this.commit((state) => {
+      const stored = state.sections[section.id];
+      const record = applyEdit(this.secrets, section, stored, build(stored), this.now().toISOString());
+      next = record.values;
+      return this.withSection(state, section.id, record);
+    });
+    return structuredClone({ ...section.defaults(), ...next });
+  }
+
+  private definition(sectionId: string): RegisteredSettingsSection {
     const section = this.sections.get(sectionId);
     if (!section) throw new SettingsError("That settings section does not exist.", "not_found", 404);
     return section;
   }
 
   private snapshot(section: RegisteredSettingsSection): SettingsSectionSnapshot<Values> {
-    const stored = this.state.sections[section.id]?.secrets ?? {};
-    const secrets: Record<string, SecretState> = {};
-    for (const name of Object.keys(section.secrets ?? {})) {
-      const sealed = stored[name]?.sealed;
-      if (!sealed) {
-        secrets[name] = { set: false };
-        continue;
-      }
-      try {
-        const text = this.secrets.open(`${section.id}.${name}`, sealed);
-        secrets[name] = text.length >= MIN_CHARACTERS_FOR_LAST4
-          ? { set: true, last4: text.slice(-4) }
-          : { set: true };
-      } catch {
-        secrets[name] = { set: false, unreadable: true };
-      }
-    }
-    return { values: this.read<Values>(section.id), secrets };
+    return {
+      values: this.read<Values>(section.id),
+      secrets: secretStates(this.secrets, section, this.state.sections[section.id])
+    };
   }
 
   private validated(section: RegisteredSettingsSection, input: Values, current: Values): Values {
     const next = structuredClone(section.validate(input, current)) as unknown;
     if (!isPlainObject(next)) throw new Error(`Settings section ${section.id} must validate to an object`);
     return next;
-  }
-
-  private sealSecrets(
-    section: RegisteredSettingsSection,
-    input: unknown
-  ): Record<string, { sealed: SealedSecret; updated_at: string } | null> {
-    if (!isPlainObject(input)) throw new SettingsError("Secrets must be an object.");
-    const sealed: Record<string, { sealed: SealedSecret; updated_at: string } | null> = {};
-    for (const [name, value] of Object.entries(input)) {
-      const definition = Object.hasOwn(section.secrets ?? {}, name) ? section.secrets?.[name] : undefined;
-      if (!definition) throw new SettingsError("That value cannot be saved here.");
-      if (value === null) {
-        sealed[name] = null;
-        continue;
-      }
-      const text = typeof value === "string" ? value.trim() : "";
-      if (!text) throw new SettingsError(`Enter the ${definition.label}.`);
-      if (text.length > MAX_SECRET_CHARACTERS) throw new SettingsError(`The ${definition.label} is too long.`);
-      try {
-        sealed[name] = {
-          sealed: this.secrets.seal(`${section.id}.${name}`, text),
-          updated_at: this.now().toISOString()
-        };
-      } catch (error) {
-        if (error instanceof SecretStorageUnavailableError) {
-          throw new SettingsError(error.message, "secret_storage_unavailable", 409);
-        }
-        throw error;
-      }
-    }
-    return sealed;
   }
 
   private withSection(

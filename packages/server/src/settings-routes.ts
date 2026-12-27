@@ -1,4 +1,6 @@
+import type { ServerResponse } from "node:http";
 import { dailyUpdateCheck } from "./about-section.js";
+import { ownerRefusal } from "./settings-errors.js";
 import type { SettingsService, SettingsView } from "./settings.js";
 
 const BASE = "/admin/api/v1/settings";
@@ -33,10 +35,51 @@ export function settingsSnapshotFields(settings: SettingsService): Record<string
   return { settings_available: true, ...settings.shell() };
 }
 
+/** A connector's own refusal reaches the owner as its sentence; anything else stays unexpected. */
+async function refusing<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    throw ownerRefusal(error) ?? error;
+  }
+}
+
+/**
+ * Answers a section's own route, such as a sign-in callback. Resolves false
+ * when the request is not for one. Nobody is signed in here; see
+ * SettingsPublicRoute. A redirect may only stay on this server.
+ */
+export async function answerSettingsPublicRoute(
+  settings: SettingsService,
+  request: { method: string; path: string; query: URLSearchParams },
+  response: ServerResponse
+): Promise<boolean> {
+  const route = settings.publicRoutes().find(({ method, path }) => method === request.method && path === request.path);
+  if (!route) return false;
+  const answer = await route.respond(request.query);
+  // The address may carry a one-time code: keep it out of caches and out of the next page's referrer.
+  const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
+  if ("redirect" in answer) {
+    if (!/^\/(?![/\\])/.test(answer.redirect)) throw new Error("A settings route may only redirect within this server");
+    response.writeHead(303, { ...headers, location: answer.redirect });
+    response.end();
+    return true;
+  }
+  response.writeHead(answer.status, {
+    ...headers,
+    "content-type": "text/html; charset=utf-8",
+    "content-length": Buffer.byteLength(answer.html),
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+  });
+  response.end(answer.html);
+  return true;
+}
+
 /** Every settings path and its methods, for 405 answers and request metrics. */
 export function settingsRoutePaths(settings: SettingsService): Array<[string, string[]]> {
   return [
     [BASE, ["GET"]],
+    ...settings.publicRoutes().map(({ method, path }): [string, string[]] => [path, [method]]),
     ...settings.sectionIds().flatMap((id): Array<[string, string[]]> => [
       [`${BASE}/${id}`, ["PUT"]],
       ...settings.actionNames(id).map((action): [string, string[]] => [`${BASE}/${id}/${action}`, ["POST"]])
@@ -64,13 +107,13 @@ export function matchSettingsRoute(
   if (method === "PUT" && action === undefined) {
     return {
       write: true,
-      respond: (body) => settings.update(sectionId, body)
+      respond: (body) => refusing(settings.update(sectionId, body))
     };
   }
   if (method === "POST" && action !== undefined && settings.actionNames(sectionId).includes(action)) {
     return {
       write: true,
-      respond: (body, actor) => settings.run(sectionId, action, body, actor)
+      respond: (body, actor) => refusing(settings.run(sectionId, action, body, actor))
     };
   }
   return undefined;

@@ -141,7 +141,7 @@ function Login({ bootstrap, onAuthenticated }: {
       <section className="auth-card" aria-labelledby="login-title">
         <div className="auth-logo"><CircleGauge size={26} aria-hidden="true" /></div>
         <h1 id="login-title">
-          {bootstrap?.auth.default_local_key ? "Get started with Loyalty Admin" : "Sign in to Loyalty Admin"}
+          {bootstrap?.auth.default_local_key ? "Get started with OpenRegulars" : "Sign in to OpenRegulars"}
         </h1>
         <p className="auth-note">
           Local reference server. Sign in with the same key used for Bearer API requests.
@@ -1672,7 +1672,7 @@ export function App() {
     setAuthenticated(false);
   }
 
-  if (authenticated === undefined && !error) return <main className="loading-page"><Spinner className="loading-mark" /><span>Loading Admin</span></main>;
+  if (authenticated === undefined && !error) return <main className="loading-page"><Spinner className="loading-mark" /><span>Loading OpenRegulars</span></main>;
   if (authenticated === false) return <Login bootstrap={bootstrap} onAuthenticated={refresh} />;
   if (!snapshot) return <main className="loading-page"><p>{error || "Admin data unavailable"}</p><CommandButton icon={<RefreshCw size={16} />} onClick={() => void refresh()}>Retry</CommandButton></main>;
 
@@ -1689,7 +1689,7 @@ export function App() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="sidebar-brand"><div className="brand-mark"><Store size={21} /></div><div><strong>Loyalty</strong><span>Operations dashboard</span></div></div>
+        <div className="sidebar-brand"><div className="brand-mark"><Store size={21} /></div><div><strong>OpenRegulars</strong><span>Loyalty dashboard</span></div></div>
         <nav aria-label="Admin navigation">
           {navigation.map((item) => {
             const Icon = item.icon;

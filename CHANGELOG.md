@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Show the OpenRegulars name in the Admin browser tab, sidebar, setup guide, and
+  sign-in screen.
+
 ## 0.3.2 - 2026-12-26
 
 - Publish packages through npm trusted publishing instead of a stored token.

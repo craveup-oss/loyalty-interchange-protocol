@@ -350,22 +350,3 @@ describe("the stored record", () => {
     expect(Object.keys(state.sections["mail"]!.secrets!["refresh_token"]!).sort()).toEqual(["sealed", "updated_at"]);
   });
 });
-
-describe("a section's own routes", () => {
-  const routed = (path: string): RegisteredSettingsSection => settingsSection<Record<string, never>>({
-    id: "routed",
-    defaults: () => ({}),
-    validate: (_input, current) => current,
-    facts: () => ({ on: false, main: "Off" }),
-    routes: [{ method: "GET", path, handle: async () => ({ redirect: "/admin/" }) }]
-  });
-
-  it("must sit beside the Admin API and never inside the Settings API", async () => {
-    for (const path of ["/admin/api/v1/settings", "/admin/api/v1/settings/about", "/lip/v1/members", "/admin/api/v1/", "/admin/api/v1/Google", "admin/api/v1/google"]) {
-      await expect(SettingsService.create({ store: new MemoryStore(), secrets: box(), sections: [routed(path)] }))
-        .rejects.toThrowError(`Invalid route in routed: ${path}`);
-    }
-    const settings = await SettingsService.create({ store: new MemoryStore(), secrets: box(), sections: [routed("/admin/api/v1/google/callback")] });
-    expect(settings.publicRoutes().map(({ method, path }) => [method, path])).toEqual([["GET", "/admin/api/v1/google/callback"]]);
-  });
-});

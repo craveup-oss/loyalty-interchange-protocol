@@ -50,9 +50,9 @@ const receipts = (): RegisteredSettingsSection => settingsSection<ReceiptSetting
       if (current.sent) throw new SettingsError("Already counted.", "already_counted", 409);
       return { ...current, sent: 1 };
     }),
-    "count-one": async ({ change, input, actor, secret }) => {
+    "count-one": async ({ change, input, actor, store }) => {
       await change((current) => ({ ...current, sent: (current.sent ?? 0) + 1 }));
-      return { counted_by: actor, echo: input["echo"], has_key: secret("api_key") !== undefined };
+      return { counted_by: actor, echo: input["echo"], has_key: (await store.readSecret("api_key")).state === "saved" };
     },
     fail: async () => {
       throw new SettingsError("The provider said no.", "provider_refused", 502);

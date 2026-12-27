@@ -18,7 +18,10 @@ export class SettingsError extends Error {
 export interface SettingsSecretDefinition {
   /** How the owner knows this value, such as "API key". */
   label: string;
-  /** The section cannot work without it while switched on. */
+  /**
+   * The section cannot work without it while switched on. Settings then shows
+   * a problem when it is missing or unreadable, for an internal secret too.
+   */
   required?: boolean;
   /**
    * Kept by the server alone, such as a token another service issued. The
@@ -26,6 +29,12 @@ export interface SettingsSecretDefinition {
    * Sections see whether it is there in `secrets`; only server code reads it.
    */
   internal?: boolean;
+  /**
+   * What the owner does when this secret is missing or cannot be read, such as
+   * "Connect Google again." Give one for a required internal secret, which
+   * nobody can type in. Left out, Settings asks for the value to be entered.
+   */
+  fix?: string;
 }
 
 /** A stored secret as server code reads it. "unreadable": saved, but the current secret key cannot open it. */
@@ -82,11 +91,17 @@ export type SettingsPublicResponse = { status: number; html: string } | { redire
  * A route of the section's own, outside the Settings API, for a browser that
  * arrives from another site (a sign-in callback). Nobody is signed in on it:
  * the Admin cookie is not sent on such an arrival. The handler must prove the
- * request itself, for example with a signed `state`.
+ * request itself, for example with a signed `state`. It is rate limited like
+ * the rest of the API. Whatever it throws, the browser gets a plain page with
+ * a way back to the section, showing the sentence of a typed connector error
+ * and nothing of any other.
  */
 export interface SettingsPublicRoute<T> {
   method: "GET";
-  /** An exact path under /admin/api/v1/ and outside /admin/api/v1/settings. */
+  /**
+   * An exact path under /admin/api/v1/connect/<section-id>/, in lower-case
+   * letters, digits and dashes, such as /admin/api/v1/connect/google/callback.
+   */
   path: string;
   handle(request: { query: URLSearchParams; store: SettingsSectionStore<T> }): Promise<SettingsPublicResponse>;
 }
@@ -96,11 +111,13 @@ export interface SettingsSectionSnapshot<T> {
   secrets: Record<string, SecretState>;
 }
 
+/**
+ * What an action is handed. `values` and `secrets` are read from the store as
+ * the action starts. A secret itself is read with `store.readSecret`.
+ */
 export interface SettingsActionContext<T> extends SettingsSectionSnapshot<T> {
   input: Record<string, unknown>;
   actor: string;
-  /** The decrypted secret, for use on the server only. */
-  secret(name: string): string | undefined;
   /**
    * The only way an action saves: what it learned goes on top of whatever is
    * stored by then, so a change the owner made while the action ran is kept.

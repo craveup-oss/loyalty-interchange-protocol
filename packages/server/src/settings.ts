@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { assertSections } from "./settings-registration.js";
 import type { AsyncStateStore } from "@loyalty-interchange/storage";
 import type { SecretBox, SecretStorageStatus } from "./secrets.js";
 import {
@@ -24,12 +26,15 @@ import { sectionStatus, type SecretState, type SectionStatus } from "./settings-
 export * from "./settings-section.js";
 export type { SettingsState, StoredSettingsSection } from "./settings-record.js";
 
-const SECTION_ID = /^[a-z][a-z0-9-]{0,39}$/;
-const SECRET_NAME = /^[a-z][a-z0-9_]{0,39}$/;
 /** Where a section's own routes may live: beside the Admin API, never inside the Settings API. */
-const PUBLIC_ROUTE = /^\/admin\/api\/v1\/(?!settings(\/|$))[a-z0-9-]+(\/[a-z0-9-]+)*$/;
 /** How often one change is tried while other servers keep saving first. */
 const SAVE_ATTEMPTS = 4;
+/**
+ * Server code, such as a sign-in callback, cannot ask anyone to try again: what it holds
+ * exists once. It waits a little between tries and keeps going for longer than a save.
+ */
+const SERVER_CHANGE_ATTEMPTS = 24;
+const RETRY_WAIT_MS = 40;
 
 export interface SettingsSectionView {
   values: Values;
@@ -59,6 +64,7 @@ interface CapturedSection {
 
 /** A section's own route, ready to answer. */
 export interface SettingsPublicEndpoint {
+  sectionId: string;
   method: string;
   path: string;
   respond(query: URLSearchParams): Promise<SettingsPublicResponse>;
@@ -74,23 +80,7 @@ export interface SettingsServiceOptions {
   now?: () => Date;
 }
 
-function assertSections(sections: RegisteredSettingsSection[]): void {
-  const seen = new Set<string>();
-  for (const section of sections) {
-    if (!SECTION_ID.test(section.id)) throw new Error(`Invalid settings section id: ${section.id}`);
-    if (seen.has(section.id)) throw new Error(`Settings section ${section.id} is registered more than once`);
-    seen.add(section.id);
-    for (const name of Object.keys(section.secrets ?? {})) {
-      if (!SECRET_NAME.test(name)) throw new Error(`Invalid secret name in ${section.id}: ${name}`);
-    }
-    for (const name of Object.keys(section.actions ?? {})) {
-      if (!SECTION_ID.test(name)) throw new Error(`Invalid action name in ${section.id}: ${name}`);
-    }
-    for (const { path } of section.routes ?? []) {
-      if (!PUBLIC_ROUTE.test(path)) throw new Error(`Invalid route in ${section.id}: ${path}`);
-    }
-  }
-}
+export { SETTINGS_CONNECT_BASE } from "./settings-registration.js";
 
 export class SettingsService {
   private readonly store: AsyncStateStore<SettingsState>;
@@ -147,7 +137,11 @@ export class SettingsService {
     }) as unknown as T;
   }
 
-  /** The decrypted secret for server-side use, or undefined. Use `section(id).readSecret` to tell missing from unreadable. */
+  /**
+   * The decrypted secret as this server last read it, or undefined. Another server's save
+   * may be newer: anything that leaves the server uses `section(id).readSecret`, which reads
+   * again and tells missing from unreadable.
+   */
   public secret(sectionId: string, name: string): string | undefined {
     const section = this.definition(sectionId);
     if (!Object.hasOwn(section.secrets ?? {}, name)) return undefined;
@@ -176,6 +170,7 @@ export class SettingsService {
   /** Every section's own routes. Nobody is signed in on them. */
   public publicRoutes(): SettingsPublicEndpoint[] {
     return [...this.sections.values()].flatMap((section) => (section.routes ?? []).map((route) => ({
+      sectionId: section.id,
       method: route.method,
       path: route.path,
       respond: (query: URLSearchParams) => route.handle({ query, store: this.section<Values>(section.id) })
@@ -201,26 +196,38 @@ export class SettingsService {
     return { section, snapshot: this.snapshot(section), updatedAt: this.state.sections[section.id]?.updated_at };
   }
 
-  /** The section now, with the revision it is read at taken in the same step. */
+  /**
+   * The section as stored now, with the revision it is read at taken in the same step. Read
+   * again, so a server that fell behind never answers with a revision lower than one a
+   * browser has already seen.
+   */
   private async answer(sectionId: string): Promise<SettingsSectionAnswer> {
-    const revision = this.revision;
-    return { revision, section: await this.sectionView(sectionId) };
+    const section = this.definition(sectionId);
+    const read = await this.enqueue(async () => {
+      await this.reload();
+      return { revision: this.revision, captured: this.capture(section) };
+    });
+    return { revision: read.revision, section: await this.render(read.captured) };
   }
 
   private async render({ section, snapshot, updatedAt }: CapturedSection): Promise<SettingsSectionView> {
     const info = await section.info?.(snapshot);
-    // Internal secrets are the server's own: no reader sees them, and the owner cannot fix one here.
+    // Internal secrets are the server's own: no reader sees them. Only a required one shows, as a problem.
     const shown = Object.entries(section.secrets ?? {}).filter(([, definition]) => !definition.internal);
     return {
       values: snapshot.values,
       secrets: Object.fromEntries(shown.map(([name]) => [name, snapshot.secrets[name]!])),
       status: sectionStatus({
         facts: await section.facts(snapshot),
-        secrets: shown.map(([name, definition]) => ({
-          label: definition.label,
-          required: definition.required === true,
-          state: snapshot.secrets[name]!
-        })),
+        secrets: Object.entries(section.secrets ?? {})
+          .filter(([, definition]) => !definition.internal || definition.required === true)
+          .map(([name, definition]) => ({
+            label: definition.label,
+            required: definition.required === true,
+            state: snapshot.secrets[name]!,
+            ...(definition.fix !== undefined ? { fix: definition.fix } : {}),
+            ...(definition.internal ? { internal: true } : {})
+          })),
         secretStorage: this.secrets.storage()
       }),
       ...(info ? { info } : {}),
@@ -268,11 +275,14 @@ export class SettingsService {
     const handler = Object.hasOwn(section.actions ?? {}, action) ? section.actions?.[action] : undefined;
     if (!handler) throw new SettingsError("That action does not exist.", "not_found", 404);
     if (input !== undefined && !isPlainObject(input)) throw new SettingsError("Send an object.");
+    const snapshot = await this.enqueue(async () => {
+      await this.reload();
+      return this.snapshot(section);
+    });
     const result = await handler({
-      ...this.snapshot(section),
+      ...snapshot,
       input: input ?? {},
       actor,
-      secret: (name) => this.secret(sectionId, name),
       change: (update) => this.edit(section, (stored) => ({
         values: update({ ...section.defaults(), ...structuredClone(stored?.values) })
       })),
@@ -286,7 +296,10 @@ export class SettingsService {
     for (const resource of this.closeWith) await resource.close();
   }
 
-  /** Applies an edit to the latest stored record and resolves to the values it stored. */
+  /**
+   * Applies an edit to the latest stored record and resolves to the values stored. An edit
+   * that changes nothing writes nothing, so the revision only moves when something did.
+   */
   private async edit(
     section: RegisteredSettingsSection,
     build: (stored: StoredSettingsSection | undefined) => SettingsSectionEdit<Values>
@@ -296,8 +309,9 @@ export class SettingsService {
       const stored = state.sections[section.id];
       const record = applyEdit(this.secrets, section, stored, build(stored), this.now().toISOString());
       next = record.values;
-      return this.withSection(state, section.id, record);
-    });
+      const same = isDeepStrictEqual(record.values, stored?.values ?? {}) && isDeepStrictEqual(record.secrets, stored?.secrets);
+      return same ? state : this.withSection(state, section.id, record);
+    }, SERVER_CHANGE_ATTEMPTS);
     return structuredClone({ ...section.defaults(), ...next });
   }
 
@@ -331,19 +345,27 @@ export class SettingsService {
     };
   }
 
-  /** In-memory state changes only after the store has accepted the write. */
-  private commit(change: (state: SettingsState) => SettingsState): Promise<void> {
+  /**
+   * In-memory state changes only after the store has accepted the write. An owner's save
+   * tries a few times at once; server code reads first, waits between tries and tries longer.
+   */
+  private commit(change: (state: SettingsState) => SettingsState, attempts = SAVE_ATTEMPTS): Promise<void> {
+    const patient = attempts > SAVE_ATTEMPTS;
     return this.enqueue(async () => {
+      if (patient) await this.reload();
       for (let attempt = 1; ; attempt += 1) {
         try {
-          return await this.persist(change(this.state));
+          const next = change(this.state);
+          return next === this.state ? undefined : await this.persist(next);
         } catch (error) {
           if (!(error instanceof Error) || error.name !== "StateRevisionConflictError") throw error;
-          // Another server saved first: apply the change on top of its state.
-          await this.reload();
-          if (attempt === SAVE_ATTEMPTS) {
+          if (attempt === attempts) {
+            await this.reload();
             throw new SettingsError("Settings were changed somewhere else. Try again.", "settings_conflict", 409);
           }
+          if (patient) await new Promise((resolve) => setTimeout(resolve, Math.random() * Math.min(RETRY_WAIT_MS, 2 ** attempt)));
+          // Another server saved first: apply the change on top of its state.
+          await this.reload();
         }
       }
     });

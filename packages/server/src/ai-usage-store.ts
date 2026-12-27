@@ -21,8 +21,7 @@ const MONTHS_KEPT = 12;
 /** Tries against other servers writing at the same moment before giving up. */
 const ATTEMPTS = 8;
 
-function keptSince(at: string): string {
-  const now = new Date(at);
+function keptSince(now: Date): string {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - MONTHS_KEPT, 1)).toISOString();
 }
 
@@ -34,8 +33,11 @@ export class AiUsageStore implements AiUsageLedger {
   private readonly store: AsyncStateStore<AiUsageState>;
   private queue: Promise<unknown> = Promise.resolve();
 
-  public constructor(options: { store: AsyncStateStore<AiUsageState> }) {
+  private readonly now: () => Date;
+
+  public constructor(options: { store: AsyncStateStore<AiUsageState>; now?: () => Date }) {
     this.store = options.store;
+    this.now = options.now ?? (() => new Date());
   }
 
   public reserve(request: AiUsageRequest, cap: AiUsageCap | undefined): Promise<string | undefined> {
@@ -43,7 +45,10 @@ export class AiUsageStore implements AiUsageLedger {
     const { at, task, provider, model } = request;
     return this.change((entries) => {
       if (cap && entries.filter((entry) => entry.at >= cap.since).length >= cap.limit) return undefined;
-      const since = keptSince(at);
+      // The server's own clock decides what is old, and the earlier of the two dates wins:
+      // a request dated in the future must not remove what the monthly limit still counts.
+      const asked = new Date(at);
+      const since = keptSince(asked.getTime() < this.now().getTime() ? asked : this.now());
       return [...entries.filter((entry) => entry.at >= since), { id, at, task, provider, model }];
     }).then((added) => (added ? id : undefined));
   }

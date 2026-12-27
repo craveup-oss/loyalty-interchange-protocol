@@ -40,10 +40,18 @@ export const GMAIL_SENDING_NOT_ALLOWED =
 export const GMAIL_POSTAL_ADDRESS_NEEDED =
   "Add the restaurant's postal address in Settings before sending marketing email. It is printed at the bottom of every marketing message.";
 
+/** Why a marketing message to this many guests cannot go: without a public address there is no link to stop it. */
+export function marketingLinkProblem(settings: GmailSettings, recipients: number): string | undefined {
+  if (recipients <= 1 || checkGmailPublicUrl(settings.public_url).ok) return undefined;
+  return `This message would go to ${recipients} guests, and each of them needs a link to stop these emails. ` +
+    "That link only works when this server has a public address. Set the public address of this server in Settings " +
+    "(it must start with https://). Until then you can send to one guest at a time.";
+}
+
 /**
- * Run before a message is queued. `recipients` is the number of guests who
- * would get it, after the consent check. The adapter sees one guest at a
- * time, so the rule about more than one guest can only be applied here.
+ * Run before a message is queued, so the owner hears about a problem before
+ * anything is sent. `recipients` is the number of guests who would get it,
+ * after the consent check.
  */
 export function checkGmailQueue(input: {
   settings: GmailSettings;
@@ -67,15 +75,8 @@ export function checkGmailQueue(input: {
   if (recipients < 1) return { ok: false, problem: "Nobody would get this message. Choose guests who agreed to emails." };
   const marketing = purpose === "marketing";
   if (marketing && !settings.postal_address?.trim()) return { ok: false, problem: GMAIL_POSTAL_ADDRESS_NEEDED };
-  const publicUrl = checkGmailPublicUrl(settings.public_url);
-  if (marketing && recipients > 1 && !publicUrl.ok) {
-    return {
-      ok: false,
-      problem: `This message would go to ${recipients} guests, and each of them needs a link to stop these emails. ` +
-        "That link only works when this server has a public address. Set the public address of this server in Settings " +
-        "(it must start with https://). Until then you can send to one guest at a time."
-    };
-  }
+  const noLink = marketing ? marketingLinkProblem(settings, recipients) : undefined;
+  if (noLink) return { ok: false, problem: noLink };
   const { dailyLimit } = gmailLimits(settings);
   const remaining = Math.max(0, dailyLimit - input.sentInLastDay);
   if (recipients > remaining) {
@@ -86,7 +87,7 @@ export function checkGmailQueue(input: {
         `${recipients === 1 ? "guest" : "guests"}. Choose fewer guests or send it later.`
     };
   }
-  return { ok: true, remaining_today: remaining, unsubscribe: !marketing ? "none" : publicUrl.ok ? "link" : "reply" };
+  return { ok: true, remaining_today: remaining, unsubscribe: !marketing ? "none" : checkGmailPublicUrl(settings.public_url).ok ? "link" : "reply" };
 }
 
 /** The lines under every marketing message: who sent it, where they are, and how to stop it. */

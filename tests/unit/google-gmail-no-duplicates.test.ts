@@ -107,6 +107,9 @@ describe("never sending the same message twice", () => {
     const input = {
       connector: { connector_id: "gmail", name: "Gmail", type: "gmail", active: true, created_at: "", updated_at: "" },
       configuration: {},
+      recipients: 1,
+      queued_at: queued.created_at,
+      recheck: () => member,
       delivery: {
         message_id: delivery.delivery_id, member, template_id: "note",
         content: { subject: "Soup of the day", text: "Tomato and basil, all week." },

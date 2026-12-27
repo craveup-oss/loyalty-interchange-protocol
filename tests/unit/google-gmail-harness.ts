@@ -33,10 +33,18 @@ export interface GmailHarness {
   connection: GoogleConnection;
   adapter: GmailMessagingAdapter;
   log: GmailSendLog;
+  logStore: MemoryStateStore<GmailSendLogState>;
   secrets: MemorySecretStore;
   settings: MemorySettingsStore;
   waits: number[];
-  clock: { now: number };
+  /** `now` is the computer's clock. Add to `jump` as well when it is set to another time without time passing. */
+  clock: { now: number; jump: number };
+  /** While true, Google cannot be reached to end access. */
+  revokeUnreachable(value: boolean): void;
+  /** Another adapter over the same records, as after a restart. */
+  restartAdapter(): GmailMessagingAdapter;
+  /** Signs in with whichever account the fake offers. */
+  connect(): Promise<void>;
   /** Sends the adapter's requests to another origin, such as a port where nothing listens. */
   reroute(origin: string | undefined): void;
   /** Makes the adapter's next spacing wait stop until released. */
@@ -69,6 +77,7 @@ export async function gmailHarness(overrides: GmailSettings = {}, timeoutMs = 2_
   });
   await campaigns.upsertSegment({ segment_id: "everyone", name: "Everyone", member_ids: GUESTS.map(({ id }) => id) });
   await campaigns.upsertSegment({ segment_id: "ada-only", name: "Ada", member_ids: ["ada"] });
+  await campaigns.upsertSegment({ segment_id: "cy-only", name: "Cy", member_ids: ["cy"] });
   const secrets = new MemorySecretStore();
   const settings = new MemorySettingsStore({
     sender_name: "Corner Bistro",
@@ -77,19 +86,28 @@ export async function gmailHarness(overrides: GmailSettings = {}, timeoutMs = 2_
     spacing_seconds: 3,
     ...overrides
   });
-  const clock = { now: Date.parse("2026-12-01T10:00:00.000Z") };
+  const clock = { now: Date.now(), jump: 0 };
   const waits: number[] = [];
-  const connection = new GoogleConnection({ secrets, settings, endpoints, now: () => clock.now });
+  let revokeDown = false;
+  const connection = new GoogleConnection({
+    secrets, settings, endpoints, now: () => clock.now,
+    fetch: (input, init) => revokeDown && String(input).endsWith("/revoke") ? Promise.reject(new TypeError("fetch failed")) : fetch(input, init)
+  });
   await connection.saveClient({ client_id: google.clientId, client_secret: google.clientSecret });
-  const { url } = await connection.begin({ redirect_uri: REDIRECT, binding: "session" });
-  await connection.complete({ ...(await google.consent(url)), binding: "session" });
-  const log = await GmailSendLog.create({ store: new MemoryStateStore<GmailSendLogState>() as AsyncStateStore<GmailSendLogState> });
+  const connect = async (): Promise<void> => {
+    const { url } = await connection.begin({ redirect_uri: REDIRECT, binding: "session" });
+    await connection.complete({ ...(await google.consent(url)), binding: "session" });
+  };
+  await connect();
+  const logStore = new MemoryStateStore<GmailSendLogState>();
+  const log = await GmailSendLog.create({ store: logStore as AsyncStateStore<GmailSendLogState> });
   let rerouted: string | undefined;
   let held: { started: () => void; gate: Promise<void> } | undefined;
-  const adapter = new GmailMessagingAdapter({
+  const makeAdapter = (): GmailMessagingAdapter => new GmailMessagingAdapter({
     connection, settings, secrets, log, timeoutMs,
     fetch: (input, init) => fetch(rerouted ? String(input).replace(new URL(endpoints.gmailSend).origin, rerouted) : input, init),
     now: () => clock.now,
+    ticks: () => clock.now - clock.jump,
     sleep: async (milliseconds) => {
       waits.push(milliseconds);
       const hold = held;
@@ -105,6 +123,7 @@ export async function gmailHarness(overrides: GmailSettings = {}, timeoutMs = 2_
       return profile ? { ...(profile.email ? { email: profile.email } : {}), ...(profile.display_name ? { name: profile.display_name } : {}) } : undefined;
     }
   });
+  const adapter = makeAdapter();
   const engagement = await EngagementService.create({
     engine, campaigns, schedulerIntervalMs: false, adapters: [adapter],
     store: new MemoryStateStore<EngagementState>() as AsyncStateStore<EngagementState>
@@ -119,7 +138,11 @@ export async function gmailHarness(overrides: GmailSettings = {}, timeoutMs = 2_
     purpose: input.purpose ?? "marketing"
   });
   return {
-    google, engine, customers, campaigns, engagement, connection, adapter, log, secrets, settings, waits, clock, queue,
+    google, engine, customers, campaigns, engagement, connection, adapter, log, logStore, secrets, settings, waits, clock, queue, connect,
+    restartAdapter: makeAdapter,
+    revokeUnreachable: (value) => {
+      revokeDown = value;
+    },
     reroute: (origin) => {
       rerouted = origin;
     },

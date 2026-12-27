@@ -23,7 +23,14 @@ export type GmailSendOutcome =
   /** Nobody knows whether Google took it. It is never tried again by itself. */
   | { kind: "unknown" };
 
-const KEEP_SENT_MS = 7 * 24 * 60 * 60_000;
+export const GMAIL_RECORD_DAYS = 7;
+const KEEP_SENT_MS = GMAIL_RECORD_DAYS * 24 * 60 * 60_000;
+
+/** True when a message queued at this time may have been sent and its record dropped since. */
+export function sentRecordMayBeGone(queuedAt: string, now: number): boolean {
+  // Written so that a time nobody can read counts as too old.
+  return !(Date.parse(queuedAt) > now - KEEP_SENT_MS);
+}
 
 /**
  * Remembers every message handed to Google, written down before the request
@@ -37,6 +44,8 @@ export class GmailSendLog {
   private revision: number;
   private queue: Promise<unknown> = Promise.resolve();
   private unsavedErasures: ReadonlySet<string> = new Set();
+  /** Erased guests. An attempt still open for one of them ends without Gmail's ids. */
+  private forgotten: ReadonlySet<string> = new Set();
 
   private constructor(store: AsyncStateStore<GmailSendLogState>, state: GmailSendLogState, revision: number) {
     this.store = store;
@@ -91,10 +100,10 @@ export class GmailSendLog {
         if (attempt.message_id !== messageId) return [attempt];
         if (outcome.kind === "not_accepted") return [];
         if (outcome.kind === "unknown") return [{ ...attempt, state: "needs_review", at: now.toISOString() }];
+        const sent = { ...attempt, state: "sent" as const, at: now.toISOString() };
+        if (this.forgotten.has(attempt.member_id)) return [sent];
         return [{
-          ...attempt,
-          state: "sent",
-          at: now.toISOString(),
+          ...sent,
           ...(outcome.gmail_message_id ? { gmail_message_id: outcome.gmail_message_id } : {}),
           ...(outcome.gmail_thread_id ? { gmail_thread_id: outcome.gmail_thread_id } : {})
         }];
@@ -109,8 +118,9 @@ export class GmailSendLog {
     return this.attempts.filter(({ at }) => Date.parse(at) >= since.getTime()).length;
   }
 
+  /** When a message last went out, or may have. */
   public lastSentAt(): number | undefined {
-    const times = this.attempts.filter(({ state }) => state === "sent").map(({ at }) => Date.parse(at));
+    const times = this.attempts.map(({ at }) => Date.parse(at));
     return times.length > 0 ? Math.max(...times) : undefined;
   }
 
@@ -141,8 +151,13 @@ export class GmailSendLog {
     });
   }
 
-  /** Removes Gmail's ids for erased guests. What is left is what the delivery record already holds. */
+  /**
+   * Removes Gmail's ids for erased guests. What is left is what the delivery
+   * record already holds. Call it once the erase is saved, and at startup with
+   * every erased guest.
+   */
   public forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
+    this.forgotten = new Set([...this.forgotten, ...memberIds]);
     return this.exclusive(async () => {
       const before = this.attempts;
       if (!before.some((attempt) => memberIds.has(attempt.member_id) && hasGmailIds(attempt))) return;
@@ -163,10 +178,10 @@ export class GmailSendLog {
     });
   }
 
-  /** True while Gmail's ids for this guest may still be stored, including while an erasure is being saved. */
+  /** True while Gmail's ids for this guest may be stored, an erasure is being saved, or a message to them is going out. */
   public holdsDetails(memberId: string): boolean {
     return this.unsavedErasures.has(memberId) ||
-      this.attempts.some((attempt) => attempt.member_id === memberId && hasGmailIds(attempt));
+      this.attempts.some((attempt) => attempt.member_id === memberId && (attempt.state === "sending" || hasGmailIds(attempt)));
   }
 
   public async close(): Promise<void> {

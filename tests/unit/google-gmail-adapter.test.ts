@@ -70,7 +70,7 @@ describe("sending through Gmail", () => {
       content: { subject: "Soup of the day", text: "Tomato and basil, all week." },
       purpose: "marketing" as const, occurred_at: new Date().toISOString()
     };
-    const preview = await harness.adapter.preview(delivery);
+    const preview = await harness.adapter.preview(delivery, 1);
     expect(preview).toMatchObject({
       from: { email: "owner@example.test", name: "Corner Bistro" },
       to: { email: "ada@example.test", name: "Ada Lovelace" },
@@ -87,8 +87,8 @@ describe("sending through Gmail", () => {
     expect(sent).toBe(`${preview.text.replace(/\n/g, "\r\n")}\r\n`);
 
     await harness.settings.update((current) => ({ ...current, postal_address: "" }));
-    await expect(harness.adapter.preview(delivery)).rejects.toThrowError(/postal address/);
-    expect((await harness.adapter.preview({ ...delivery, purpose: "transactional" })).text).toBe("Tomato and basil, all week.");
+    await expect(harness.adapter.preview(delivery, 1)).rejects.toThrowError(/postal address/);
+    expect((await harness.adapter.preview({ ...delivery, purpose: "transactional" }, 1)).text).toBe("Tomato and basil, all week.");
   });
 
   it("leaves the marketing footer and headers off a message the guest asked for", async () => {

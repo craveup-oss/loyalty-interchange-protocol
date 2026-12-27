@@ -342,13 +342,30 @@ function googleError(response: ServerResponse, status: number, reason: string, m
 export class MemoryStateStore<T> {
   public failNextSave = false;
   public saves = 0;
+  private held: { started: () => void; gate: Promise<void> } | undefined;
   private saved: { state: T; revision: number } | null = null;
 
   public async load(): Promise<{ state: T; revision: number } | null> {
     return this.saved ? structuredClone(this.saved) : null;
   }
 
+  /** Makes the next save stop until released. */
+  public holdNextSave(): { started: Promise<void>; release: () => void } {
+    let started = (): void => undefined;
+    let release = (): void => undefined;
+    const begun = new Promise<void>((resolve) => { started = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    this.held = { started, gate };
+    return { started: begun, release };
+  }
+
   public async save(state: T, expectedRevision?: number): Promise<number> {
+    const held = this.held;
+    this.held = undefined;
+    if (held) {
+      held.started();
+      await held.gate;
+    }
     if (this.failNextSave) {
       this.failNextSave = false;
       throw new Error("disk full");

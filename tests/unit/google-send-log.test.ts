@@ -37,6 +37,7 @@ describe("the record of what was handed to Google", () => {
     expect(log.needingReview()).toEqual([{ message_id: "m1", member_id: "ada", state: "needs_review", at: later(3).toISOString() }]);
     // Counted against the day's limit, because it may have gone out.
     expect(log.sentSince(T0)).toBe(1);
+    expect(log.lastSentAt()).toBe(later(3).getTime());
   });
 
   it("treats an attempt that was cut off by a restart as unknown", async () => {
@@ -117,6 +118,68 @@ describe("the record of what was handed to Google", () => {
     await log.forgetMembers(new Set(["gone"]));
     expect(log.holdsDetails("gone")).toBe(false);
     expect(JSON.stringify((await store.load())?.state)).not.toContain("g1");
+  });
+
+  describe("when a guest is erased while their message is being sent", () => {
+    const sent = { kind: "sent", gmail_message_id: "g1", gmail_thread_id: "t1" } as const;
+
+    it("is not finished until the attempt ends, and then stores nothing that links to them", async () => {
+      const { store, log } = await open();
+      await log.begin("m1", "gone", T0);
+      await log.forgetMembers(new Set(["gone"]));
+      expect(log.holdsDetails("gone")).toBe(true);
+      expect(log.holdsDetails("stays")).toBe(false);
+      await log.finish("m1", sent, later(1));
+      expect(log.holdsDetails("gone")).toBe(false);
+      expect((await store.load())?.state.attempts).toEqual([{ message_id: "m1", member_id: "gone", state: "sent", at: later(1).toISOString() }]);
+      expect(log.decided("m1")).toBe("already_sent");
+    });
+
+    it("stores nothing when the erasure itself could not be saved", async () => {
+      const { store, log } = await open();
+      await log.begin("m0", "gone", T0);
+      await log.finish("m0", { kind: "sent", gmail_message_id: "g0" }, T0);
+      await log.begin("m1", "gone", T0);
+      store.failNextSave = true;
+      await expect(log.forgetMembers(new Set(["gone"]))).rejects.toThrow("disk full");
+      await log.finish("m1", sent, later(1));
+      expect(log.holdsDetails("gone")).toBe(true);
+      expect(JSON.stringify((await store.load())?.state)).not.toMatch(/g1|t1/);
+      await log.forgetMembers(new Set(["gone"]));
+      expect(log.holdsDetails("gone")).toBe(false);
+      expect(JSON.stringify((await store.load())?.state)).not.toMatch(/g0/);
+    });
+
+    it("stores nothing when the end of the attempt could not be saved", async () => {
+      const { store, log } = await open();
+      await log.begin("m1", "gone", T0);
+      await log.forgetMembers(new Set(["gone"]));
+      store.failNextSave = true;
+      await log.finish("m1", sent, later(1));
+      expect(log.holdsDetails("gone")).toBe(false);
+      await log.begin("m2", "stays", later(2));
+      expect(JSON.stringify((await store.load())?.state)).not.toMatch(/g1|t1/);
+    });
+
+    it("keeps two overlapping erasures apart", async () => {
+      const { store, log } = await open();
+      await log.begin("m0", "first", T0);
+      await log.finish("m0", { kind: "sent", gmail_message_id: "g0" }, T0);
+      await log.begin("m1", "second", T0);
+      const saving = store.holdNextSave();
+      const first = log.forgetMembers(new Set(["first"]));
+      await saving.started;
+      const second = log.forgetMembers(new Set(["second"]));
+      const finished = log.finish("m1", sent, later(1));
+      // Being saved is not saved.
+      expect(log.holdsDetails("first")).toBe(true);
+      expect(log.holdsDetails("second")).toBe(true);
+      saving.release();
+      await Promise.all([first, second, finished]);
+      expect(log.holdsDetails("first")).toBe(false);
+      expect(log.holdsDetails("second")).toBe(false);
+      expect(JSON.stringify((await store.load())?.state)).not.toMatch(/g0|g1|t1/);
+    });
   });
 
   it("does not let a message go when the attempt cannot be written down first", async () => {

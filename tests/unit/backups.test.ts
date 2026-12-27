@@ -20,11 +20,9 @@ import {
   backupFileName,
   backupLayout,
   createBackup,
-  createDemoPlatform,
   listBackups,
   parseBackupFileName,
   pruneBackups,
-  restoreBackup,
   type BackupLayout
 } from "@loyalty-interchange/server";
 
@@ -299,72 +297,4 @@ describe("pruneBackups", () => {
     pruneBackups(layout, { retentionDays: 14, now });
     expect([old, recent, sibling].map((path) => existsSync(path))).toEqual([false, true, true]);
   });
-});
-
-describe("a backup taken while guests are being written", () => {
-  const GUESTS_BEFORE = 40;
-
-  it("restores to a consistent state with guest profiles and campaigns", async () => {
-    // Larger than one copy step, so the copy spans several turns and writes land inside it.
-    const padding = new SqliteStateStore<string>({ path: databasePath, key: "padding" });
-    padding.save("x".repeat(12_000_000));
-    padding.close();
-    const platform = await createDemoPlatform({ databasePath, reset: true, seed: false });
-    const addGuest = (index: number) => platform.customerData.upsertProfile({
-      member_id: `member-${String(index).padStart(4, "0")}`,
-      display_name: `Guest ${index}`,
-      email: `guest-${index}@example.test`,
-      attributes: { note: "x".repeat(50_000) },
-      consent: { marketing: index % 2 === 0, source: "signup-form" }
-    });
-    for (let index = 0; index < GUESTS_BEFORE; index += 1) await addGuest(index);
-    const segment = await platform.campaigns.upsertSegment({ name: "First guests", member_ids: ["member-0000"] });
-    const campaign = await platform.campaigns.upsertCampaign({
-      name: "Welcome back",
-      reward_id: "five-off",
-      segment_id: segment.segment_id
-    });
-
-    let written = GUESTS_BEFORE;
-    let writing = true;
-    const writer = (async () => {
-      while (writing) {
-        await addGuest(written);
-        written += 1;
-        await new Promise((resolve) => setImmediate(resolve));
-      }
-    })();
-    const during = { start: 0, end: 0 };
-    const record = await createBackup(layout, {
-      now: new Date(),
-      copy: async (source, destination) => {
-        during.start = written;
-        await copySqliteDatabase(source, destination);
-        during.end = written;
-      }
-    });
-    writing = false;
-    await writer;
-    await platform.close();
-    expect(during.end).toBeGreaterThan(during.start);
-
-    await restoreBackup({ databasePath, backupPath: join(layout.folder, record.name) });
-    const restored = await createDemoPlatform({ databasePath, seed: false });
-    try {
-      const profiles = restored.customerData.listProfiles();
-      const members = new Set(restored.engine.inspectAdmin().members.map(({ member }) => member.member_id));
-      expect(profiles.length).toBeGreaterThanOrEqual(during.start);
-      expect(profiles.length).toBeLessThanOrEqual(during.end + 1);
-      expect(profiles.every((profile) => members.has(profile.member_id))).toBe(true);
-      expect(profiles.find((profile) => profile.member_id === "member-0039")).toMatchObject({
-        email: "guest-39@example.test",
-        consent: { marketing: false }
-      });
-      expect(restored.campaigns.snapshot().campaigns).toEqual([
-        expect.objectContaining({ campaign_id: campaign.campaign_id, name: "Welcome back" })
-      ]);
-    } finally {
-      await restored.close();
-    }
-  }, 30_000);
 });

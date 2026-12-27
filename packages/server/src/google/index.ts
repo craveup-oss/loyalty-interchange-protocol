@@ -7,3 +7,5 @@ export * from "./signing.js";
 export * from "./mime.js";
 export * from "./unsubscribe.js";
 export * from "./send-log.js";
+export * from "./gmail-adapter.js";
+export * from "./gmail-rules.js";

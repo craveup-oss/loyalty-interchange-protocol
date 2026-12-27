@@ -69,6 +69,14 @@ export async function openGuestMessages(platform: Platform) {
     idempotency_key: "visit-1", member_id: "guest-1", type: "visit.completed", value_minor_units: 900, properties: { table: "Ana" }
   });
   await platform.customerData.upsertProfile({ member_id: "guest-2", email: "ben@example.test", consent: { marketing: true, source: "till" } });
+  // The second row is refused; neither row may leave her details in the import record.
+  expect(await platform.customerData.importMembers({
+    idempotency_key: "import-1",
+    rows: [
+      { member_id: "guest-1", display_name: "Ana", email: "ana@example.test", phone: "+15555550101", attributes: { note: "allergy" } },
+      { member_id: "Ana allergy", email: "ana@example.test" }
+    ]
+  })).toMatchObject({ status: "partial", updated: 1, failed: 1 });
   await platform.campaigns.upsertSegment({ segment_id: "solo", name: "One guest", member_ids: ["guest-1"] });
   await platform.campaigns.upsertSegment({ segment_id: "pair", name: "Two guests", member_ids: ["guest-1", "guest-2"] });
   await platform.campaigns.upsertCampaign({ campaign_id: "treat", name: "Treat", reward_id: "five-off", segment_id: "solo" });

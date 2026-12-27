@@ -28,6 +28,7 @@ export interface GmailHarness {
   google: FakeGoogle;
   engine: LoyaltyEngine;
   customers: CustomerDataService;
+  campaigns: CampaignService;
   engagement: EngagementService;
   connection: GoogleConnection;
   adapter: GmailMessagingAdapter;
@@ -118,7 +119,7 @@ export async function gmailHarness(overrides: GmailSettings = {}, timeoutMs = 2_
     purpose: input.purpose ?? "marketing"
   });
   return {
-    google, engine, customers, engagement, connection, adapter, log, secrets, settings, waits, clock, queue,
+    google, engine, customers, campaigns, engagement, connection, adapter, log, secrets, settings, waits, clock, queue,
     reroute: (origin) => {
       rerouted = origin;
     },

@@ -16,6 +16,7 @@ describe("erasing a guest who was sent email", () => {
     harness.engine.eraseMember(memberId);
     const erased = new Set([memberId]);
     await harness.customers.forgetMembers(erased);
+    await harness.engagement.forgetMembers(erased);
     await harness.log.forgetMembers(erased);
   };
 
@@ -53,8 +54,8 @@ describe("erasing a guest who was sent email", () => {
     await erase("ada");
     const marketing = await harness.send({ segment: "ada-only" });
     const receipt = await harness.send({ segment: "ada-only", purpose: "transactional" });
-    expect(marketing.deliveries[0]).toMatchObject({ status: "skipped", error: "marketing_consent_required" });
-    expect(receipt.deliveries[0]).toMatchObject({ status: "failed" });
+    expect(marketing.deliveries[0]).toMatchObject({ status: "skipped", error: "member_erased" });
+    expect(receipt.deliveries[0]).toMatchObject({ status: "skipped", error: "member_erased" });
     expect(harness.google.requests.send).toBe(0);
   });
 });

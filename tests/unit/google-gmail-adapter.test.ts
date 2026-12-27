@@ -124,10 +124,10 @@ describe("sending through Gmail", () => {
     expect(empty.deliveries[0]!.error).toMatch(/subject and text/);
     const header = await harness.send({ segment: "ada-only", content: { subject: "Hi\r\nBcc: cy@example.test", text: "x" } });
     expect(header.deliveries[0]!.error).toMatch(/single line/);
-    harness.engine.eraseMember("ada");
-    await harness.customers.forgetMembers(new Set(["ada"]));
-    const erased = await harness.send({ segment: "ada-only", purpose: "transactional", content: { subject: "Hi", text: "x" } });
-    expect(erased.deliveries[0]!.error).toMatch(/no email address/);
+    await harness.customers.upsertProfile({ member_id: "nomail", consent: { marketing: true, source: "checkout" } });
+    await harness.campaigns.upsertSegment({ segment_id: "nomail", name: "No address", member_ids: ["nomail"] });
+    const unreachable = await harness.send({ segment: "nomail", content: { subject: "Hi", text: "x" } });
+    expect(unreachable.deliveries[0]!.error).toMatch(/no email address/);
     expect(harness.google.requests.send).toBe(0);
   });
 

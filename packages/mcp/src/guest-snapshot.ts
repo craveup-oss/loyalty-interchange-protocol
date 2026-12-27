@@ -5,7 +5,7 @@ import type { GuestSnapshot } from "./guest-rules.js";
 // so staff accounts, API keys, webhook addresses and guest notes in the Admin
 // snapshot never reach a tool.
 // Day counts and dates are worked out from these, so a time nobody can read stops here.
-const time = z.iso.datetime({ offset: true });
+const time = z.string().refine((value) => Number.isFinite(Date.parse(value)));
 
 const snapshotSchema = z.object({
   generated_at: time,

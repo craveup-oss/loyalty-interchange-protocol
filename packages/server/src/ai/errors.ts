@@ -30,6 +30,7 @@ export const AI_ERROR_MESSAGES = {
   refused: "The AI service declined to write this. Change your note and try again, or write the message yourself.",
   draft_rejected:
     "The draft had a blank, a link or a number that is not in this guest's details or your note, so it was thrown away. Try again, or use the standard message.",
+  usage_unavailable: "This request could not be counted toward your monthly limit, so nothing was sent. Try again in a moment.",
   monthly_limit: "You have reached this month's limit for AI requests. Raise the limit in Settings, or wait until next month.",
   timeout_out_of_range: "Set the timeout to a whole number of seconds from 5 to 600, or leave it empty.",
   guidance_too_long: "Keep the \"how we sound\" note under 2,000 characters.",

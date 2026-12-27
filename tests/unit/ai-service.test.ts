@@ -10,11 +10,10 @@ import {
   type AiKeySource,
   type AiService,
   type AiSettings,
-  type AiUsageEntry,
   type AiUsageSink,
   type GuestDraftRequest
 } from "@loyalty-interchange/server";
-import { hostedTransport, noNetwork, startFakeAi, type FakeAi, type FakeAiReply } from "./ai-fake-provider.js";
+import { RememberingUsage, hostedTransport, noNetwork, startFakeAi, type FakeAi, type FakeAiReply } from "./ai-fake-provider.js";
 
 const HOSTED = "https://ai.example.test";
 const KEY = "test-key-for-fake-server";
@@ -37,17 +36,6 @@ const guest: GuestDraftRequest = {
   reason: { kind: "owner_note", note: "Tell Marisol the patio is open again." },
   facts: { firstName: "Marisol", visitCount: 17, daysSinceLastVisit: 63 }
 };
-
-/** The usage sink phase 2 will back with storage. Here it only remembers what it was given. */
-class RememberingUsage implements AiUsageSink {
-  public readonly entries: AiUsageEntry[] = [];
-  public async record(entry: AiUsageEntry): Promise<void> {
-    this.entries.push(entry);
-  }
-  public async countSince(since: string): Promise<number> {
-    return this.entries.filter(({ at }) => at >= since).length;
-  }
-}
 
 /** The key store phase 2 will back with encrypted secrets: one key, kept with the scope it was entered for. */
 function keyFor(scope: string, key = KEY): AiKeySource & { asked: string[] } {
@@ -288,42 +276,70 @@ describe("AI service", () => {
     expect(server.requests).toHaveLength(0);
   });
 
-  it("fails rather than draft without being able to record the request", async () => {
-    const server = await startFakeAi(() => chat(draftText));
-    open.push(server);
-    const service = createAiService({
-      settings: { read: async () => ({ enabled: true, provider: "openai-compatible", address: `${HOSTED}/v1`, model: "house-model-1" }) },
-      keys: keyFor("openai-compatible|https://ai.example.test"),
-      usage: {
-        record: async () => {
-          throw new Error("disk full: Marisol");
-        },
-        countSince: async () => 0
-      },
-      transport: hostedTransport(HOSTED, server)
-    });
-    expect(await service.draftGuestMessage(guest)).toEqual({ ok: false, reason: "service_error", message: AI_ERROR_MESSAGES.service_error });
+  it("holds the monthly limit when ten drafts are asked for at once", async () => {
+    const { service, server, usage } = await setup(() => chat(draftText), { monthlyRequestLimit: 1 });
+    const results = await Promise.all(Array.from({ length: 10 }, () => service.draftGuestMessage(guest)));
+    expect(results.filter(({ ok }) => ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok && result.reason === "monthly_limit")).toHaveLength(9);
+    expect(server.requests).toHaveLength(1);
+    expect(usage.entries).toHaveLength(1);
+    expect(usage.open).toBe(0);
   });
 
-  it("writes one usage record per request even when the first write fails", async () => {
-    const server = await startFakeAi(() => chat(draftText));
-    open.push(server);
-    const attempts: AiUsageEntry[] = [];
-    const service = createAiService({
+  it("counts a second attempt and a connection test against the monthly limit", async () => {
+    const retry = await setup((index) => chat(index === 0 ? "not json at all" : draftText), { monthlyRequestLimit: 1 });
+    expect(await retry.service.draftGuestMessage(guest)).toMatchObject({ ok: false, reason: "monthly_limit" });
+    expect(retry.server.requests).toHaveLength(1);
+
+    const tested = await setup(() => chat({ reply: "OK" }), { monthlyRequestLimit: 1 });
+    expect((await tested.service.testConnection()).ok).toBe(true);
+    expect(await tested.service.draftGuestMessage(guest)).toMatchObject({ ok: false, reason: "monthly_limit" });
+    expect(await tested.service.testConnection()).toMatchObject({ ok: false, reason: "monthly_limit" });
+    expect(tested.server.requests).toHaveLength(1);
+  });
+
+  it("gives back a reservation for a request that was never sent", async () => {
+    const { service, usage } = await setup(() => chat(draftText), { model: "", monthlyRequestLimit: 1 });
+    expect(await service.draftGuestMessage(guest)).toMatchObject({ ok: false, reason: "no_model" });
+    expect(usage.open).toBe(0);
+    expect(usage.entries).toHaveLength(0);
+  });
+
+  function withUsage(usage: AiUsageSink, server: FakeAi, onUsageError?: () => void): AiService {
+    return createAiService({
       settings: { read: async () => ({ enabled: true, provider: "openai-compatible", address: `${HOSTED}/v1`, model: "house-model-1" }) },
       keys: keyFor("openai-compatible|https://ai.example.test"),
-      usage: {
-        record: async (entry) => {
-          attempts.push(entry);
-          if (attempts.length === 1) throw new Error("busy");
-        },
-        countSince: async () => 0
-      },
-      transport: hostedTransport(HOSTED, server)
+      usage,
+      transport: hostedTransport(HOSTED, server),
+      ...(onUsageError ? { onUsageError } : {})
     });
-    expect(await service.draftGuestMessage(guest)).toMatchObject({ ok: false, reason: "service_error" });
-    expect(attempts).toHaveLength(1);
-    expect(server.requests).toHaveLength(1);
+  }
+
+  it("sends nothing when the request cannot be counted, and does not blame the AI service", async () => {
+    const server = await startFakeAi(() => chat(draftText));
+    open.push(server);
+    const broken: AiUsageSink = { reserve: () => Promise.reject(new Error("disk full: Marisol")), settle: async () => undefined };
+    expect(await withUsage(broken, server).draftGuestMessage(guest)).toEqual({ ok: false, reason: "usage_unavailable", message: AI_ERROR_MESSAGES.usage_unavailable });
+    expect(AI_ERROR_MESSAGES.usage_unavailable).not.toContain("AI service");
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it("keeps a finished draft when writing down its outcome fails", async () => {
+    const server = await startFakeAi(() => chat(draftText));
+    open.push(server);
+    let told = 0;
+    const forgetful: AiUsageSink = { reserve: async () => "r1", settle: () => Promise.reject(new Error("busy: Marisol")) };
+    expect(await withUsage(forgetful, server, () => void (told += 1)).draftGuestMessage(guest)).toMatchObject({ ok: true, value: { subject: draftText.subject } });
+    expect(told).toBe(1);
+    const failing = await startFakeAi(() => ({ status: 429, body: {} }));
+    open.push(failing);
+    expect(await withUsage(forgetful, failing).draftGuestMessage(guest)).toMatchObject({ ok: false, reason: "rate_limited" });
+  });
+
+  it("leaves absurd token counts out of the record", async () => {
+    const { service, usage } = await setup(() => chat(draftText, { prompt_tokens: 9e15, completion_tokens: 10_000_001 }));
+    expect((await service.draftGuestMessage(guest)).ok).toBe(true);
+    expect(usage.entries).toMatchObject([{ inputTokens: "not_reported", outputTokens: "not_reported" }]);
   });
 
   it("tests the saved connection, or one the owner has typed but not saved, even while AI is off", async () => {

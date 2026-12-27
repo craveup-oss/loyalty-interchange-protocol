@@ -2,7 +2,16 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Type } from "@sinclair/typebox";
 import { afterEach, expect } from "vitest";
-import { AiError, sendAiRequest, type AiTransport } from "@loyalty-interchange/server";
+import {
+  AiError,
+  sendAiRequest,
+  type AiTransport,
+  type AiUsageCap,
+  type AiUsageEntry,
+  type AiUsageOutcome,
+  type AiUsageRequest,
+  type AiUsageSink
+} from "@loyalty-interchange/server";
 
 export interface FakeAiRequest {
   method: string;
@@ -150,4 +159,30 @@ export async function kindOf(run: Promise<unknown>): Promise<string> {
     return error instanceof AiError ? error.kind : `other: ${String(error)}`;
   }
   return "no error";
+}
+
+/**
+ * The usage store phase 2 will back with storage. `reserve` counts and adds in one step with
+ * nothing awaited in between, which is what makes the monthly limit hold.
+ */
+export class RememberingUsage implements AiUsageSink {
+  private readonly held = new Map<string, AiUsageRequest>();
+  public readonly entries: AiUsageEntry[] = [];
+  public constructor(private readonly already = 0) {}
+  public async reserve(request: AiUsageRequest, cap?: AiUsageCap): Promise<string | undefined> {
+    const counted = this.already + [...this.held.values(), ...this.entries].filter(({ at }) => cap !== undefined && at >= cap.since).length;
+    if (cap !== undefined && counted >= cap.limit) return undefined;
+    const id = `r${this.held.size + this.entries.length + 1}-${Math.random()}`;
+    this.held.set(id, request);
+    return id;
+  }
+  public async settle(reservation: string, outcome: AiUsageOutcome | "not_sent"): Promise<void> {
+    const request = this.held.get(reservation);
+    this.held.delete(reservation);
+    if (request !== undefined && outcome !== "not_sent") this.entries.push({ ...request, ...outcome });
+  }
+  /** Requests reserved and not settled yet. */
+  public get open(): number {
+    return this.held.size;
+  }
 }

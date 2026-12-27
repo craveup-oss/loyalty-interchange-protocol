@@ -9,10 +9,9 @@ import {
   findDailyNoteProblem,
   type AiProvider,
   type AiSettings,
-  type AiUsageEntry,
   type DailyNoteNumbers
 } from "@loyalty-interchange/server";
-import { KEY, chatAnswer, hostedTransport, noNetwork, useFakes, type FakeAi, type FakeAiReply } from "./ai-fake-provider.js";
+import { KEY, RememberingUsage, chatAnswer, hostedTransport, noNetwork, useFakes, type FakeAi, type FakeAiReply } from "./ai-fake-provider.js";
 
 const HOSTED = "https://ai.example.test";
 const fake = useFakes();
@@ -143,11 +142,12 @@ describe("daily note draft", () => {
 describe("daily note on Home", () => {
   const settings = (extra: Partial<AiSettings> = {}): AiSettings => ({ enabled: true, provider: "openai-compatible", address: `${HOSTED}/v1`, model: "house-model-1", dailyNoteWithAi: true, ...extra });
   function service(server: FakeAi | undefined, saved: AiSettings | undefined, already = 0) {
-    const entries: AiUsageEntry[] = [];
+    const usage = new RememberingUsage(already);
+    const { entries } = usage;
     const made = createAiService({
       settings: { read: async () => saved },
       keys: { read: async () => KEY },
-      usage: { record: async (entry) => void entries.push(entry), countSince: async () => already + entries.length },
+      usage,
       transport: server ? hostedTransport(HOSTED, server) : noNetwork,
       now: () => new Date("2026-12-27T08:00:00.000Z")
     });
@@ -196,7 +196,7 @@ describe("daily note on Home", () => {
     const broken = createAiService({
       settings: { read: () => Promise.reject(new Error("database is down")) },
       keys: { read: async () => KEY },
-      usage: { record: async () => undefined, countSince: async () => 0 },
+      usage: new RememberingUsage(),
       transport: noNetwork
     });
     expect(await broken.dailyNote({ numbers: up, builtIn })).toEqual({ text: builtIn, source: "built_in", reason: "service_error" });

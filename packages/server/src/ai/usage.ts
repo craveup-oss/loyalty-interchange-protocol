@@ -5,18 +5,18 @@ import type { AiAnswer, AiProvider, AiProviderKind, AiTokenCount } from "./types
 export const AI_TASKS = ["guest_draft", "daily_note", "connection_test"] as const;
 export type AiTask = (typeof AI_TASKS)[number];
 
-/**
- * One request to a provider. These are the only fields: there is nowhere to put a prompt,
- * a draft, a guest's name or anything else about a guest, so erasing a guest has nothing
- * to remove here. The model is the one the owner chose, never a name a provider sent back,
- * and the token counts are whole numbers or "not_reported".
- */
-export interface AiUsageEntry {
+/** What is known when a request is about to be sent. */
+export interface AiUsageRequest {
   /** When the request started, as an ISO timestamp. */
   at: string;
   task: AiTask;
   provider: AiProviderKind;
+  /** The model the owner chose, never a name a provider sent back. */
   model: string;
+}
+
+/** What is known once it has answered or failed. */
+export interface AiUsageOutcome {
   /** "not_reported" when the provider did not say. Never zero as a stand-in. */
   inputTokens: AiTokenCount;
   outputTokens: AiTokenCount;
@@ -24,14 +24,40 @@ export interface AiUsageEntry {
   ok: boolean;
 }
 
-/** Phase 2 implements this over storage. */
-export interface AiUsageSink {
-  record(entry: AiUsageEntry): Promise<void>;
-  /** How many requests were recorded at or after the given ISO timestamp. */
-  countSince(since: string): Promise<number>;
+/**
+ * One request to a provider. These are the only fields: there is nowhere to put a prompt,
+ * a draft, a guest's name or anything else about a guest, so erasing a guest has nothing
+ * to remove here.
+ */
+export type AiUsageEntry = AiUsageRequest & AiUsageOutcome;
+
+/** The owner's monthly limit: at most `limit` requests at or after `since`. */
+export interface AiUsageCap {
+  since: string;
+  limit: number;
 }
 
-/** Failures that happen before a request exists, so there is nothing to record. */
+/**
+ * Phase 2 implements this over storage. One reservation is made for every request sent to
+ * a provider: first attempts, second attempts and connection tests alike.
+ */
+export interface AiUsageSink {
+  /**
+   * In one atomic step (one transaction or one statement): count every reservation at or
+   * after `cap.since`, settled or not, and add this one only if the count is below
+   * `cap.limit`. Returns an id for the reservation, or undefined at the limit. With no cap
+   * it always adds. Counting first and adding afterwards would let requests made at the same
+   * moment all pass.
+   */
+  reserve(request: AiUsageRequest, cap: AiUsageCap | undefined): Promise<string | undefined>;
+  /**
+   * Completes a reservation with its outcome, or removes it for "not_sent". A reservation
+   * that is never settled still counts as one request.
+   */
+  settle(reservation: string, outcome: AiUsageOutcome | "not_sent"): Promise<void>;
+}
+
+/** Failures that happen before a request exists, so the reservation is given back. */
 const NEVER_SENT: ReadonlySet<AiErrorKind> = new Set(["no_model", "no_key", "no_address", "address_not_allowed", "local_off"]);
 
 /** The first instant of the calendar month, in UTC. */
@@ -39,23 +65,24 @@ export function aiMonthStart(now: Date): string {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
 }
 
-/**
- * Stops before a request when the month's limit is used up. Every recorded request counts:
- * drafts, daily notes, second attempts, failed requests and connection tests.
- */
-export async function assertAiMonthlyLimit(sink: AiUsageSink, limit: number | undefined, now: Date): Promise<void> {
-  if (limit === undefined || !Number.isFinite(limit) || limit < 0) return;
-  if ((await sink.countSince(aiMonthStart(now))) >= Math.floor(limit)) throw new AiError("monthly_limit");
-}
-
 export interface AiUsageRecording {
   task: AiTask;
   sink: AiUsageSink;
   now: () => Date;
+  /** Requests allowed per calendar month. Absent means no limit. */
+  monthlyLimit?: number | undefined;
+  /** Told, with no detail, when an outcome could not be written down. The request still counted. */
+  onSettleFailed?: (() => void) | undefined;
 }
 
-/** The same provider, with every request it makes written to the usage sink. */
-export function recordAiUsage(provider: AiProvider, { task, sink, now }: AiUsageRecording): AiProvider {
+/**
+ * The same provider, with every request reserved against the monthly limit before it is sent
+ * and settled afterwards. Nothing is sent when the reservation fails. A failure to settle
+ * changes nothing for the caller: the answer, or the provider's own failure, still comes back.
+ */
+export function recordAiUsage(provider: AiProvider, { task, sink, now, monthlyLimit, onSettleFailed }: AiUsageRecording): AiProvider {
+  const limited = monthlyLimit !== undefined && Number.isFinite(monthlyLimit) && monthlyLimit >= 0;
+  const settle = (reservation: string, outcome: AiUsageOutcome | "not_sent"): Promise<void> => sink.settle(reservation, outcome).catch(() => onSettleFailed?.());
   return {
     kind: provider.kind,
     model: provider.model,
@@ -64,11 +91,13 @@ export function recordAiUsage(provider: AiProvider, { task, sink, now }: AiUsage
     listModels: (options) => provider.listModels(options),
     async generate(request) {
       const started = now();
-      const entry = (inputTokens: AiTokenCount, outputTokens: AiTokenCount, ok: boolean): AiUsageEntry => ({
-        at: started.toISOString(),
-        task,
-        provider: provider.kind,
-        model: provider.model ?? "unknown",
+      const cap = limited ? { since: aiMonthStart(started), limit: Math.floor(monthlyLimit) } : undefined;
+      const asked = { at: started.toISOString(), task, provider: provider.kind, model: provider.model ?? "unknown" };
+      const reservation = await sink.reserve(asked, cap).catch(() => {
+        throw new AiError("usage_unavailable");
+      });
+      if (reservation === undefined) throw new AiError("monthly_limit");
+      const outcome = (inputTokens: AiTokenCount, outputTokens: AiTokenCount, ok: boolean): AiUsageOutcome => ({
         inputTokens,
         outputTokens,
         durationMs: Math.max(0, now().getTime() - started.getTime()),
@@ -78,12 +107,10 @@ export function recordAiUsage(provider: AiProvider, { task, sink, now }: AiUsage
       try {
         answer = await provider.generate(request);
       } catch (error) {
-        if (!(error instanceof AiError && NEVER_SENT.has(error.kind))) {
-          await sink.record(entry("not_reported", "not_reported", false));
-        }
+        await settle(reservation, error instanceof AiError && NEVER_SENT.has(error.kind) ? "not_sent" : outcome("not_reported", "not_reported", false));
         throw error;
       }
-      await sink.record(entry(answer.inputTokens, answer.outputTokens, true));
+      await settle(reservation, outcome(answer.inputTokens, answer.outputTokens, true));
       return answer;
     }
   };

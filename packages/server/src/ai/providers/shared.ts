@@ -18,9 +18,11 @@ export function textFrom(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** A provider that leaves the count out has not reported zero. */
+const MOST_TOKENS = 10_000_000;
+
+/** A provider that leaves the count out has not reported zero, and a count no request could reach is not believed. */
 export function tokenCount(value: unknown): AiTokenCount {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : "not_reported";
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MOST_TOKENS ? value : "not_reported";
 }
 
 export function endpoint(base: URL, path: string): URL {

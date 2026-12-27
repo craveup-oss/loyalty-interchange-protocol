@@ -6,7 +6,7 @@ import { createAiProvider, testAiConnection, type AiConnectionTest } from "./pro
 import { aiTestToSave } from "./settings.js";
 import { AI_PROVIDER_TRAITS } from "./traits.js";
 import type { AiCallOptions, AiConnectionSettings, AiKeySource, AiModelList, AiProvider, AiSavedTest, AiSettingsSource, AiTransport } from "./types.js";
-import { assertAiMonthlyLimit, recordAiUsage, type AiUsageSink } from "./usage.js";
+import { recordAiUsage, type AiTask, type AiUsageSink } from "./usage.js";
 
 export interface AiServiceDeps {
   settings: AiSettingsSource;
@@ -20,6 +20,8 @@ export interface AiServiceDeps {
   allowPrivateNetworks?: boolean;
   transport?: AiTransport;
   now?: () => Date;
+  /** Called, with no detail, when the outcome of a request could not be written down. For the server's own log. */
+  onUsageError?: () => void;
 }
 
 /** What the owner has typed in Settings but not saved yet, for "Test connection" and the model list. */
@@ -74,7 +76,9 @@ export interface AiService {
  * Ties the library to the settings, key and usage stores. It keeps no state of its own
  * and never logs; every method returns a result instead of throwing.
  */
-export function createAiService({ settings: source, keys, usage, allowPrivateNetworks = false, transport, now = () => new Date() }: AiServiceDeps): AiService {
+export function createAiService({ settings: source, keys, usage, allowPrivateNetworks = false, transport, now = () => new Date(), onUsageError }: AiServiceDeps): AiService {
+  const counted = (provider: AiProvider, task: AiTask, monthlyLimit: number | undefined): AiProvider =>
+    recordAiUsage(provider, { task, sink: usage, now, monthlyLimit, onSettleFailed: onUsageError });
   const providerFor = async (settings: AiConnectionSettings, typedKey?: string): Promise<AiProvider> => {
     // Checked before the key store is asked, so a refused address never reads a key.
     const unkeyed = createAiProvider(settings, { transport, allowPrivateNetworks });
@@ -93,8 +97,7 @@ export function createAiService({ settings: source, keys, usage, allowPrivateNet
       try {
         const settings = await source.read();
         if (settings?.enabled !== true) throw new AiError("off");
-        await assertAiMonthlyLimit(usage, settings.monthlyRequestLimit, now());
-        const provider = recordAiUsage(await providerFor(settings), { task: "guest_draft", sink: usage, now });
+        const provider = counted(await providerFor(settings), "guest_draft", settings.monthlyRequestLimit);
         const { restaurantName, tone, reason, facts } = input;
         const { guidanceOverride, onlyPromiseFromFacts, creativity } = settings;
         return { ok: true, value: await draftGuestMessage(provider, { restaurantName, tone, reason, facts, guidanceOverride, onlyPromiseFromFacts, creativity }, options) };
@@ -106,8 +109,7 @@ export function createAiService({ settings: source, keys, usage, allowPrivateNet
       try {
         const settings = await source.read();
         if (settings?.enabled !== true || settings.dailyNoteWithAi !== true) throw new AiError("off");
-        await assertAiMonthlyLimit(usage, settings.monthlyRequestLimit, now());
-        const provider = recordAiUsage(await providerFor(settings), { task: "daily_note", sink: usage, now });
+        const provider = counted(await providerFor(settings), "daily_note", settings.monthlyRequestLimit);
         return { text: await draftDailyNote(provider, numbers, { ...options, creativity: settings.creativity }), source: "ai" };
       } catch (error) {
         return { text: builtIn, source: "built_in", reason: aiFailure(error).reason };
@@ -123,7 +125,7 @@ export function createAiService({ settings: source, keys, usage, allowPrivateNet
       const started = now();
       let result: AiResult<AiConnectionTest>;
       try {
-        const provider = recordAiUsage(await providerFor(settings, candidate.apiKey), { task: "connection_test", sink: usage, now });
+        const provider = counted(await providerFor(settings, candidate.apiKey), "connection_test", (await source.read())?.monthlyRequestLimit);
         result = await testAiConnection(provider, { ...options, now: () => now().getTime() });
       } catch (error) {
         result = aiFailure(error);

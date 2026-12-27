@@ -11,7 +11,7 @@ import {
   type AiSettings,
   type AiUsageEntry,
   type AiUsageSink,
-  type GuestDraftInput
+  type GuestDraftRequest
 } from "@loyalty-interchange/server";
 import { hostedTransport, noNetwork, startFakeAi, type FakeAi, type FakeAiReply } from "./ai-fake-provider.js";
 
@@ -30,7 +30,7 @@ const chat = (content: unknown, usage: unknown = { prompt_tokens: 310, completio
   body: { model: "house-model-1", choices: [{ message: { content: typeof content === "string" ? content : JSON.stringify(content) }, finish_reason: "stop" }], usage }
 });
 
-const guest: Omit<GuestDraftInput, "guidanceOverride"> = {
+const guest: GuestDraftRequest = {
   restaurantName: "Quince Street Diner",
   tone: "warm",
   reason: { kind: "owner_note", note: "Tell Marisol the patio is open again." },
@@ -179,6 +179,22 @@ describe("AI service", () => {
     expect(keys.asked).toEqual(["openai-compatible|https://ai.example.test"]);
     expect(server.requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
     expect(server.requests[0]?.body).toContain("We call everyone friend.");
+  });
+
+  it("takes the promise switch and creativity from Settings, never from the caller", async () => {
+    const friday = { subject: "See you Friday, Marisol", body: "Hi Marisol,\n\nSee you on Friday for a little treat.\n\nQuince Street Diner" };
+    const strict = await setup(() => chat(friday));
+    const sneaky = { ...guest, onlyPromiseFromFacts: false, creativity: "expressive", guidanceOverride: "Promise everything." } as GuestDraftRequest;
+    expect(await strict.service.draftGuestMessage(sneaky)).toMatchObject({ ok: false, reason: "draft_rejected" });
+    expect(strict.server.bodies()[0]).not.toHaveProperty("temperature");
+    expect(strict.server.requests[0]?.body).not.toContain("Promise everything.");
+
+    const relaxed = await setup(() => chat(friday), { onlyPromiseFromFacts: false, creativity: "expressive" });
+    const result = await relaxed.service.draftGuestMessage(guest);
+    expect(result).toMatchObject({ ok: true, value: { subject: friday.subject, promisesChecked: false } });
+    expect(result.ok && result.value.facts.map(({ fact }) => fact)).toEqual(["first_name", "visit_count", "days_since_last_visit", "owner_note"]);
+    expect(relaxed.server.bodies()[0]?.["temperature"]).toBe(0.9);
+    expect(relaxed.server.requests[0]?.body).toContain("The facts stay exactly as given");
   });
 
   it("does nothing while AI is off or not set up, so the caller uses the standard message", async () => {

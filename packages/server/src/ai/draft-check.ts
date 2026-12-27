@@ -1,4 +1,7 @@
-import type { GuestDraftFacts, GuestMessageDraft } from "./guest-draft.js";
+import { ownerOfferIn, termsIn, type DraftTerms, type OwnerOffer } from "./draft-offer.js";
+import { LINK, MARKUP, PLACEHOLDER, READY_TALK, REWARD_TALK, plainText, readsAs, sentencesByParagraph, wholeName, wordsOf } from "./draft-terms.js";
+import { hasUnexpectedWord, looksEnglish } from "./draft-vocabulary.js";
+import type { GuestDraftFacts } from "./guest-draft.js";
 
 export const AI_GUEST_DRAFT_SUBJECT_LIMIT = 120;
 export const AI_GUEST_DRAFT_BODY_LIMIT = 1500;
@@ -6,79 +9,102 @@ export const AI_GUEST_DRAFT_BODY_LIMIT = 1500;
 export interface GuestDraftCheckContext {
   restaurantName: string;
   facts: GuestDraftFacts;
+  /** What the owner typed for this message, and nothing else. An offer made here is the owner's own. */
+  ownerNote?: string | undefined;
+  /** The owner's switch. On unless set to false. */
+  onlyPromiseFromFacts?: boolean | undefined;
 }
 
-const PLACEHOLDER =
-  /\{\{[^}]*\}\}|\$\{[^}]*\}|\{[A-Za-z_ ]{1,30}\}|\[[^\]\n]{1,40}\]|<[^>\n]{1,40}>|%[A-Za-z_]{2,}%|\b(?:FIRST_?NAME|GUEST_?NAME|NAME_HERE|TBD|XXX+)\b|_{3,}/;
-const MARKUP = /\*\*|__|`|^#{1,6}\s|\]\(/m;
-const LINK = /https?:\/\/|\bwww\.|\S@\S/i;
-const MONEY = /[$€£¥₩%]/;
-const NUMBER = /\d[\d,.]*/g;
-/** Everyday phrases that contain an offer or deadline word without meaning one. */
-const HARMLESS = /\b(?:feel free|count on us|treat yourself|until next time|until then|until we see you)\b/gi;
-const OFFER =
-  /\b(?:free|freebies?|complimentary|on the house|on us|our treat|treats?|discount\w*|coupons?|vouchers?|promo\w*|deals?|offers?|offering|bonus\w*|gift\w*|giveaways?|bogo|buy one|two for one|2 for 1|half|percent|per cent|cash ?back|credit|no charge|dollars?|bucks?|cents|money off|off (?:your|the|any|all|every|next)|sav(?:e|es|ing) (?:on|up|big|money)|savings|specials|special (?:for|offer|deal|price|menu|treat)|prices?|priced|pricing|cheap\w*|costs?|(?:double|triple|extra) (?:points?|stamps?|visits?))\b/i;
-const REWARD_TALK =
-  /\b(?:rewards?|earn(?:ed|ing|s)?|redeem\w*|claim\w*|unlock\w*|prizes?|perks?|loyalty|points|stamps?|punch card|waiting for you|(?:is|are|'s) (?:waiting|ready))\b|\d point\b/i;
-const READY_TALK = /\b(?:(?:is|are|'s) (?:waiting|ready)|waiting for you|redeem\w*|claim\w*|you(?:'ve| have) (?:earned|unlocked|won))\b/i;
-const WHEN =
-  /\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|tomorrow|tonight|this (?:week|weekend|month)|next (?:week|weekend|month)|expir\w*|deadline|valid (?:until|through|till|for)|until|ends? (?:on|soon|this|next)|limited[- ]time|today only|only today|last chance|while (?:supplies|stocks?) last|hurry|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? \d)/i;
-
-const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** The name as a whole word, so a short name cannot match inside another word. */
-const wholeName = (name: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, "giu");
-
-/**
- * The text with the restaurant's and the reward's name taken out, so that a name such as
- * "Free Coffee" is not mistaken for an offer. Both come from the owner. The guest's own
- * name is never taken out: it is the one value a guest controls.
- */
-function withoutNames(text: string, names: string[]): string {
-  return [...names]
-    .filter((name) => name !== "")
-    .sort((a, b) => b.length - a.length)
-    .reduce((rest, name) => rest.replace(wholeName(name), " "), text);
+export interface GuestDraftProblem {
+  /** What is wrong, in fixed words that can be sent back to the model. */
+  problem: string;
+  kind: "draft_rejected" | "offer_changed";
 }
 
-/** Whether a word or phrase would itself be read as an offer, a reward or a day. */
-export function readsAsOfferOrDay(text: string): boolean {
-  return MONEY.test(text) || OFFER.test(text) || REWARD_TALK.test(text) || WHEN.test(text);
+const rejected = (problem: string): GuestDraftProblem => ({ problem, kind: "draft_rejected" });
+const MARKER = "\u0000";
+
+/** Whether every number in the draft is one the facts or the owner's note gave, used as it was given. */
+function numbersHold(draft: DraftTerms, offer: OwnerOffer, facts: GuestDraftFacts): boolean {
+  const known = new Set([facts.visitCount, facts.daysSinceLastVisit, facts.reward?.remaining].filter((value) => value !== undefined).map(String));
+  const inNote = ({ value, next }: { value: string; next: string }): boolean => offer.numbers.some((given) => given.value === value && given.next === next);
+  return (
+    draft.amounts.every((amount) => offer.amounts.includes(amount)) &&
+    draft.numbers.every((number) => known.has(number.value) || inNote(number)) &&
+    draft.numberWords.every((value) => known.has(value) || offer.numberWords.includes(value))
+  );
 }
 
 /**
- * Checks a draft against the locked rules in code, because a prompt alone cannot be
- * trusted to hold. Returns what is wrong, in words that can be sent back to the model, or
- * nothing when the draft may be shown to the owner. It leans towards rejecting: a wrongly
- * rejected draft only means the standard message is used instead.
+ * Whether a sentence that names the reward or carries the owner's offer, or the sentence
+ * right after it, uses a word beyond everyday ones, the facts and the owner's note. That is
+ * how a second, invented item beside a real one is caught without a list of every dish.
  */
-export function findGuestDraftProblem(draft: GuestMessageDraft, { restaurantName, facts }: GuestDraftCheckContext): string | undefined {
+function namesSomethingElse(text: string, promiseWords: readonly string[], allowed: ReadonlySet<string>): boolean {
+  const carriesPromise = (sentence: string): boolean =>
+    sentence.includes(MARKER) || readsAs(REWARD_TALK, sentence) || promiseWords.some((word) => sentence.toLowerCase().includes(word));
+  return sentencesByParagraph(text).some((sentences) =>
+    sentences.some((sentence, index) => carriesPromise(sentence) && [sentence, sentences[index + 1] ?? ""].some((part) => hasUnexpectedWord(part, allowed)))
+  );
+}
+
+/**
+ * Checks a draft in code, because a prompt alone cannot be trusted to hold. Returns what is
+ * wrong, or nothing when the draft may be shown to the owner. It leans towards rejecting: a
+ * wrongly rejected draft only means the standard message is used instead.
+ *
+ * Whatever the owner's switch says, the text must be clean, every number and the reward
+ * must match the facts, and an offer from the owner's note must come through unchanged.
+ * With the switch on, the draft may also promise nothing of its own.
+ */
+export function findGuestDraftProblem(draft: { subject: string; body: string }, context: GuestDraftCheckContext): GuestDraftProblem | undefined {
+  const { restaurantName, facts } = context;
   const subject = draft.subject.trim();
   const body = draft.body.trim();
   if (subject === "" || body === "" || subject.includes("\n") || subject.length > AI_GUEST_DRAFT_SUBJECT_LIMIT || body.length > AI_GUEST_DRAFT_BODY_LIMIT) {
-    return "The subject must be one short line and the body must not be empty or long.";
+    return rejected("The subject must be one short line and the body must not be empty or long.");
   }
   const whole = `${subject}\n${body}`.replace(/[\u2018\u2019]/g, "'");
-  if (PLACEHOLDER.test(whole) || MARKUP.test(whole)) return "It left a placeholder or formatting marks in the text. Write plain finished text.";
-  if (LINK.test(whole)) return "It included a link or an address. Leave those out.";
+  if (PLACEHOLDER.test(whole) || MARKUP.test(whole)) return rejected("It left a placeholder or formatting marks in the text. Write plain finished text.");
+  if (LINK.test(whole)) return rejected("It included a link or an address. Leave those out.");
 
   const reward = facts.reward;
+  const ownerNames = [restaurantName, reward?.name ?? ""];
   const named = reward !== undefined && wholeName(reward.name).test(whole);
-  const text = withoutNames(whole, [restaurantName, reward?.name ?? ""]).replace(HARMLESS, " ");
+  const text = plainText(whole, ownerNames);
+  const said = termsIn(text);
+  const offer = ownerOfferIn(context.ownerNote ?? "", ownerNames);
 
-  const known = new Set([facts.visitCount, facts.daysSinceLastVisit, reward?.remaining].filter((value) => value !== undefined).map(String));
-  const numbers = (text.match(NUMBER) ?? []).map((found) => found.replace(/[.,]+$/, "").replace(/,/g, ""));
-  if (numbers.some((found) => !known.has(found))) return "It used a number that is not in the facts. Use only the numbers given.";
-  if (MONEY.test(text) || OFFER.test(text)) {
-    return "It mentioned a price, a discount, a free item or another offer that is not in the facts. Remove it.";
+  if (!numbersHold(said, offer, facts)) return rejected("It used a number, a price or a percentage that is not in the facts or the owner's note. Use only the ones given, exactly as given.");
+  if (readsAs(REWARD_TALK, text)) {
+    if (reward === undefined) return rejected("It talked about a reward, but the facts have none. Do not mention rewards.");
+    if (!named) return rejected("It talked about a reward without using the reward's exact name from the facts.");
   }
-  if (REWARD_TALK.test(text)) {
-    if (reward === undefined) return "It talked about a reward, but the facts have none. Do not mention rewards.";
-    if (!named) return "It talked about a reward without using the reward's exact name from the facts.";
+  if (reward !== undefined && reward.remaining > 0 && readsAs(READY_TALK, text)) {
+    return rejected("It said the reward is ready, but the facts say the guest has not reached it yet.");
   }
-  if (reward !== undefined && reward.remaining > 0 && READY_TALK.test(text)) {
-    return "It said the reward is ready, but the facts say the guest has not reached it yet.";
+
+  if (context.onlyPromiseFromFacts !== false) {
+    if (!looksEnglish(text)) return rejected("Write the email in English.");
+    if (said.strayMoney || said.offers.some((word) => !offer.offers.includes(word))) {
+      return rejected("It mentioned a price, a discount, a free item or another offer that is not in the facts or the owner's note. Remove it.");
+    }
+    if (said.days.some((day) => !offer.days.includes(day))) return rejected("It mentioned a day, a date or a deadline that is not in the facts or the owner's note. Remove it.");
+    const marked = plainText(reward === undefined ? whole : whole.replace(wholeName(reward.name), MARKER), [restaurantName]);
+    const allowed = new Set([...offer.words, ...wordsOf(facts.firstName ?? ""), ...wordsOf(reward?.unit ?? "")]);
+    if (namesSomethingElse(marked, [...offer.amounts, ...offer.offers, ...offer.days], allowed)) {
+      return rejected(
+        "It named something beside the reward or the offer that is not in the facts or the owner's note. In that sentence and the next, say only how close the guest is or that the reward is waiting, in plain everyday words."
+      );
+    }
   }
-  if (WHEN.test(text)) return "It mentioned a day, a date or a deadline that is not in the facts. Remove it.";
+
+  const missing = offer.mustAppear.filter((term) => ![...said.amounts, ...said.offers, ...said.days].includes(term));
+  if (missing.length > 0) {
+    return {
+      kind: "offer_changed",
+      problem: `It changed or left out the offer in the owner's note. Pass the offer on in the owner's own words, with the same amounts and days. Use these exactly: ${missing.join(", ")}.`
+    };
+  }
   return undefined;
 }

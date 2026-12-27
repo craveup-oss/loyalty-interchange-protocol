@@ -1,6 +1,8 @@
 export * from "./address.js";
 export * from "./data-flow.js";
 export * from "./draft-check.js";
+export * from "./draft-facts.js";
+export { readsAsOfferOrDay } from "./draft-terms.js";
 export * from "./errors.js";
 export * from "./guest-draft.js";
 export * from "./guidance.js";

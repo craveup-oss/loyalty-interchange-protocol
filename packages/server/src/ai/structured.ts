@@ -8,14 +8,18 @@ export interface AiObjectFormat<S extends TSchema> {
   schema: S;
 }
 
-export interface AiObjectOptions<T> {
-  /** A further check in code. Return what is wrong, in words the model can act on, or nothing. */
-  check?: (value: T) => string | undefined;
-  /** The failure to report when `check` still objects after the second answer. */
-  rejectedAs?: AiErrorKind;
+/** What a further check found: fixed words the model can act on, and the failure to report if it happens twice. */
+export interface AiObjectProblem {
+  problem: string;
+  kind: AiErrorKind;
 }
 
-type Judged<T> = { value: T } | { problem: string; kind: AiErrorKind };
+export interface AiObjectOptions<T> {
+  /** A further check in code. Its words must be our own, never the model's. */
+  check?: (value: T) => AiObjectProblem | undefined;
+}
+
+type Judged<T> = { value: T } | AiObjectProblem;
 
 function jsonFrom(text: string): unknown {
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(text.trim());
@@ -31,8 +35,7 @@ function judge<S extends TSchema>(answer: AiAnswer, schema: S, options: AiObject
     return { problem: "It was not valid JSON.", kind: "malformed" };
   }
   if (!Value.Check(schema, parsed)) return { problem: "It did not have exactly the fields asked for.", kind: "malformed" };
-  const problem = options.check?.(parsed);
-  return problem === undefined ? { value: parsed } : { problem, kind: options.rejectedAs ?? "malformed" };
+  return options.check?.(parsed) ?? { value: parsed };
 }
 
 /**

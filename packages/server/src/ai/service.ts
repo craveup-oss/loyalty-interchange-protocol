@@ -28,13 +28,18 @@ export interface AiConnectionCandidate {
   apiKey?: string;
 }
 
+export type GuestDraftRequest = Pick<GuestDraftInput, "restaurantName" | "tone" | "reason" | "facts">;
+
 export type AiTestOutcome = AiResult<AiConnectionTest> & { toSave?: AiSavedTest };
 
 export const AI_MODEL_LIST_FAILED = "Could not list the models.";
 
 export interface AiService {
-  /** A failed result means: use the standard message instead. */
-  draftGuestMessage(input: Omit<GuestDraftInput, "guidanceOverride">, options?: AiCallOptions): Promise<AiResult<GuestMessageDraft>>;
+  /**
+   * A failed result means: use the standard message instead. How the restaurant sounds, the
+   * promise switch and creativity come from Settings, not from the caller.
+   */
+  draftGuestMessage(input: GuestDraftRequest, options?: AiCallOptions): Promise<AiResult<GuestMessageDraft>>;
   /**
    * `toSave` is the record to keep as the last test result when the saved settings were
    * tested. It is absent when there was nothing to test.
@@ -69,7 +74,9 @@ export function createAiService({ settings: source, keys, usage, allowPrivateNet
         if (settings?.enabled !== true) throw new AiError("off");
         await assertAiMonthlyLimit(usage, settings.monthlyRequestLimit, now());
         const provider = recordAiUsage(await providerFor(settings), { task: "guest_draft", sink: usage, now });
-        return { ok: true, value: await draftGuestMessage(provider, { ...input, guidanceOverride: settings.guidanceOverride }, options) };
+        const { restaurantName, tone, reason, facts } = input;
+        const { guidanceOverride, onlyPromiseFromFacts, creativity } = settings;
+        return { ok: true, value: await draftGuestMessage(provider, { restaurantName, tone, reason, facts, guidanceOverride, onlyPromiseFromFacts, creativity }, options) };
       } catch (error) {
         return aiFailure(error);
       }

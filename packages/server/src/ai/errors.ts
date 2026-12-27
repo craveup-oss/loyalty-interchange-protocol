@@ -29,7 +29,8 @@ export const AI_ERROR_MESSAGES = {
   cut_off: "The answer was cut off before it finished. Try again, or pick a different model.",
   refused: "The AI service declined to write this. Change your note and try again, or write the message yourself.",
   draft_rejected:
-    "The draft mentioned something that is not in this guest's details, so it was thrown away. Try again, or use the standard message.",
+    "The draft said something that is not in this guest's details or your note, so it was thrown away. Try again, or use the standard message.",
+  offer_changed: "The draft changed or left out the offer in your note, so it was thrown away. Try again, or write the message yourself.",
   monthly_limit: "You have reached this month's limit for AI requests. Raise the limit in Settings, or wait until next month.",
   timeout_out_of_range: "Set the timeout to a whole number of seconds from 5 to 600, or leave it empty.",
   guidance_too_long: "Keep the \"how we sound\" note under 2,000 characters.",

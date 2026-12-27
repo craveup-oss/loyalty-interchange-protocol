@@ -56,7 +56,10 @@ export interface NumberFound {
 }
 
 const MONEY_SIGN = /[$€£¥₩₹]/;
-const MONEY_WORDS = ["euros", "euro", "dollars", "dollar", "bucks", "buck", "pounds", "pound", "pesos", "peso", "dólares", "dólar", "원", "유로", "달러", "엔"];
+const CURRENCY_CODES = ["eur", "usd", "gbp", "krw", "jpy", "cad", "aud", "mxn", "chf"];
+const MONEY_WORDS = [...CURRENCY_CODES, "euros", "euro", "dollars", "dollar", "bucks", "buck", "pounds", "pound", "pesos", "peso", "dólares", "dólar", "원", "만원", "천원", "유로", "달러", "엔"];
+/** A currency sign or code just before the number, as in "$9" and "EUR 41". */
+const MONEY_BEFORE = new RegExp(`(?:[$€£¥₩₹]|(?<![\\p{L}])(?:${CURRENCY_CODES.join("|")}))\\p{M}{0,4} ?$`, "iu");
 const PERCENT_WORDS = ["percent", "per cent", "pct", "por ciento", "pour cent", "prozent", "퍼센트"];
 const LETTER = /^[\p{L}\p{M}]$/u;
 const LATIN = /^[\p{Script=Latin} ]+$/u;
@@ -74,40 +77,38 @@ export function numbersIn(text: string): NumberFound[] {
     const rest = text.slice(index + found.length, index + found.length + 16).replace(/^\p{M}+/u, "").toLowerCase();
     const after = rest.startsWith(" ") ? rest.slice(1) : rest;
     const value = found.replace(/[.,](?=\d{3}(?!\d))/g, "").replace(",", ".");
-    if (/[$€£¥₩₹]\p{M}{0,4} ?$/u.test(before) || MONEY_SIGN.test(after[0] ?? "") || opensWith(after, MONEY_WORDS)) return { value, kind: "money" };
+    if (MONEY_BEFORE.test(before) || MONEY_SIGN.test(after[0] ?? "") || opensWith(after, MONEY_WORDS)) return { value, kind: "money" };
     return { value, kind: after.startsWith("%") || opensWith(after, PERCENT_WORDS) ? "percent" : "plain" };
   });
 }
 
-function isLink(token: string): boolean {
-  if (token.includes("://") || /^www\./i.test(token)) return true;
-  const at = token.indexOf("@");
-  if (at > 0 && token.indexOf(".", at) > at + 1 && !token.endsWith(".")) return true;
-  const slash = token.indexOf("/");
-  const host = slash === -1 ? token : token.slice(0, slash);
-  const labels = host.split(".");
-  const last = labels[labels.length - 1] ?? "";
-  if (labels.length < 2 || labels.some((label) => !/^[\p{L}\p{N}-]+$/u.test(label))) return false;
-  // "evil.example/x" in any script. Without a path, only a name written all in small plain letters, so "soon.See" is left alone.
-  return slash === -1 ? /^[a-z0-9.-]+$/.test(host) && /^[a-z]{2,24}$/.test(last) : slash < token.length - 1 && /^\p{L}{2,}$/u.test(last);
+const SCHEME_LINK = /[a-z][a-z0-9+.-]{0,15}:\/\/[^\s]+/giu;
+const DOTTED_NAME = /(?<![\p{L}\p{N}])(?:[\p{L}\p{N}-]+\.)+[a-z]{2,24}(?![\p{L}\p{N}-])/giu;
+const SENTENCE_START = /^[A-Z][a-z]+$/;
+
+/** One spelling for comparing: small letters, no scheme, no "www.", no closing punctuation or slash. */
+function sameLink(link: string): string {
+  return link
+    .toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+    .replace(/^www\./, "")
+    .replace(/[^\p{L}\p{N}]+$/u, "");
 }
 
-const WORD_CHARACTER = /^[\p{L}\p{N}]$/u;
-
-/** The token without the punctuation around it. A closing slash is kept: it is part of a link. */
-function bare(token: string): string {
-  let start = 0;
-  let end = token.length;
-  while (start < end && !WORD_CHARACTER.test(token[start] ?? "")) start += 1;
-  while (end > start && !WORD_CHARACTER.test(token[end - 1] ?? "") && token[end - 1] !== "/") end -= 1;
-  return token.slice(start, end);
-}
-
-/** Links, bare domains and email addresses, in small letters. Pass comparable text. */
+/**
+ * Links, bare domains and email addresses, found anywhere in the text. Pass comparable text.
+ * The rule: anything with "://", and any dotted name ending in 2 to 24 plain letters ("evil.com",
+ * "EVIL.COM", "a.b.co"), with whatever path follows it. A dotted name is left alone only when its
+ * last part is written like the start of a sentence, one capital then small letters ("soon.See"),
+ * and nothing marks it as an address: no "www.", no "@" before it and no "/", "?x", "#x" or ":80"
+ * after it. A number such as "7.30pm" never ends in plain letters, so it is never one.
+ */
 export function linksIn(text: string): string[] {
-  return text
-    .split(/\s+/)
-    .map(bare)
-    .filter(isLink)
-    .map((token) => token.toLowerCase());
+  const dotted = [...text.matchAll(DOTTED_NAME)].flatMap(({ 0: name, index }) => {
+    const after = text.slice(index + name.length);
+    const path = /^(?:\/|[?#](?=[^\s])|:\d)[^\s]*/u.exec(after)?.[0] ?? "";
+    const marked = path !== "" || /^www\./i.test(name) || text[index - 1] === "@";
+    return marked || !SENTENCE_START.test(name.slice(name.lastIndexOf(".") + 1)) ? [sameLink(name + path)] : [];
+  });
+  return [...new Set([...[...text.matchAll(SCHEME_LINK)].map(([link]) => sameLink(link)), ...dotted])];
 }

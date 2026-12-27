@@ -35,6 +35,7 @@ export const AI_ERROR_MESSAGES = {
   timeout_out_of_range: "Set the timeout to a whole number of seconds from 5 to 600, or leave it empty.",
   guidance_too_long: "Keep the \"how we sound\" note under 2,000 characters.",
   note_too_long: "Keep your note for this message under 500 characters.",
+  name_is_web_address: "Your restaurant's name reads as a web address, so a draft cannot be checked for links. Use the name without the address.",
   no_restaurant_name: "Add your restaurant's name before drafting a message."
 } as const;
 

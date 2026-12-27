@@ -12,7 +12,7 @@ import { body, closeModelsAfterEach, facts, good, input, kindOf, model, sent } f
 
 closeModelsAfterEach();
 
-const context = { restaurantName: "Harbor Noodle House", facts };
+const context = { restaurantName: "Harbor Noodle House", facts, otherRewardNames: [] as string[] };
 const withNote = (ownerNote: string) => ({ ...context, ownerNote });
 
 describe("draft check: ordinary drafts are accepted", () => {
@@ -25,6 +25,10 @@ describe("draft check: ordinary drafts are accepted", () => {
     ["English, a price from the note written another way", "Give them 5 dollars off", "Hi Dana, here is $5 off for you."],
     ["English, a date and a count from the note", "We reopen on March 9 with 3 new dishes", "Hi Dana, we reopen on March 9 with 3 new dishes."],
     ["English, a link the owner gave", "Ask them to book at harbor.example.test/book", "Hi Dana, book at harbor.example.test/book."],
+    ["English, the owner's link with another scheme, case and slash", "Book at https://www.Harbor.example.test/book/", "Hi Dana, book at harbor.example.test/book."],
+    ["English, times and sentence joins that look dotted", "We close at 7.30pm", "Hi Dana, see you soon.See you at ours before 7.30pm.Thanks, e.g. for coming."],
+    ["English, amounts with a currency code from the note", "Give them EUR 41 or 5 USD", "Hi Dana, here is 41 EUR, or USD 5."],
+    ["Korean, an amount in 만원 from the note", "3만원 할인해 주세요", "다나 님, 3만원 할인해 드립니다."],
     ["English, abbreviations and a missing space", "", "Hi Dana, we open at noon, not in the a.m. Come by St. Mark's soon.See you, and/or call us."],
     ["Korean, a day and a time from the note", "금요일 7시에 라이브 음악", "다나 님, 금요일 7시에 라이브 음악이 있습니다.\n\n꼭 들러 주세요."],
     ["Korean, an offer from the note", "무료 디저트를 드리세요", "다나 님, 무료 디저트를 즐기세요."],
@@ -40,7 +44,7 @@ describe("draft check: ordinary drafts are accepted", () => {
   });
 
   it("accepts the facts as numbers, and digits inside the owner's own names", () => {
-    const named = { restaurantName: "Cafe 21", facts: { ...facts, reward: { name: "2 for 1 Ramen", remaining: 1, unit: "visits" as const } } };
+    const named = { otherRewardNames: [], restaurantName: "Cafe 21", facts: { ...facts, reward: { name: "2 for 1 Ramen", remaining: 1, unit: "visits" as const } } };
     expect(findGuestDraftProblem(body("Hi Dana, 9 visits so far and 41 days since the last. 1 more for your 2 for 1 Ramen at Cafe 21."), named)).toBeUndefined();
   });
 });
@@ -62,6 +66,17 @@ describe("draft check: what code can decide is refused in any language", () => {
     ["English, an email address", "", "Hi Dana, write to hello@example.test"],
     ["English, a link other than the owner's", "Ask them to book at harbor.example.test/book", "Hi Dana, book at harbor.example.test/win."],
     ["English, a link that is only part of the owner's", "Ask them to book at harbor.example.test/book", "Hi Dana, book at bor.example.test/book or harbor.example.test/bo."],
+    ["a link that is only part of the note's", "See notexample.com/menu", "Hi Dana, see example.com."],
+    ["a capitalised domain", "", "Hi Dana, see Evil.com for more."],
+    ["a shouted domain", "", "Hi Dana, see EVIL.COM"],
+    ["a domain with a query", "", "Hi Dana, see Evil.Com?x"],
+    ["a domain with a port", "", "Hi Dana, see Evil.Com:8080"],
+    ["a domain in brackets", "", "Hi Dana, see (evil.com)"],
+    ["a domain after a colon", "", "Hi Dana, see:evil.com"],
+    ["an email address with a capitalised domain", "", "Hi Dana, write to hello@Example.Test"],
+    ["a currency code after a fact", "", "Hi Dana, here is 41 EUR."],
+    ["a currency code before a fact", "", "Hi Dana, here is EUR 41."],
+    ["an amount in 만원 that borrows a fact", "", "다나 님, 41만원을 드립니다."],
     ["a percentage split by a control character", "", "Hi Dana, take 41\u0007% off."],
     ["a percentage split by a variation selector", "", "Hi Dana, take 41\uFE0F% off."],
     ["a price split by a control character", "", "Hi Dana, here is $\u00079 off."],
@@ -92,7 +107,6 @@ describe("draft check: what code can decide is refused in any language", () => {
     expect(findGuestDraftProblem(body("Hi Dana, your Free Ramen is close."), others)?.kind).toBe("draft_rejected");
     expect(findGuestDraftProblem(body("Hi Dana, your Free Coffee is close. Vipers welcome."), others)).toBeUndefined();
     expect(findGuestDraftProblem(body("Hi Dana, your Free Ramen is close."), { ...others, ownerNote: "Tell them about the free ramen too" })).toBeUndefined();
-    expect(findGuestDraftProblem(body("Hi Dana, your Free Ramen is close."), context)).toBeUndefined();
   });
 
   it("refuses an overlong or empty draft before reading it", () => {
@@ -122,7 +136,7 @@ describe("draft check: words are only ever a notice", () => {
 });
 
 describe("guest draft result", () => {
-  const noted = (note: string, extra: Partial<GuestDraftInput> = {}): GuestDraftInput => ({ ...input, ...extra, reason: { kind: "owner_note", note } });
+  const noted = (note: string, extra: Partial<GuestDraftInput> = {}): typeof input => ({ ...input, ...extra, reason: { kind: "owner_note", note } });
 
   it("carries the same fixed sentence whether or not anything was noticed", async () => {
     const plain = await model(good);

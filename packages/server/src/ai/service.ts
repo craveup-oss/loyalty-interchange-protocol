@@ -33,7 +33,7 @@ export interface AiConnectionCandidate {
 
 export type GuestDraftRequest = Pick<GuestDraftInput, "restaurantName" | "tone" | "reason" | "facts"> & {
   /** The restaurant's other rewards, so a draft naming one this guest does not have is refused. Never sent to the model. */
-  otherRewardNames?: readonly string[] | undefined;
+  otherRewardNames: readonly string[];
 };
 
 export interface DailyNoteRequest {

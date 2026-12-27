@@ -264,6 +264,10 @@ describe("link-local and metadata addresses in other spellings", () => {
     "2002:a9fe:a9fe::1",
     "2002:6464:64c8::",
     "0:0:0:0:0:ffff:a9fe:a9fe",
+    "64:ff9b:1::808:808",
+    "64:ff9b:1:abcd::1",
+    "::ffff:0:169.254.169.254",
+    "::ffff:0:a9fe:a9fe",
     "fe80::1%eth0"
   ];
 
@@ -285,7 +289,7 @@ describe("link-local and metadata addresses in other spellings", () => {
 
   it("refuses a private address hidden inside a public-looking one while private networks are off", async () => {
     const named = new URL("https://ai.example.test/v1/models");
-    for (const address of ["64:ff9b::10.0.0.5", "2002:c0a8:114::1", "::10.0.0.5"]) {
+    for (const address of ["64:ff9b::10.0.0.5", "2002:c0a8:114::1", "::10.0.0.5", "::ffff:0:10.0.0.5"]) {
       await expect(resolveAiDestination("openai-compatible", named, { resolver: async () => [address] })).rejects.toMatchObject({ kind: "address_not_allowed" });
     }
     await expect(resolveAiDestination("openai-compatible", named, { resolver: async () => ["64:ff9b::808:808"] })).resolves.toEqual(["64:ff9b::808:808"]);

@@ -34,7 +34,8 @@ const guest: GuestDraftRequest = {
   restaurantName: "Quince Street Diner",
   tone: "warm",
   reason: { kind: "owner_note", note: "Tell Marisol the patio is open again." },
-  facts: { firstName: "Marisol", visitCount: 17, daysSinceLastVisit: 63 }
+  facts: { firstName: "Marisol", visitCount: 17, daysSinceLastVisit: 63 },
+  otherRewardNames: []
 };
 
 /** The key store phase 2 will back with encrypted secrets: one key, kept with the scope it was entered for. */
@@ -206,6 +207,9 @@ describe("AI service", () => {
     const { service, server } = await setup(() => chat(gold));
     expect(await service.draftGuestMessage({ ...guest, otherRewardNames: ["Gold Dinner"] })).toMatchObject({ ok: false, reason: "draft_rejected" });
     expect(JSON.stringify(server.bodies())).not.toContain("Gold Dinner");
+    const { otherRewardNames: _left, ...withoutRewards } = guest;
+    // @ts-expect-error A caller must say which other rewards exist, even when there are none.
+    void service.draftGuestMessage(withoutRewards).catch(() => undefined);
     expect((await service.draftGuestMessage(guest)).ok).toBe(true);
   });
 

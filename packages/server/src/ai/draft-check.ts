@@ -16,11 +16,8 @@ export interface GuestDraftCheckContext {
   facts: GuestDraftFacts;
   /** What the owner typed for this message, and nothing else. */
   ownerNote?: string | undefined;
-  /**
-   * The names of the restaurant's other rewards: the ones the facts do not show for this
-   * guest. Never sent to a model. Without them, no draft is refused for naming a reward.
-   */
-  otherRewardNames?: readonly string[] | undefined;
+  /** The names of the restaurant's other rewards: the ones the facts do not show for this guest. Never sent to a model. */
+  otherRewardNames: readonly string[];
 }
 
 const rejected = (problem: string): AiObjectProblem => ({ problem, kind: "draft_rejected" });
@@ -65,7 +62,7 @@ export function findGuestDraftProblem(draft: { subject: string; body: string }, 
     return rejected("It used a number, a price or a percentage that is not in the facts or the owner's note. Use only the ones given, exactly as given.");
   }
 
-  const others = (context.otherRewardNames ?? []).map(comparable).filter((name) => name.trim().length >= 3);
+  const others = context.otherRewardNames.map(comparable).filter((name) => name.trim().length >= 3);
   if (others.some((name) => wholeName(name).test(text) && !wholeName(name).test(note))) {
     return rejected("It named a reward that the facts do not show for this guest. Name only the reward in the facts.");
   }
@@ -107,6 +104,5 @@ export function guestDraftMentions(draft: { subject: string; body: string }, con
 }
 
 /** Whether a short piece of text from outside, such as a guest's first name, carries a link or offer wording. */
-export function carriesLinkOrOffer(text: string): boolean {
-  return linksIn(comparable(text)).length > 0 || mentionsIn(text).length > 0;
-}
+export const carriesLink = (text: string): boolean => linksIn(comparable(text)).length > 0;
+export const carriesLinkOrOffer = (text: string): boolean => carriesLink(text) || mentionsIn(text).length > 0;

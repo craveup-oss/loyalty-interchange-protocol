@@ -43,7 +43,7 @@ export async function kindOf(run: Promise<unknown>): Promise<string> {
 }
 
 export const facts: GuestDraftFacts = { firstName: "Dana", visitCount: 9, daysSinceLastVisit: 41, reward: { name: "Free Coffee", remaining: 1, unit: "visits" } };
-export const input: GuestDraftInput = { restaurantName: "Harbor Noodle House", tone: "warm", reason: { kind: "almost_at_reward" }, facts };
+export const input: GuestDraftInput & { otherRewardNames: readonly string[] } = { restaurantName: "Harbor Noodle House", tone: "warm", reason: { kind: "almost_at_reward" }, facts, otherRewardNames: [] };
 export const body = (text: string): { subject: string; body: string } => ({ subject: "Hello from Harbor Noodle House", body: text });
 export const good = {
   subject: "One visit to go, Dana",

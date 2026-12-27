@@ -58,11 +58,12 @@ function groupsOf(address: string): number[] | undefined {
   return [...left, ...Array<string>(gap).fill("0"), ...right].map((group) => Number.parseInt(group, 16));
 }
 
-/** The IPv4 address carried inside an IPv6 one: IPv4-mapped, IPv4-compatible, NAT64 (64:ff9b::/96) or 6to4 (2002::/16). */
+/** The IPv4 address carried inside an IPv6 one: IPv4-mapped, IPv4-translated (::ffff:0:0:0/96), IPv4-compatible, NAT64 (64:ff9b::/96) or 6to4 (2002::/16). */
 function embeddedIpv4(groups: readonly number[]): string | undefined {
   const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = groups;
   const ipv4 = (high: number, low: number): string => [high >> 8, high & 255, low >> 8, low & 255].join(".");
   if (g0 === 0x2002) return ipv4(g1, g2);
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0xffff && g5 === 0) return ipv4(g6, g7);
   if (g2 !== 0 || g3 !== 0 || g4 !== 0) return undefined;
   if (g0 === 0x64 && g1 === 0xff9b && g5 === 0) return ipv4(g6, g7);
   const unspecifiedOrLoopback = g5 === 0 && g6 === 0 && g7 <= 1;
@@ -89,7 +90,9 @@ export function isNeverAllowedAiAddress(address: string): boolean {
   if (groups === undefined) return false;
   const inside = embeddedIpv4(groups);
   if (inside !== undefined) return isNeverAllowedAiAddress(inside);
-  const first = groups[0] ?? 0;
+  const [first = 0, second = 0, third = 0] = groups;
+  // 64:ff9b:1::/48 is NAT64 for local use: where it leads is up to the network, so all of it is refused.
+  if (first === 0x64 && second === 0xff9b && third === 1) return true;
   return (first >= 0xfe80 && first <= 0xfebf) || METADATA_IPV6.has(groups.map((group) => group.toString(16)).join(":"));
 }
 

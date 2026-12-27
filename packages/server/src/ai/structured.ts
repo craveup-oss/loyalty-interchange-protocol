@@ -21,9 +21,14 @@ export interface AiObjectOptions<T> {
 
 type Judged<T> = { value: T } | AiObjectProblem;
 
-function jsonFrom(text: string): unknown {
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(text.trim());
-  return JSON.parse(fenced?.[1] ?? text) as unknown;
+const FENCE = "```";
+
+/** The JSON in an answer, with or without a code fence around it. No pattern is run on the text: an answer can be huge and hostile. */
+function jsonFrom(answer: string): unknown {
+  const text = answer.trim();
+  if (text.length < 2 * FENCE.length || !text.startsWith(FENCE) || !text.endsWith(FENCE)) return JSON.parse(text) as unknown;
+  const inside = text.slice(FENCE.length, -FENCE.length);
+  return JSON.parse(inside.startsWith("json") ? inside.slice(4) : inside) as unknown;
 }
 
 function judge<S extends TSchema>(answer: AiAnswer, schema: S, options: AiObjectOptions<Static<S>>): Judged<Static<S>> {

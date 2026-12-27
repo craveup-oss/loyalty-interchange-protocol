@@ -47,6 +47,14 @@ function textOf(content: unknown): string | undefined {
   return pieces.length === 0 ? undefined : pieces.join("");
 }
 
+/** Some local models write their thinking into the answer itself. Found by position, not by pattern: the answer can be huge. */
+function withoutThinking(text: string): string {
+  const answer = text.trimStart();
+  if (answer.slice(0, 7).toLowerCase() !== "<think>") return text;
+  const end = answer.toLowerCase().indexOf("</think>");
+  return end === -1 ? text : answer.slice(end + 8).trimStart();
+}
+
 function readAnswer(json: unknown): AiAnswer {
   const completion = objectFrom(json);
   const choice = objectFrom(listFrom(completion["choices"])[0]);
@@ -60,8 +68,7 @@ function readAnswer(json: unknown): AiAnswer {
   if (finish === "done" && text === undefined) throw new AiError("malformed");
   const usage = (typeof completion["usage"] === "object" && completion["usage"] !== null ? completion["usage"] : {}) as Json;
   return {
-    // Some local models write their thinking into the answer itself.
-    text: (text ?? "").replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, ""),
+    text: withoutThinking(text ?? ""),
     finish,
     inputTokens: tokenCount(usage["prompt_tokens"]),
     outputTokens: tokenCount(usage["completion_tokens"])

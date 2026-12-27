@@ -6,7 +6,9 @@
  * Formats checked against each app's own documentation on 2026-12-26:
  * - Claude Code, `claude mcp add`: https://code.claude.com/docs/en/mcp
  * - Claude Desktop, claude_desktop_config.json: https://modelcontextprotocol.io/docs/develop/connect-local-servers
- * - Cursor, ~/.cursor/mcp.json: https://cursor.com/docs/context/mcp
+ * - Cursor, ~/.cursor/mcp.json: https://cursor.com/docs/context/mcp, which that day
+ *   forwarded to https://docs.grok.com/build/agents-window/mcp. That page names the
+ *   app Grok Build and gives the same file and format.
  */
 import { MCP_VERSION } from "./version.js";
 
@@ -15,9 +17,14 @@ export const KEY_PLACEHOLDER = "PASTE-YOUR-KEY-HERE";
 const SERVER_NAME = "openregulars";
 const PACKAGE = "@loyalty-interchange/mcp";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
-// Anything else in a path could change the meaning of a pasted shell command.
+// Anything else in a host or path could change the meaning of a pasted shell command.
+const PLAIN_HOST = /^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:\d+)?$/;
 const PLAIN_PATH = /^[A-Za-z0-9._~/-]*$/;
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+
+// An address like http://[::1]:3210 is a pattern to some shells unless quoted.
+// The address check leaves nothing in a value that could end the quotes.
+const shellWord = (word: string) => /^[A-Za-z0-9._~:/=@-]+$/.test(word) ? word : `"${word}"`;
 
 export interface ConnectionSnippet {
   app: "claude-code" | "claude-desktop" | "cursor";
@@ -65,7 +72,7 @@ function baseUrlOf(serverUrl: string): { baseUrl: string; loopback: boolean } | 
   if (!["http:", "https:"].includes(url.protocol)) return unusable;
   // Admin pages live under /admin; the server itself is whatever comes before.
   const path = url.pathname.replace(/\/admin(\/.*)?$/, "").replace(/\/+$/, "");
-  if (!PLAIN_PATH.test(path)) return unusable;
+  if (!PLAIN_HOST.test(url.host) || !PLAIN_PATH.test(path)) return unusable;
   const loopback = LOOPBACK_HOSTS.has(url.hostname);
   if (!loopback && url.protocol !== "https:") {
     return { problem: "An assistant can only connect over https, unless OpenRegulars runs on the same computer. Put OpenRegulars behind an https address first." };
@@ -112,7 +119,7 @@ export function connectionHelp({ serverUrl, allowDrafts = false, version = MCP_V
         ],
         format: "shell",
         // Claude Code reads a server name placed right after --env as one more variable, so --transport comes between.
-        code: `claude mcp add ${Object.entries(env).map(([name, value]) => `--env ${name}=${value}`).join(" ")} --transport stdio --scope user ${SERVER_NAME} -- npx ${args.join(" ")}`,
+        code: `claude mcp add ${Object.entries(env).map(([name, value]) => `--env ${shellWord(`${name}=${value}`)}`).join(" ")} --transport stdio --scope user ${SERVER_NAME} -- npx ${args.join(" ")}`,
         keyKeptIn: "Claude Code keeps the key in the file .claude.json in your home folder on this computer.",
         documentation: "https://code.claude.com/docs/en/mcp"
       },

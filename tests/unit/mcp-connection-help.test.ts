@@ -37,6 +37,15 @@ describe("connection help for the Settings page", () => {
     );
   });
 
+  it("keeps a plain address with a port or a name outside English as it is", () => {
+    expect(connectionHelp({ serverUrl: "https://café.example.test:8443/loyalty/admin" }).serverUrl).toBe("https://xn--caf-dma.example.test:8443/loyalty");
+  });
+
+  it("quotes an address a shell would otherwise read as a pattern", () => {
+    const [claudeCode] = connectionHelp({ serverUrl: "http://[::1]:4100/admin/" }).snippets;
+    expect(claudeCode!.code).toContain('--env "LIP_BASE_URL=http://[::1]:4100" --env LIP_API_KEY=');
+  });
+
   it("writes the same server entry for Claude Desktop and Cursor, each for its own file", () => {
     const [, desktop, cursor] = connectionHelp({ serverUrl: SERVER }).snippets;
     for (const snippet of [desktop!, cursor!]) {
@@ -96,7 +105,13 @@ describe("connection help for the Settings page", () => {
     ["not an address", /address/],
     ["ftp://loyalty.example.test", /address/],
     ["http://loyalty.example.test", /https/],
-    ["https://loyalty.example.test/it's $HOME", /address/]
+    ["https://loyalty.example.test/it's $HOME", /address/],
+    ["https://loyalty$(id).example.test", /address/],
+    ["https://loyalty`id`.example.test", /address/],
+    ["https://a;b.example.test", /address/],
+    ["https://a&b.example.test", /address/],
+    ["https://a'b.example.test", /address/],
+    ["https://a\"b.example.test", /address/]
   ])("explains what is wrong with %j instead of writing a snippet", (serverUrl, problem) => {
     const help = connectionHelp({ serverUrl });
     expect(help.problem).toMatch(problem);

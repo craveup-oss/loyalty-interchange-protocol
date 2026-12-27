@@ -137,9 +137,9 @@ default: at most once a day, on a day when Admin is used, the server asks
 GitHub for the latest release of `craveup-oss/openregulars`. The request
 carries nothing about the owner or the install. On a new install it cannot run
 until 24 hours after an owner or admin first opens Settings, so it can be
-switched off before it has ever run. **Check for updates** asks straight away.
-When a newer version is out, the sidebar says so until someone presses
-**Not now**. [Privacy and optional telemetry](telemetry.md#update-check) has
+switched off before it has ever run. **Check for updates** asks straight away,
+unless GitHub was asked less than a minute ago. When a newer version is out,
+the sidebar says so until someone presses **Not now**. [Privacy and optional telemetry](telemetry.md#update-check) has
 the exact request.
 
 Settings are read with `GET /admin/api/v1/settings` and saved one section at a

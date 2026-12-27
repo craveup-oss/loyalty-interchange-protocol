@@ -65,11 +65,13 @@ and About shows the switch as off and fixed. The owner's own choice is kept, so
 removing the variable restores it. Any value other than `true` or `false` stops
 the server at startup with a message.
 
-**What is kept.** The latest version number, the time of the check, and a link
+**What is kept.** The latest version number, the time of that check, and a link
 to that version's release notes, built from the version number rather than
-taken from GitHub's answer. They are stored with the other settings and used to
-say that a newer version is out, in About and in a sidebar notice with
-**Not now**.
+taken from GitHub's answer. They are used to say that a newer version is out,
+in About and in a sidebar notice with **Not now**. Two more times are kept to
+decide when the next request may go out: when GitHub was last asked, and when
+an owner or admin first opened Settings. All of it is stored with the other
+settings.
 
 ## Landing analytics
 

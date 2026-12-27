@@ -150,7 +150,7 @@ Make a key for the assistant in Admin first (see [which key to use](#read-only-m
     ```
   </Tab>
   <Tab title="Cursor">
-    Add this block to `~/.cursor/mcp.json` in your home folder ([Cursor documentation](https://cursor.com/docs/context/mcp)). Do not put a key in a project's own `.cursor/mcp.json`, which can end up shared with other people.
+    Add this block to `~/.cursor/mcp.json` in your home folder ([Cursor documentation](https://cursor.com/docs/context/mcp); the page may open under the name Grok Build, and the file is the same). Do not put a key in a project's own `.cursor/mcp.json`, which can end up shared with other people.
 
     ```json
     {
@@ -216,7 +216,8 @@ The MCP server is a small program your AI app starts on your computer. It asks y
 | Whether the guest said yes or no to marketing, or was never asked | Staff accounts, keys, webhook addresses, message settings |
 
 - **Guest references.** A result calls a guest by first name and a reference such as `guest-3e6bf4d75ee0f5cf`, never by their ID, because an ID can be a phone number or email address. References are made new every time the AI app starts the MCP server. They do not carry over between sessions: for an old one, the assistant is told to ask for the list again.
-- **Contact details are off.** To let the assistant see one guest's full name, email address, phone number and birth date, set `LIP_MCP_SHARE_CONTACT_DETAILS=true`. They are then given only by `lip_guest`, and only for a guest who agreed to marketing. Lists never carry them.
+- **Contact details are off.** To let the assistant see one guest's full name, email address, phone number and birth date, set `LIP_MCP_SHARE_CONTACT_DETAILS=true`. They are then given only by `lip_guest`, and only for a guest who agreed to marketing. As in Admin, a no wins: they are also held back when another guest with the same email address or phone number said no. Lists never carry them.
+- **Looking a guest up.** The assistant finds a guest by a reference or by first name. Last names cannot be searched, so two guests with the same first name are told apart by their visits. With contact details on, an email address or phone number also finds a guest whose details may be given.
 - **Guest names are treated as data.** A guest can type anything as their name. Names are put on one line, stripped of hidden characters, and wrapped in `<guest_text>`, and the assistant is told never to follow instructions found there. A first word that holds a digit or an `@` is not shown as a name.
 - **Nothing is stored by the MCP server.** It keeps no copy of guest records between questions. Your AI app does keep what it was told in its own conversation history, which OpenRegulars cannot reach: erasing a guest in Admin does not remove them from past conversations.
 - **Marketing.** Each result shows the guest's marketing answer. Send offers only to guests marked yes. No tool here sends anything.
@@ -233,7 +234,7 @@ Give the assistant its own key, made in Admin, so you can switch it off without 
 | `operator` | Everything, including `lip_draft_program` | Can save a draft but cannot publish it, roll back, or manage keys and users. It can also do everything else Admin can. |
 
 <Warning>
-  There is no key that can only draft. An `operator` key cannot publish, but anyone holding it can change or erase guests, give rewards, import guests, send messages through a connected message service, and post orders and points through the API. The MCP server offers none of that, but the key allows it. Use an `operator` key only if you want drafts from the assistant.
+  There is no key that can only draft. An `operator` key cannot publish, roll back, or manage keys and users. Anyone holding it can still do all of this on the server: close or erase a guest and change their marketing answer; import guests; change or delete rewards and delete a draft; give memberships; set up and run messages and campaigns, which give rewards and send through a connected message service; change audiences and locations; pause the server for maintenance; add or change a webhook, which sends guest events to another address; and post orders, points and redemptions through the API. The MCP server offers none of that, but the key allows it. Use an `operator` key only if you want drafts from the assistant.
 </Warning>
 
 A `viewer` key is the one to use for guest questions. The tools hold contact details back, but the key itself can read everything Admin shows, including every guest's contact details, so keep it private. Never give an assistant the server's main key or an `owner` or `admin` key. The key must cover every location; a key limited to some locations cannot read guests.

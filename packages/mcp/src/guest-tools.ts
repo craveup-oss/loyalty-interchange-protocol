@@ -63,11 +63,25 @@ export function worthALook(summary: GuestSummary, options: GuestToolOptions, kin
   ].join("\n");
 }
 
-function contactLines(guest: GuestFacts, { shareContactDetails }: GuestToolOptions): string[] {
+const emailKey = (value: string | undefined) => value?.trim().toLowerCase() || undefined;
+const phoneKey = (value: string | undefined) => value?.replace(/\D/g, "") || undefined;
+const shares = (mine: string | undefined, theirs: string | undefined) => mine !== undefined && mine === theirs;
+
+/**
+ * Why a guest's contact details stay out of a result, if they do. As in Admin,
+ * a no wins: also a no from another guest at the same address or number.
+ */
+function heldBack(guest: GuestFacts, { guests }: GuestSummary): string | undefined {
+  if (guest.status === "closed" || guest.marketingConsent !== true) return "This guest has not agreed to marketing messages.";
+  const saidNo = guests.some((other) => other.marketingConsent === false
+    && (shares(emailKey(guest.email), emailKey(other.email)) || shares(phoneKey(guest.phone), phoneKey(other.phone))));
+  return saidNo ? "Another guest with the same email address or phone number said no to marketing messages." : undefined;
+}
+
+function contactLines(guest: GuestFacts, summary: GuestSummary, { shareContactDetails }: GuestToolOptions): string[] {
   if (!shareContactDetails) return ["Contact details: not shared. The owner can turn them on for the assistant."];
-  if (guest.status === "closed" || guest.marketingConsent !== true) {
-    return ["Contact details: held back. This guest has not agreed to marketing messages. The owner can see them in Admin."];
-  }
+  const reason = heldBack(guest, summary);
+  if (reason) return [`Contact details: held back. ${reason} The owner can see them in Admin.`];
   const written = (value: string | undefined) => value ? guestText(value) : "none on record";
   return [
     `Full name: ${written(guest.name)}`,
@@ -98,19 +112,22 @@ function describeGuest(guest: GuestFacts, summary: GuestSummary, options: GuestT
     ...(visits.length > 0
       ? [`Recent visits, newest first: ${visits.slice(-VISITS_SHOWN).reverse().map(({ at, earned }) => `${dateOf(new Date(at))} (earned ${amountOf(earned, balance.unit)})`).join("; ")}.`]
       : []),
-    ...contactLines(guest, options)
+    ...contactLines(guest, summary, options)
   ].join("\n");
 }
 
 export function oneGuest(summary: GuestSummary, query: string, options: GuestToolOptions): string {
   const wanted = query.trim().toLowerCase();
-  const none = "No guest matches that reference or name. For guests worth a look, call lip_guests_worth_a_look.";
+  const none = "No guest matches that reference or first name. For guests worth a look, call lip_guests_worth_a_look.";
   if (!wanted) return none;
   const byReference = isGuestRef(wanted);
-  // Email and phone are only present when the owner turned contact details on.
-  const found = summary.guests.filter(({ memberId, name, email, phone }) => byReference
-    ? options.refs.refFor(memberId) === wanted
-    : name?.toLowerCase().includes(wanted) || [email, phone].some((value) => value?.toLowerCase() === wanted));
+  // Only what a result may show can be searched, so a search cannot test a last name or a held-back address.
+  const firstWord = inert(wanted).split(" ")[0] ?? "";
+  const byContact = (guest: GuestFacts) => options.shareContactDetails && !heldBack(guest, summary)
+    && (shares(emailKey(wanted), emailKey(guest.email)) || shares(phoneKey(wanted), phoneKey(guest.phone)));
+  const found = summary.guests.filter((guest) => byReference
+    ? options.refs.refFor(guest.memberId) === wanted
+    : (firstWord !== "" && firstNameOf(guest.name)?.toLowerCase().includes(firstWord)) || byContact(guest));
   if (byReference && found.length === 0) {
     return "That guest reference is not from this session. References are made new each time the assistant connects. Ask for the list again with lip_guests_worth_a_look, or look the guest up by name.";
   }
@@ -120,7 +137,7 @@ export function oneGuest(summary: GuestSummary, query: string, options: GuestToo
     `${GUEST_TEXT_NOTICE}\n`,
     `${found.length} guests match. Which one?`,
     ...found.slice(0, MATCHES_SHOWN).map((guest) => `- ${labelOf(guest, options)}, ${count(guest.visits.length, "visit", "visits")}`),
-    ...(found.length > MATCHES_SHOWN ? [`and ${found.length - MATCHES_SHOWN} more. Try a longer name.`] : []),
+    ...(found.length > MATCHES_SHOWN ? [`and ${found.length - MATCHES_SHOWN} more.`] : []),
     "Call lip_guest again with one reference."
   ].join("\n");
 }
@@ -166,7 +183,7 @@ export function registerGuestTools(server: McpServer, options: GuestToolOptions,
     {
       description: `Show one guest's visits, reward progress and marketing answer, as Admin Members does. Read-only. Gives the first name and a reference that works until the assistant reconnects, never the guest's ID. Email address, phone number and birth date are left out unless the restaurant owner turned them on for the assistant, and then only for guests who agreed to marketing. ${WHERE_RESULTS_GO}`,
       inputSchema: z.object({
-        guest: z.string().max(200).describe("A reference from lip_guests_worth_a_look, or a name")
+        guest: z.string().max(200).describe("A reference from lip_guests_worth_a_look, or a first name")
       }),
       annotations: { readOnlyHint: true }
     },

@@ -258,9 +258,9 @@ quit Claude Desktop completely, and open it again
 ([Claude Desktop documentation](https://modelcontextprotocol.io/docs/develop/connect-local-servers)).
 
 **Cursor.** Add the same block to `~/.cursor/mcp.json` in your home folder
-([Cursor documentation](https://cursor.com/docs/context/mcp)). Do not put a key
-in a project's own `.cursor/mcp.json`, which can end up shared with other
-people.
+([Cursor documentation](https://cursor.com/docs/context/mcp); the page may
+open under the name Grok Build, and the file is the same). Do not put a key in
+a project's own `.cursor/mcp.json`, which can end up shared with other people.
 
 ```json
 {
@@ -332,7 +332,13 @@ its model.
 - **Contact details are off.** To let the assistant see one guest's full name,
   email address, phone number and birth date, set
   `LIP_MCP_SHARE_CONTACT_DETAILS=true`. They are then given only by `lip_guest`,
-  and only for a guest who agreed to marketing. Lists never carry them.
+  and only for a guest who agreed to marketing. As in Admin, a no wins: they
+  are also held back when another guest with the same email address or phone
+  number said no. Lists never carry them.
+- **Looking a guest up.** The assistant finds a guest by a reference or by
+  first name. Last names cannot be searched, so two guests with the same first
+  name are told apart by their visits. With contact details on, an email
+  address or phone number also finds a guest whose details may be given.
 - **Guest names are treated as data.** A guest can type anything as their name.
   Names are put on one line, stripped of hidden characters, and wrapped in
   `<guest_text>`, and the assistant is told never to follow instructions found
@@ -366,10 +372,15 @@ Two things to know before choosing:
   contact details back, but the key itself can read everything Admin shows,
   including every guest's contact details, so keep it private.
 - **There is no key that can only draft.** An `operator` key cannot publish,
-  but anyone holding it can change or erase guests, give rewards, import
-  guests, send messages through a connected message service, and post orders
-  and points through the API. The MCP server offers none of that, but the key
-  allows it. Use an `operator` key only if you want drafts from the assistant.
+  roll back, or manage keys and users. Anyone holding it can still do all of
+  this on the server: close or erase a guest and change their marketing
+  answer; import guests; change or delete rewards and delete a draft; give
+  memberships; set up and run messages and campaigns, which give rewards and
+  send through a connected message service; change audiences and locations;
+  pause the server for maintenance; add or change a webhook, which sends guest
+  events to another address; and post orders, points and redemptions through
+  the API. The MCP server offers none of that, but the key allows it. Use an
+  `operator` key only if you want drafts from the assistant.
 
 Never give an assistant the server's main key or an `owner` or `admin` key.
 The key must cover every location; a key limited to some locations cannot read

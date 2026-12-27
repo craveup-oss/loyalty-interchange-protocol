@@ -25,7 +25,8 @@ name, visit facts, reward progress and the guest's marketing answer. A guest is
 called by a reference that lasts until the AI app restarts the server, never by
 their ID. Email address, phone number and birth date stay out unless you set
 `LIP_MCP_SHARE_CONTACT_DETAILS=true`, and then come only from `lip_guest` for a
-guest who agreed to marketing.
+guest who agreed to marketing, when nobody at the same address or number said
+no. A guest is looked up by reference or first name.
 
 ## Program tools
 

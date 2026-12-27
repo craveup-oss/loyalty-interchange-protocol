@@ -63,14 +63,16 @@ describe("asking an assistant about guests", () => {
     expect(await tool("lip_guest", { guest: referenceOf("ben-walsh") })).toContain("Marketing messages: not asked.");
   });
 
-  it("finds a guest by name, and asks which one when the name is shared", async () => {
+  it("finds a guest by first name, and asks which one when the name is shared", async () => {
     const { tool } = await assistant();
     expect(await tool("lip_guest", { guest: "luis" })).toContain(`(reference ${referenceOf("luis-martinez")})`);
-    expect(await tool("lip_guest", { guest: " Maya Chen " })).toContain("Visits: 9.");
-    const both = await tool("lip_guest", { guest: "Maya" });
-    expect(both).toContain("2 guests match");
-    expect(both.match(REFERENCE)).toEqual([referenceOf("maya-chen"), referenceOf("maya-okafor")]);
-    expect(both).not.toContain("Visits:");
+    for (const shared of ["Maya", " Maya Chen "]) {
+      const both = await tool("lip_guest", { guest: shared });
+      expect(both).toContain("2 guests match");
+      expect(both.match(REFERENCE)).toEqual([referenceOf("maya-chen"), referenceOf("maya-okafor")]);
+      expect(both).not.toContain("Visits:");
+    }
+    expect(await tool("lip_guest", { guest: "Chen" })).toContain("No guest matches");
     expect(await tool("lip_guest", { guest: "nobody-here" })).toContain("No guest matches");
     expect(await tool("lip_guest", { guest: "   " })).toContain("No guest matches");
   });

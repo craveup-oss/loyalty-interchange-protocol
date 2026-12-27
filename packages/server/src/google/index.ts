@@ -6,3 +6,4 @@ export * from "./redirect-uri.js";
 export * from "./signing.js";
 export * from "./mime.js";
 export * from "./unsubscribe.js";
+export * from "./send-log.js";

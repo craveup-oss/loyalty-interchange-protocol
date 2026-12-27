@@ -20,6 +20,12 @@ pipeline with provenance attestations.
 The workflow stores no npm token. GitHub proves its identity to npm for each
 package, and npm returns a short-lived credential.
 
+Only jobs that use the `npm` environment can publish. The `build` job installs
+dependencies, runs tests, and packs the packages without that environment. The
+`publish` job uploads the packed files and runs no dependency code. Never add
+the `npm` environment to a job that runs `npm ci` or repository scripts. This
+does not protect against a compromised build tool changing the packed files.
+
 ## Verify without publishing
 
 Run the **Publish npm packages** workflow manually with `dry_run` enabled, or:
@@ -111,7 +117,7 @@ proof before this manifest contract changes.
 Bump changed package versions and internal dependency ranges together, then
 publish a GitHub release. The release workflow verifies the repository and
 publishes each package after the ones it depends on, and skips any version
-already published. Rerun a failed job to finish a partial publish.
+already published. Rerun failed jobs to finish a partial publish.
 
 The immutable GitHub `v0.2.0` release exists, but its two publish attempts
 stopped at the first npm package because the `npm` environment supplied no

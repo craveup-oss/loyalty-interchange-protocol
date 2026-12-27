@@ -50,8 +50,8 @@ support is contractual and separate.
    move or recreate the existing `v0.2.0` tag to repair its incomplete npm
    publication.
 
-The release job asks npm for a publishing credential for every package before
-installing dependencies or building artifacts. Dry runs perform the same check.
+The first release job asks npm for a publishing credential for every package
+before installing dependencies or building artifacts. Dry runs perform the same check.
 A missing or expired trusted publisher fails it. Fix the package's trusted
 publisher on npm rather than bypassing the check or moving an existing tag. The
 check may not notice a trusted publisher that only allows staged publishing, so

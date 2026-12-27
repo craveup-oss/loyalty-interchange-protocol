@@ -179,7 +179,8 @@ describe("the owner's own offer", () => {
     "No need to promise 10% off.",
     "No need to wait for 10% off.",
     "Don't wait for 10% off.",
-    "That is why not offering 10% off is right for us."
+    "That is why not offering 10% off is right for us.",
+    "Here is why not to offer 10% off."
   ])("reads \"%s\" as ruling the offer out: no permission, and nothing the draft must carry", (text) => {
     const note = withNote(text);
     expect(findGuestDraftProblem(body("Hi Dana, it has been 41 days. We would love to see you."), note)).toBeUndefined();

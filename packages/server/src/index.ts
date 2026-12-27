@@ -17,3 +17,4 @@ export * from "./webhook-outbox.js";
 export * from "./webhook-history.js";
 export * from "./webhook-subscriptions.js";
 export * from "./webhooks.js";
+export * from "./backups/index.js";

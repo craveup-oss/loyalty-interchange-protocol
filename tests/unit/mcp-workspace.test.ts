@@ -38,6 +38,16 @@ afterAll(async () => {
   await running.close();
 });
 
+describe("the workspace address", () => {
+  it("is refused when it holds a password, without repeating it", () => {
+    for (const address of ["http://owner:hunter2@127.0.0.1:3210", "https://hunter2@loyalty.example.test"]) {
+      const connect = () => workspaceConnection({ LIP_BASE_URL: address, LIP_API_KEY: "key" });
+      expect(connect).toThrow(/LIP_BASE_URL must not hold a user name or password/);
+      expect(connect).not.toThrow(/hunter2/);
+    }
+  });
+});
+
 describe("operating a workspace through MCP", () => {
   it("drafts from plain answers but leaves the live program alone", async () => {
     expect(await tool("lip_workspace_status")).toContain("6 (built-in samples)");

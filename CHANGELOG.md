@@ -70,6 +70,16 @@
   note for Home is written from three totals and nothing about any guest.
   Nothing in Admin uses the library yet, and it sends nothing until an owner
   switches it on.
+- Ask an AI assistant about your guests. The MCP server adds three read-only
+  tools that use the same rules as Admin: `lip_guests_worth_a_look`, `lip_guest`,
+  and `lip_week_summary`. Results give a first name, visit facts, reward progress
+  and the marketing answer, and call a guest by a reference that lasts one
+  session, never by their ID. Email address, phone number and birth date stay
+  out unless you set `LIP_MCP_SHARE_CONTACT_DETAILS=true`.
+- Add `LIP_MCP_READ_ONLY=true` to hide every MCP tool that writes, and document
+  which key role to give an assistant. `@loyalty-interchange/mcp` also exports
+  `connectionHelp`, with setup for Claude Code, Claude Desktop and Cursor, and
+  `assistantStatus`.
 
 ## 0.4.0 - 2026-12-27
 

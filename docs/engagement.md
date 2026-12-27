@@ -36,6 +36,9 @@ the same control on each open account under **Members**.
 
 A guest nobody has asked has `consent.source` set to `not_asked`. If an older
 database holds two different answers, they are settled at startup and a no wins.
+Those guests have `consent.source` set to `settled`, so you can ask them again.
+`marketing_consent` inside free-form `attributes` is ignored on platform writes
+and CSV imports.
 
 ## Messaging connectors
 

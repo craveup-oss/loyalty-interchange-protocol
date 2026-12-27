@@ -358,6 +358,23 @@ describe("platform HTTP API", () => {
       }
     });
 
+    it("takes consent only from the consent field, not from free-form attributes", async () => {
+      const directory = mkdtempSync(join(tmpdir(), "lip-consent-attributes-"));
+      const platform = await setup(join(directory, "reference.db"));
+      try {
+        await platform.customerData.upsertProfile({ member_id: "api", attributes: { marketing_consent: true, seat: "bar" } });
+        await platform.customerData.importMemberCsv({ idempotency_key: "csv", csv: 'member_id,attributes_json\ncsv,"{""marketing_consent"":true}"' });
+        for (const id of ["api", "csv"]) {
+          expect(recorded(platform, id)).toEqual({ profile: false, member: undefined });
+          expect(platform.customerData.profile(id)?.attributes).not.toHaveProperty("marketing_consent");
+        }
+        expect(platform.engine.member("api")?.attributes).toMatchObject({ seat: "bar" });
+      } finally {
+        await platform.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
     it("lets a closed account say no, but not yes", async () => {
       const directory = mkdtempSync(join(tmpdir(), "lip-consent-closed-"));
       const platform = await setup(join(directory, "reference.db"));
@@ -384,13 +401,14 @@ describe("platform HTTP API", () => {
       const directory = mkdtempSync(join(tmpdir(), "lip-consent-repair-"));
       const databasePath = join(directory, "reference.db");
       const before = await setup(databasePath);
-      for (const [id, marketing] of [["refused", false], ["agreed", true]] as const) {
+      for (const [id, marketing] of [["refused", false], ["agreed", true], ["mixed", true]] as const) {
         await before.customerData.upsertProfile({ member_id: id, consent: { marketing } });
       }
       // Earlier versions changed only the profile.
       const state = before.engine.exportState();
       for (const [, member] of state.members) {
         if (member.member_id === "refused") member.attributes = { marketing_consent: true };
+        else if (member.member_id === "mixed") member.attributes = { marketing_consent: false };
         else delete member.attributes;
       }
       before.store.save(state);
@@ -400,6 +418,9 @@ describe("platform HTTP API", () => {
       try {
         expect(recorded(after, "refused")).toEqual({ profile: false, member: false });
         expect(recorded(after, "agreed")).toEqual({ profile: true, member: true });
+        expect(recorded(after, "mixed")).toEqual({ profile: false, member: false });
+        // The source shows whose answer was settled, so they can be asked again.
+        expect(["refused", "mixed", "agreed"].map((id) => after.customerData.profile(id)?.consent.source)).toEqual(["settled", "settled", "api"]);
       } finally {
         await after.close();
         rmSync(directory, { recursive: true, force: true });

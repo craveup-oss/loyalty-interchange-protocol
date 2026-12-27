@@ -304,6 +304,8 @@ function validateProperties(value: Record<string, unknown> | undefined): Record<
 
 /** The source of a consent nobody has given or refused yet. */
 const CONSENT_NOT_ASKED = "not_asked";
+/** The source of a consent set to no because older records disagreed. */
+const CONSENT_SETTLED = "settled";
 
 function profileFingerprint(input: CustomerProfileInput): string {
   return createHash("sha256").update(JSON.stringify(input)).digest("hex");
@@ -637,7 +639,8 @@ export class CustomerDataService {
     const email = optionalText(input.email, "email", 320);
     const phone = optionalText(input.phone, "phone", 50);
     const birthDate = optionalIsoDate(input.birth_date, "birth_date")?.slice(0, 10);
-    const attributes = validateProperties(input.attributes);
+    // Consent comes only from the consent field, which records where it came from.
+    const { marketing_consent: _ignored, ...attributes } = validateProperties(input.attributes);
     const existing = this.state.profiles.find((profile) => profile.member_id === memberId);
     const now = timestamp();
     // Everything that can be rejected comes before the member record changes.
@@ -722,18 +725,25 @@ export class CustomerDataService {
 
   /** Earlier versions changed only the profile. Where the two disagree, a no wins. */
   private async settleConsent(): Promise<void> {
-    const unsettled = () => this.state.profiles.filter(({ member_id: memberId, consent }) => {
+    const recorded = (memberId: string) => this.engine.member(memberId)?.attributes?.["marketing_consent"];
+    const disagrees = ({ member_id: memberId, consent }: CustomerProfile) => recorded(memberId) === !consent.marketing;
+    const missing = ({ member_id: memberId, consent }: CustomerProfile) => {
       const member = this.engine.member(memberId);
-      const recorded = member?.attributes?.["marketing_consent"];
-      return consent.marketing
-        ? member !== undefined && member.status !== "closed" && recorded === undefined
-        : recorded === true;
-    });
-    if (unsettled().length === 0) return;
+      return consent.marketing && member !== undefined && member.status !== "closed" && recorded(memberId) === undefined;
+    };
+    if (!this.state.profiles.some((profile) => disagrees(profile) || missing(profile))) return;
+    const now = timestamp();
     await this.executeEngineOperation(() => {
-      for (const { member_id: memberId, consent } of unsettled()) this.shareConsent(memberId, consent.marketing);
+      const profiles = this.state.profiles.map((profile) => {
+        if (missing(profile)) this.shareConsent(profile.member_id, true);
+        if (!disagrees(profile)) return profile;
+        this.shareConsent(profile.member_id, false);
+        return { ...profile, consent: { marketing: false, source: CONSENT_SETTLED, updated_at: now }, updated_at: now };
+      });
+      this.state = { ...this.state, profiles };
       this.persistEngine(this.engine.exportState());
     });
+    await this.save();
   }
 
   private normalizedEventFacts(input: {

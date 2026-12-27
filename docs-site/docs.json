@@ -14,7 +14,7 @@
   },
   "favicon": "/favicon.svg",
   "banner": {
-    "content": "OpenRegulars 0.3.0: guided first run, program drafts with AI, and safer SQLite",
+    "content": "OpenRegulars 0.3.1: guided first run, program drafts with AI, and safer SQLite",
     "dismissible": true
   },
   "contextual": {

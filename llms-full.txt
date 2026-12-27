@@ -20,7 +20,7 @@ to OpenRegulars operations.
 
 Read `spec/core.md`, `spec/lifecycle.md`, and
 `spec/profiles/foodservice.md` before changing behavior. When prose differs,
-`spec/` is authoritative. Package release `0.3.0` contains protocol working
+`spec/` is authoritative. Package release `0.3.1` contains protocol working
 draft `0.1.0`; these versions are intentionally independent.
 
 ## Safe checkout model

@@ -35,7 +35,7 @@ before seeding.
 
 ## Upgrade from 0.1.2
 
-Back up the database and stop every 0.1.2 server. Start one 0.3.0 server, let it
+Back up the database and stop every 0.1.2 server. Start one 0.3 server, let it
 finish starting, then start the others. The first start adds
 row-level security and a database role named `lip_tenant_runtime`. The upgrade
 runs in one transaction, so if it fails, 0.1.2 still starts on the same
@@ -57,7 +57,7 @@ API keys.
 
 ### Go back to 0.1.2
 
-0.1.2 cannot write while row-level security is on. Stop every 0.3.0 server and
+0.1.2 cannot write while row-level security is on. Stop every 0.3 server and
 run this as the database user that owns the tables:
 
 ```sql
@@ -77,7 +77,7 @@ END
 $$;
 ```
 
-This removes database-level tenant isolation until 0.3.0 starts again and
+This removes database-level tenant isolation until 0.3 starts again and
 restores it.
 
 ## Data model

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { schemaRegistry } from "@loyalty-interchange/protocol";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -24,7 +24,7 @@ function workspace(): WorkspaceClient {
 
 export function createLipMcpServer(): McpServer {
   const server = new McpServer(
-    { name: "lip", version: "0.3.0" },
+    { name: "lip", version: "0.3.1" },
     {
       instructions: [
         "OpenRegulars MCP server.",
@@ -166,7 +166,8 @@ async function main(): Promise<void> {
 
 const isMain =
   process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+  existsSync(process.argv[1]) &&
+  import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
 
 if (isMain) {
   main().catch((error) => {

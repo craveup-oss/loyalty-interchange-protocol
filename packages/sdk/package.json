@@ -1,6 +1,6 @@
 {
   "name": "@loyalty-interchange/sdk",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Idiomatic TypeScript SDK for OpenRegulars.",
   "license": "Apache-2.0",
   "repository": {
@@ -37,7 +37,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@loyalty-interchange/protocol": "0.3.0",
+    "@loyalty-interchange/protocol": "0.3.1",
     "@sinclair/typebox": "^0.34.52"
   }
 }

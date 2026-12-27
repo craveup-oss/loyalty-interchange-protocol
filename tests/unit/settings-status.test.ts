@@ -84,7 +84,7 @@ describe("settings status", () => {
     expect(status.tone).toBe("attention");
     expect(status.main).toBe("The saved API key cannot be read");
     expect(status.problem).toEqual({
-      message: "OpenRegulars cannot read the saved API key because its secret key is missing.",
+      message: "OpenRegulars cannot read the saved API key because its secret key is not available.",
       fix: "Ask whoever installed OpenRegulars to set LIP_SECRET_KEY."
     });
   });
@@ -104,6 +104,19 @@ describe("settings status", () => {
       main: "The API key is missing",
       quiet: "42 sent this month",
       problem: { message: "The API key is missing.", fix: "Add the API key." }
+    });
+  });
+
+  it("says how to make saving work when a needed value is missing and nothing can be saved", () => {
+    const status = sectionStatus({
+      facts: on,
+      secrets: [apiKey({ set: false })],
+      secretStorage: { available: false, message: "Ask whoever installed OpenRegulars to set LIP_SECRET_KEY." }
+    });
+
+    expect(status.problem).toEqual({
+      message: "The API key is missing.",
+      fix: "Ask whoever installed OpenRegulars to set LIP_SECRET_KEY."
     });
   });
 

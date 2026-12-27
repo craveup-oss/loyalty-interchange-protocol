@@ -1,117 +1,33 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LoyaltyEngine } from "@loyalty-interchange/reference";
-import { AsyncSqliteStateStore } from "@loyalty-interchange/storage-sqlite";
 import {
-  SecretBox,
-  SettingsError,
-  SettingsService,
   aboutSection,
-  createDemoPlatform,
   resolveSecretKey,
-  settingsSection,
   startReferenceServer,
-  type DemoPlatform,
   type RegisteredSettingsSection,
-  type RunningServer,
-  type SecretKeySource,
-  type SettingsState
+  type SecretKeySource
 } from "@loyalty-interchange/server";
 import { makeProgram } from "../fixtures.js";
-
-const API_KEY = "settings-http-root-key";
-const PASSWORD = "example-connection-password-9876";
-
-interface ReceiptSettings {
-  enabled: boolean;
-  from: string;
-  tested?: string;
-}
-
-const receipts = settingsSection<ReceiptSettings>({
-  id: "receipts",
-  defaults: () => ({ enabled: false, from: "" }),
-  validate(input, current) {
-    const enabled = input["enabled"] ?? current.enabled;
-    const from = input["from"] ?? current.from;
-    if (typeof enabled !== "boolean" || typeof from !== "string" || (from !== "" && !from.includes("@"))) {
-      throw new SettingsError("Enter a sending address like hello@example.test.");
-    }
-    return { ...current, enabled, from };
-  },
-  secrets: { api_key: { label: "API key", required: true } },
-  facts: ({ values }) => ({ on: values.enabled, main: values.enabled ? `Sending from ${values.from}` : "Not sending" }),
-  actions: {
-    "send-test": async ({ values, save, actor }) => {
-      await save({ ...values, tested: actor });
-      return { sent: true };
-    }
-  }
-});
-
-interface Harness {
-  platform: DemoPlatform;
-  running: RunningServer;
-  settings: SettingsService;
-  url: string;
-}
+import { PASSWORD } from "./settings-fixtures.js";
+import {
+  API_KEY,
+  json,
+  signIn,
+  startSettingsServer,
+  type Cleanups,
+  type ReceiptSettings
+} from "./settings-http-fixtures.js";
 
 describe("settings admin API", () => {
-  const cleanups: Array<() => Promise<void> | void> = [];
+  const cleanups: Cleanups = [];
 
   afterEach(async () => {
     vi.useRealTimers();
     while (cleanups.length > 0) await cleanups.pop()?.();
   });
 
-  async function start(
-    source: SecretKeySource = { kind: "environment", key: "example-master-key-for-unit-tests-0001" },
-    more: RegisteredSettingsSection[] = []
-  ): Promise<Harness> {
-    const directory = mkdtempSync(join(tmpdir(), "lip-settings-http-"));
-    const databasePath = join(directory, "reference.db");
-    const platform = await createDemoPlatform({ databasePath, seed: false, program: makeProgram() });
-    const settings = await SettingsService.create({
-      store: new AsyncSqliteStateStore<SettingsState>({ path: databasePath, key: "test:settings" }),
-      secrets: new SecretBox({ source, scope: "test" }),
-      sections: [receipts, ...more]
-    });
-    const running = await startReferenceServer(platform.engine, {
-      apiKey: API_KEY,
-      persistState: (state) => platform.store.save(state),
-      admin: { access: platform.access, settings, storage: platform.store.status }
-    });
-    cleanups.push(async () => {
-      await running.close();
-      await settings.close();
-      await platform.close();
-      rmSync(directory, { recursive: true, force: true });
-    });
-    return { platform, running, settings, url: `${running.url}/admin/api/v1` };
-  }
-
-  async function signIn(url: string, apiKey = API_KEY): Promise<{ cookie: string; csrf: string }> {
-    const login = await fetch(`${url}/session`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ api_key: apiKey })
-    });
-    expect(login.status).toBe(204);
-    const setCookies = login.headers.getSetCookie();
-    return {
-      cookie: setCookies.map((value) => value.split(";", 1)[0]).join("; "),
-      csrf: decodeURIComponent(
-        setCookies
-          .find((value) => value.startsWith("lip_admin_csrf="))!
-          .split(";", 1)[0]!
-          .slice("lip_admin_csrf=".length)
-      )
-    };
-  }
-
-  const json = (headers: Record<string, string>) => ({ ...headers, "content-type": "application/json" });
+  const start = (source?: SecretKeySource, more: RegisteredSettingsSection[] = []) =>
+    startSettingsServer(cleanups, { ...(source ? { source } : {}), more });
 
   it("requires sign-in to read settings", async () => {
     const { url } = await start();

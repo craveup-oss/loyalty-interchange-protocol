@@ -20,6 +20,8 @@ const SECRET_NAME = /^[a-z][a-z0-9_]{0,39}$/;
 const MAX_SECRET_CHARACTERS = 4096;
 /** Shorter secrets show no last characters: four would give too much away. */
 const MIN_CHARACTERS_FOR_LAST4 = 12;
+/** How often one change is tried while other servers keep saving first. */
+const SAVE_ATTEMPTS = 4;
 
 export interface StoredSettingsSection {
   values: Values;
@@ -44,6 +46,18 @@ export interface SettingsView {
   revision: number;
   secret_storage: SecretStorageStatus;
   sections: Record<string, SettingsSectionView>;
+}
+
+/** One section together with the revision of the settings it was read at. */
+export interface SettingsSectionAnswer {
+  revision: number;
+  section: SettingsSectionView;
+}
+
+interface CapturedSection {
+  section: RegisteredSettingsSection;
+  snapshot: SettingsSectionSnapshot<Values>;
+  updatedAt: string | undefined;
 }
 
 export interface SettingsServiceOptions {
@@ -137,17 +151,32 @@ export class SettingsService {
   }
 
   public async view(): Promise<SettingsView> {
-    await this.enqueue(() => this.reload());
+    // Every section is read in one step with the revision, before anything slow is awaited.
+    const read = await this.enqueue(async () => {
+      await this.reload();
+      return { revision: this.revision, captured: [...this.sections.values()].map((section) => this.capture(section)) };
+    });
     const sections: Record<string, SettingsSectionView> = {};
-    for (const id of this.sections.keys()) sections[id] = await this.sectionView(id);
-    return { revision: this.revision, secret_storage: this.secrets.storage(), sections };
+    for (const captured of read.captured) sections[captured.section.id] = await this.render(captured);
+    return { revision: read.revision, secret_storage: this.secrets.storage(), sections };
   }
 
-  public async sectionView(sectionId: string): Promise<SettingsSectionView> {
-    const section = this.section(sectionId);
-    const snapshot = this.snapshot(section);
+  public sectionView(sectionId: string): Promise<SettingsSectionView> {
+    return this.render(this.capture(this.section(sectionId)));
+  }
+
+  private capture(section: RegisteredSettingsSection): CapturedSection {
+    return { section, snapshot: this.snapshot(section), updatedAt: this.state.sections[section.id]?.updated_at };
+  }
+
+  /** The section now, with the revision it is read at taken in the same step. */
+  private async answer(sectionId: string): Promise<SettingsSectionAnswer> {
+    const revision = this.revision;
+    return { revision, section: await this.sectionView(sectionId) };
+  }
+
+  private async render({ section, snapshot, updatedAt }: CapturedSection): Promise<SettingsSectionView> {
     const info = await section.info?.(snapshot);
-    const updatedAt = this.state.sections[sectionId]?.updated_at;
     return {
       values: snapshot.values,
       secrets: snapshot.secrets,
@@ -171,7 +200,7 @@ export class SettingsService {
   }
 
   /** Saves an owner's change: `{ values?, secrets?: { name: text | null } }`. */
-  public async update(sectionId: string, input: unknown): Promise<SettingsSectionView> {
+  public async update(sectionId: string, input: unknown): Promise<SettingsSectionAnswer> {
     const section = this.section(sectionId);
     if (!isPlainObject(input) || Object.keys(input).some((key) => key !== "values" && key !== "secrets")) {
       throw new SettingsError("Send the values or secrets to save.");
@@ -193,7 +222,7 @@ export class SettingsService {
         ...(Object.keys(nextSecrets).length > 0 ? { secrets: nextSecrets } : {})
       });
     });
-    return this.sectionView(sectionId);
+    return this.answer(sectionId);
   }
 
   public async run(
@@ -201,7 +230,7 @@ export class SettingsService {
     action: string,
     input: unknown,
     actor: string
-  ): Promise<{ result: unknown; section: SettingsSectionView }> {
+  ): Promise<SettingsSectionAnswer & { result: unknown }> {
     const section = this.section(sectionId);
     const handler = Object.hasOwn(section.actions ?? {}, action) ? section.actions?.[action] : undefined;
     if (!handler) throw new SettingsError("That action does not exist.", "not_found", 404);
@@ -211,10 +240,6 @@ export class SettingsService {
       input: input ?? {},
       actor,
       secret: (name) => this.secret(sectionId, name),
-      save: (values) => this.commit((state) => this.withSection(state, sectionId, {
-        ...state.sections[sectionId],
-        values: structuredClone(values)
-      })),
       change: async (update) => {
         let next: Values = {};
         await this.commit((state) => {
@@ -224,7 +249,7 @@ export class SettingsService {
         return structuredClone(next);
       }
     });
-    return { result, section: await this.sectionView(sectionId) };
+    return { result, ...await this.answer(sectionId) };
   }
 
   public async close(): Promise<void> {
@@ -309,13 +334,17 @@ export class SettingsService {
   /** In-memory state changes only after the store has accepted the write. */
   private commit(change: (state: SettingsState) => SettingsState): Promise<void> {
     return this.enqueue(async () => {
-      try {
-        await this.persist(change(this.state));
-      } catch (error) {
-        // Another server saved first: apply the change on top of its state.
-        if (!(error instanceof Error) || error.name !== "StateRevisionConflictError") throw error;
-        await this.reload();
-        await this.persist(change(this.state));
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          return await this.persist(change(this.state));
+        } catch (error) {
+          if (!(error instanceof Error) || error.name !== "StateRevisionConflictError") throw error;
+          // Another server saved first: apply the change on top of its state.
+          await this.reload();
+          if (attempt === SAVE_ATTEMPTS) {
+            throw new SettingsError("Settings were changed somewhere else. Try again.", "settings_conflict", 409);
+          }
+        }
       }
     });
   }

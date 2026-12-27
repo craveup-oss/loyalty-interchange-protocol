@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { StateRevisionConflictError, type AsyncStateStore, type VersionedState } from "@loyalty-interchange/storage";
+import type { AsyncStateStore } from "@loyalty-interchange/storage";
 import { AsyncSqliteStateStore } from "@loyalty-interchange/storage-sqlite";
 import {
   SecretBox,
@@ -13,10 +13,7 @@ import {
   type RegisteredSettingsSection,
   type SettingsState
 } from "@loyalty-interchange/server";
-
-const MASTER = "example-master-key-for-unit-tests-0001";
-const OTHER_MASTER = "example-master-key-for-unit-tests-0002";
-const PASSWORD = "example-connection-password-9876";
+import { MemoryStore, OTHER_MASTER, PASSWORD, box } from "./settings-fixtures.js";
 
 interface ReceiptSettings {
   enabled: boolean;
@@ -53,8 +50,8 @@ const receipts = (): RegisteredSettingsSection => settingsSection<ReceiptSetting
       if (current.sent) throw new SettingsError("Already counted.", "already_counted", 409);
       return { ...current, sent: 1 };
     }),
-    "count-one": async ({ values, save, input, actor, secret }) => {
-      await save({ ...values, sent: (values.sent ?? 0) + 1 });
+    "count-one": async ({ change, input, actor, secret }) => {
+      await change((current) => ({ ...current, sent: (current.sent ?? 0) + 1 }));
       return { counted_by: actor, echo: input["echo"], has_key: secret("api_key") !== undefined };
     },
     fail: async () => {
@@ -62,40 +59,6 @@ const receipts = (): RegisteredSettingsSection => settingsSection<ReceiptSetting
     }
   }
 });
-
-class MemoryStore implements AsyncStateStore<SettingsState> {
-  public current: VersionedState<SettingsState> | null = null;
-  public failNextSave = false;
-  public closed = false;
-
-  public async load(): Promise<VersionedState<SettingsState> | null> {
-    return this.current ? structuredClone(this.current) : null;
-  }
-
-  public async save(state: SettingsState, expectedRevision?: number): Promise<number> {
-    if (this.failNextSave) {
-      this.failNextSave = false;
-      throw new Error("disk full");
-    }
-    const actual = this.current?.revision ?? 0;
-    if (expectedRevision !== undefined && expectedRevision !== actual) {
-      throw new StateRevisionConflictError(expectedRevision, actual);
-    }
-    this.current = { state: structuredClone(state), revision: actual + 1 };
-    return actual + 1;
-  }
-
-  public async clear(): Promise<void> {
-    this.current = null;
-  }
-
-  public async close(): Promise<void> {
-    this.closed = true;
-  }
-}
-
-const box = (master = MASTER): SecretBox =>
-  new SecretBox({ source: { kind: "environment", key: master }, scope: "test" });
 
 async function service(store: AsyncStateStore<SettingsState> = new MemoryStore(), secrets = box()) {
   return SettingsService.create({ store, secrets, sections: [receipts()] });
@@ -133,7 +96,7 @@ describe("settings service", () => {
   it("saves one section's values and keeps them across a restart", async () => {
     const path = tempPath();
     const first = await service(sqlite(path));
-    const saved = await first.update("receipts", { values: { from: "hello@example.test" } });
+    const { section: saved } = await first.update("receipts", { values: { from: "hello@example.test" } });
     await first.update("receipts", { values: { enabled: true } });
     await first.close();
 
@@ -182,7 +145,7 @@ describe("settings service", () => {
   it("stores a secret encrypted and never shows it to a reader", async () => {
     const store = new MemoryStore();
     const settings = await service(store);
-    const saved = await settings.update("receipts", {
+    const { section: saved } = await settings.update("receipts", {
       values: { enabled: true, from: "hello@example.test" },
       secrets: { api_key: `  ${PASSWORD}\n` }
     });
@@ -199,7 +162,7 @@ describe("settings service", () => {
 
   it("shows no last characters of a short secret", async () => {
     const settings = await service();
-    const saved = await settings.update("receipts", { secrets: { note: "short-one" } });
+    const { section: saved } = await settings.update("receipts", { secrets: { note: "short-one" } });
 
     expect(saved.secrets["note"]).toEqual({ set: true });
     expect(settings.secret("receipts", "note")).toBe("short-one");
@@ -209,7 +172,7 @@ describe("settings service", () => {
     const store = new MemoryStore();
     const settings = await service(store);
     await settings.update("receipts", { secrets: { api_key: PASSWORD, note: "short-one" } });
-    const cleared = await settings.update("receipts", { secrets: { api_key: null } });
+    const { section: cleared } = await settings.update("receipts", { secrets: { api_key: null } });
 
     expect(cleared.secrets).toEqual({ api_key: { set: false }, note: { set: true } });
     expect(settings.secret("receipts", "api_key")).toBeUndefined();
@@ -234,7 +197,7 @@ describe("settings service", () => {
     });
     expect(second.secret("receipts", "api_key")).toBeUndefined();
 
-    const fixed = await second.update("receipts", { secrets: { api_key: PASSWORD } });
+    const { section: fixed } = await second.update("receipts", { secrets: { api_key: PASSWORD } });
     expect(fixed.secrets["api_key"]).toEqual({ set: true, last4: "9876" });
     expect(fixed.status.tone).toBe("on");
   });
@@ -251,7 +214,7 @@ describe("settings service", () => {
       code: "secret_storage_unavailable",
       message: expect.stringContaining("LIP_SECRET_KEY")
     });
-    const saved = await settings.update("receipts", { values: { from: "hello@example.test" } });
+    const { section: saved } = await settings.update("receipts", { values: { from: "hello@example.test" } });
     expect(saved.values["from"]).toBe("hello@example.test");
     expect((await settings.view()).secret_storage).toMatchObject({ available: false, source: "missing" });
   });
@@ -273,7 +236,7 @@ describe("settings service", () => {
     const there = await service(store);
     await there.update("receipts", { values: { from: "other@example.test" } });
 
-    const saved = await here.update("receipts", { values: { enabled: true } });
+    const { section: saved } = await here.update("receipts", { values: { enabled: true } });
 
     expect(saved.values).toEqual({ enabled: true, from: "other@example.test" });
     expect((await there.view()).sections["receipts"]!.values).toEqual({ enabled: true, from: "other@example.test" });

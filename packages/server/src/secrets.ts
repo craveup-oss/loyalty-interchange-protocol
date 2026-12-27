@@ -100,10 +100,18 @@ export class SecretBox {
     this.salt = Buffer.from(`openregulars/secrets/v1/${options.scope}`, "utf8");
   }
 
+  /** A key file that is not there yet counts as available: the first saved secret creates it. */
   public storage(): SecretStorageStatus {
-    return this.source.kind === "missing"
-      ? { available: false, source: "missing", message: this.source.message }
-      : { available: true, source: this.source.kind };
+    if (this.source.kind === "missing") {
+      return { available: false, source: "missing", message: this.source.message };
+    }
+    try {
+      if (this.source.kind === "key_file") this.fileKey ??= readKeyFile(this.source.path);
+    } catch (error) {
+      if (!(error instanceof SecretStorageUnavailableError)) throw error;
+      return { available: false, source: "key_file", message: error.message };
+    }
+    return { available: true, source: this.source.kind };
   }
 
   public seal(purpose: string, plaintext: string): SealedSecret {
@@ -170,12 +178,12 @@ function readKeyFile(path: string): string | undefined {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw new SecretStorageUnavailableError(
-      `OpenRegulars cannot read its secret key file at ${path}. Check that the server may read it.`
+      `OpenRegulars cannot read its secret key file at ${path}. Restore the file or the server's permission to read it. Or set ${SECRET_KEY_ENV} on the server and enter saved passwords and keys again.`
     );
   }
   if (contents.length < MIN_KEY_CHARACTERS) {
     throw new SecretStorageUnavailableError(
-      `The secret key file at ${path} is damaged. Restore it from a backup, or delete it and enter your connections again.`
+      `The secret key file at ${path} is damaged. Restore it from a backup. Or delete it, or set ${SECRET_KEY_ENV} on the server, and enter saved passwords and keys again.`
     );
   }
   try {

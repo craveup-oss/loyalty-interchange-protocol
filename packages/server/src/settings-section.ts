@@ -32,12 +32,10 @@ export interface SettingsActionContext<T> extends SettingsSectionSnapshot<T> {
   actor: string;
   /** The decrypted secret, for use on the server only. */
   secret(name: string): string | undefined;
-  /** Saves values the action itself worked out, without owner validation. */
-  save(values: T): Promise<void>;
   /**
-   * Saves what the action learned on top of whatever is stored by then, so a
-   * change the owner made while the action ran is kept. Throw from `update`
-   * to save nothing.
+   * The only way an action saves: what it learned goes on top of whatever is
+   * stored by then, so a change the owner made while the action ran is kept.
+   * Throw from `update` to save nothing.
    */
   change(update: (current: T) => T): Promise<T>;
 }

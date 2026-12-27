@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -188,6 +188,32 @@ describe("secret key file", () => {
 
     expect(() => box.seal("email.api_key", PLAINTEXT)).toThrowError(SecretStorageUnavailableError);
     expect(readFileSync(path, "utf8")).toBe("short\n");
+  });
+
+  it("says what will work when the key file is there but cannot be read", () => {
+    const path = keyPath();
+    const sealed = fileBox(path).seal("email.api_key", PLAINTEXT);
+    rmSync(path);
+    mkdirSync(path);
+    const box = fileBox(path);
+
+    const status = box.storage();
+    expect(status).toMatchObject({ available: false, source: "key_file" });
+    expect(status.message).toContain(path);
+    expect(status.message).toContain("Restore the file or the server's permission to read it");
+    expect(status.message).toContain("LIP_SECRET_KEY");
+    expect(() => box.seal("email.api_key", PLAINTEXT)).toThrowError(status.message);
+    expect(() => box.open("email.api_key", sealed)).toThrowError(SecretUnreadableError);
+  });
+
+  it("says what will work when the key file is damaged", () => {
+    const path = keyPath();
+    writeFileSync(path, "short\n", { mode: 0o600 });
+
+    const status = fileBox(path).storage();
+    expect(status.available).toBe(false);
+    expect(status.message).toContain("Restore it from a backup");
+    expect(status.message).toContain("LIP_SECRET_KEY");
   });
 
   it("explains when the key file cannot be created", () => {

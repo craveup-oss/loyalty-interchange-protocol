@@ -63,7 +63,7 @@ export function sectionStatus({ facts, secrets = [], secretStorage }: SectionSta
       ...quiet,
       problem: keyMissing
         ? {
-            message: `OpenRegulars cannot read the saved ${unreadable.label} because its secret key is missing.`,
+            message: `OpenRegulars cannot read the saved ${unreadable.label} because its secret key is not available.`,
             fix: secretStorage?.message ?? "Set the secret key on the server again."
           }
         : {
@@ -83,7 +83,12 @@ export function sectionStatus({ facts, secrets = [], secretStorage }: SectionSta
       tone: "attention",
       main: `The ${missing.label} is missing`,
       ...quiet,
-      problem: { message: `The ${missing.label} is missing.`, fix: `Add the ${missing.label}.` }
+      problem: {
+        message: `The ${missing.label} is missing.`,
+        fix: secretStorage?.available === false && secretStorage.message
+          ? secretStorage.message
+          : `Add the ${missing.label}.`
+      }
     };
   }
   if (facts.notice) return { tone: "attention", main: facts.main, quiet: facts.notice };

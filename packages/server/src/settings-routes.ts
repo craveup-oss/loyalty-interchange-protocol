@@ -1,5 +1,5 @@
 import { dailyUpdateCheck } from "./about-section.js";
-import type { SettingsService } from "./settings.js";
+import type { SettingsService, SettingsView } from "./settings.js";
 
 const BASE = "/admin/api/v1/settings";
 
@@ -8,6 +8,19 @@ export interface SettingsRoute {
   write: boolean;
   /** Refusals are thrown as SettingsError. `canEdit`: this sign-in may change settings. */
   respond(body: unknown, actor: string, canEdit: boolean): Promise<unknown>;
+}
+
+/** Someone who may only look learns whether a secret is set, never how it ends. */
+function withoutSecretEndings(view: SettingsView): SettingsView {
+  return {
+    ...view,
+    sections: Object.fromEntries(Object.entries(view.sections).map(([id, section]) => [id, {
+      ...section,
+      secrets: Object.fromEntries(
+        Object.entries(section.secrets).map(([name, { last4: _ending, ...state }]) => [name, state])
+      )
+    }]))
+  };
 }
 
 /**
@@ -39,7 +52,10 @@ export function matchSettingsRoute(
   if (method === "GET" && path === BASE) {
     return {
       write: false,
-      respond: async (_body, _actor, canEdit) => ({ ...await settings.view(), can_edit: canEdit })
+      respond: async (_body, _actor, canEdit) => {
+        const view = await settings.view();
+        return { ...(canEdit ? view : withoutSecretEndings(view)), can_edit: canEdit };
+      }
     };
   }
   if (!path.startsWith(`${BASE}/`)) return undefined;
@@ -48,19 +64,13 @@ export function matchSettingsRoute(
   if (method === "PUT" && action === undefined) {
     return {
       write: true,
-      respond: async (body) => {
-        const section = await settings.update(sectionId, body);
-        return { revision: settings.currentRevision(), section };
-      }
+      respond: (body) => settings.update(sectionId, body)
     };
   }
   if (method === "POST" && action !== undefined && settings.actionNames(sectionId).includes(action)) {
     return {
       write: true,
-      respond: async (body, actor) => ({
-        revision: settings.currentRevision(),
-        ...await settings.run(sectionId, action, body, actor)
-      })
+      respond: (body, actor) => settings.run(sectionId, action, body, actor)
     };
   }
   return undefined;

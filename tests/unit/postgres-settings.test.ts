@@ -74,7 +74,7 @@ postgresDescribe("settings on Postgres", () => {
     const there = await open(tenantId);
     try {
       await there.update("receipts", { secrets: { api_key: PASSWORD } });
-      const saved = await here.update("receipts", { values: { from: "hello@example.test" } });
+      const { section: saved } = await here.update("receipts", { values: { from: "hello@example.test" } });
 
       expect(saved.secrets["api_key"]).toEqual({ set: true, last4: "9876" });
       expect((await there.view()).sections["receipts"]!.values).toEqual({ from: "hello@example.test" });

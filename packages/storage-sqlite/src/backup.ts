@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readSync, rmSync } from "node:fs";
 import Database from "better-sqlite3";
 
 const PAGES_PER_STEP = 2_048;
@@ -7,10 +7,16 @@ const HEADER_BYTES = 100;
 const HEADER_MAGIC = "SQLite format 3\u0000";
 const STATE_TABLE = "lip_state";
 const STATE_COLUMNS = ["state_key", "value"];
+const OWNER_ONLY = 0o600;
+const COMPANION_SUFFIXES = ["", "-wal", "-shm", "-journal"];
 
 /**
  * Copies a database that may be in use, with SQLite's online backup, into one
- * file with no companion files. The source is opened read-only.
+ * new file with no companion files. The source is opened read-only.
+ *
+ * The copy holds guest details, so the destination is created here, owner-only,
+ * before SQLite writes a byte into it. An existing file or link is refused
+ * rather than written through. An unfinished copy is removed.
  *
  * A write by any other connection restarts an online backup, so a busy server
  * could keep a stepwise copy from ever finishing. After the first restart the
@@ -20,6 +26,29 @@ export async function copySqliteDatabase(sourcePath: string, destinationPath: st
   if (sourcePath === ":memory:" || !existsSync(sourcePath)) {
     throw new Error(`There is no database at ${sourcePath}`);
   }
+  reserveOwnerOnlyFile(destinationPath);
+  try {
+    await copyPages(sourcePath, destinationPath);
+    settleSqliteCopy(destinationPath);
+  } catch (error) {
+    for (const suffix of COMPANION_SUFFIXES) rmSync(`${destinationPath}${suffix}`, { force: true });
+    throw error;
+  }
+}
+
+/** Exclusive create: fails on an existing file and never follows a link. */
+function reserveOwnerOnlyFile(path: string): void {
+  try {
+    closeSync(openSync(path, "wx", OWNER_ONLY));
+  } catch (error) {
+    if ((error as { code?: unknown }).code === "EEXIST") {
+      throw new Error(`${path} already exists, so nothing was written to it`);
+    }
+    throw error;
+  }
+}
+
+async function copyPages(sourcePath: string, destinationPath: string): Promise<void> {
   const source = new Database(sourcePath, { readonly: true, fileMustExist: true });
   try {
     let copied = -1;
@@ -35,7 +64,6 @@ export async function copySqliteDatabase(sourcePath: string, destinationPath: st
   } finally {
     source.close();
   }
-  settleSqliteCopy(destinationPath);
 }
 
 /**

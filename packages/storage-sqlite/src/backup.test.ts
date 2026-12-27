@@ -1,4 +1,13 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -39,6 +48,39 @@ describe("copySqliteDatabase", () => {
     const restored = new SqliteStateStore<string>({ path: copy, key: "key-2" });
     expect(restored.load()?.startsWith("2xxx")).toBe(true);
     restored.close();
+  });
+
+  it("creates the copy readable by its owner only", async () => {
+    for (const store of filled(source, 2)) store.close();
+    const copy = join(directory, "copy.db");
+    const previous = process.umask(0o000);
+    try {
+      await copySqliteDatabase(source, copy);
+    } finally {
+      process.umask(previous);
+    }
+    expect(statSync(copy).mode & 0o777).toBe(0o600);
+  });
+
+  it("refuses a destination that already exists or is a link, and leaves it alone", async () => {
+    for (const store of filled(source, 2)) store.close();
+    const existing = join(directory, "existing.db");
+    writeFileSync(existing, "someone else's file");
+    await expect(copySqliteDatabase(source, existing)).rejects.toThrow(/already exists/);
+    expect(readFileSync(existing, "utf8")).toBe("someone else's file");
+
+    const target = join(directory, "elsewhere.db");
+    const link = join(directory, "link.db");
+    symlinkSync(target, link);
+    await expect(copySqliteDatabase(source, link)).rejects.toThrow(/already exists/);
+    expect(readdirSync(directory)).not.toContain("elsewhere.db");
+  });
+
+  it("removes its unfinished copy when the copy fails", async () => {
+    writeFileSync(source, "not a database, so the copy cannot be read from it");
+    const copy = join(directory, "copy.db");
+    await expect(copySqliteDatabase(source, copy)).rejects.toThrow();
+    expect(readdirSync(directory)).toEqual(["state.db"]);
   });
 
   it("finishes while another connection keeps writing", async () => {

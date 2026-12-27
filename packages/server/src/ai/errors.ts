@@ -10,6 +10,8 @@ export const AI_ERROR_MESSAGES = {
   no_address: "This AI service needs an address. Add one in Settings.",
   address_not_allowed:
     "That address cannot be used. Use an https:// address on the public internet, or choose the local model for a computer on your own network.",
+  local_off:
+    "Local models are switched off on this server. Choose a hosted AI service instead, or ask whoever runs this server to switch local models on.",
   redirected: "The AI service address sent us somewhere else, so nothing more was sent. Check the address in Settings.",
   unreachable: "Could not reach the AI service. Check the address and that the service is running.",
   wrong_key: "The AI service did not accept the API key. Check the key in Settings.",

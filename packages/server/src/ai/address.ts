@@ -12,6 +12,18 @@ export const AI_ANTHROPIC_ADDRESS = "https://api.anthropic.com";
 export const AI_LOCAL_DEFAULT_ADDRESS = "http://localhost:11434";
 
 const OWN_NETWORK_SUFFIXES = [".localhost", ".local", ".localdomain", ".internal", ".lan", ".home.arpa"];
+/** Cloud metadata services outside the link-local range. */
+const METADATA_ADDRESSES = new Set(["100.100.100.200", "fd00:ec2::254"]);
+const METADATA_NAMES = ["metadata", "instance-data"];
+
+export interface AiNetworkPolicy {
+  /**
+   * Set by whoever runs the server, never by the owner in Settings. Off by default, which
+   * switches local models off. On lets the local model use loopback and private addresses.
+   */
+  allowPrivateNetworks?: boolean | undefined;
+  resolver?: OutboundAddressResolver | undefined;
+}
 
 function bareHost(hostname: string): string {
   return hostname.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
@@ -49,6 +61,26 @@ function privateIpv6(address: string): boolean {
 }
 
 /**
+ * Link-local and cloud-metadata addresses hold machine credentials, not models. They are
+ * refused for every provider, whatever the server operator allows.
+ */
+export function isNeverAllowedAiAddress(address: string): boolean {
+  const host = bareHost(address);
+  const family = isIP(host);
+  if (family === 4) return host.startsWith("169.254.") || METADATA_ADDRESSES.has(host);
+  if (family !== 6) return false;
+  const mapped = mappedIpv4(host);
+  if (mapped !== undefined) return isNeverAllowedAiAddress(mapped);
+  const first = Number.parseInt(host.split(":", 1)[0] ?? "", 16);
+  return (first >= 0xfe80 && first <= 0xfebf) || METADATA_ADDRESSES.has(host);
+}
+
+function isMetadataName(hostname: string): boolean {
+  const host = bareHost(hostname);
+  return METADATA_NAMES.some((name) => host === name || host.startsWith(`${name}.`));
+}
+
+/**
  * Whether a host is plainly on the owner's own machine or network, judged from the name
  * alone. A public-looking name is never treated as local, whatever it resolves to, so the
  * owner is told its name.
@@ -69,7 +101,9 @@ function parseAddress(address: string): URL {
   } catch {
     throw new AiError("address_not_allowed");
   }
-  if (url.search !== "") throw new AiError("address_not_allowed");
+  if (url.search !== "" || isMetadataName(url.hostname) || isNeverAllowedAiAddress(url.hostname)) {
+    throw new AiError("address_not_allowed");
+  }
   url.pathname = url.pathname.replace(/\/+$/, "");
   return url;
 }
@@ -86,7 +120,8 @@ function localAddress(address: string): URL {
 /**
  * The address requests start from. Hosted and OpenAI-compatible services must pass the
  * outbound guard (HTTPS, public network). The local model is the one exception: it may use
- * loopback or a private address, and plain HTTP only there.
+ * loopback or a private address, and plain HTTP only there. Whether local models are
+ * allowed at all is decided when the provider is created (see AiNetworkPolicy).
  */
 export function aiBaseAddress({ provider, address }: AiAddressSettings): URL {
   if (provider === "anthropic") return new URL(AI_ANTHROPIC_ADDRESS);
@@ -102,28 +137,45 @@ export function aiBaseAddress({ provider, address }: AiAddressSettings): URL {
   return url;
 }
 
-/** Run just before each request: the DNS half of the outbound guard. */
-export async function assertAiDestination(
+async function lookUp(resolver: OutboundAddressResolver, hostname: string): Promise<readonly string[]> {
+  try {
+    return await resolver(hostname);
+  } catch {
+    throw new AiError("unreachable");
+  }
+}
+
+/**
+ * Run just before each request. Returns the addresses that were checked, and the request
+ * must connect to one of those and nothing else: looking the name up a second time would
+ * let it answer differently (DNS rebinding).
+ */
+export async function resolveAiDestination(
   provider: AiProviderKind,
   url: URL,
-  resolver: OutboundAddressResolver = resolveHostAddresses
-): Promise<void> {
-  if (provider === "local") return;
-  let lookupFailed = false;
-  const lookup: OutboundAddressResolver = async (hostname) => {
-    try {
-      return await resolver(hostname);
-    } catch (error) {
-      lookupFailed = true;
-      throw error;
+  { allowPrivateNetworks = false, resolver = resolveHostAddresses }: AiNetworkPolicy = {}
+): Promise<string[]> {
+  const host = bareHost(url.hostname);
+  if (provider === "local") {
+    if (!allowPrivateNetworks) throw new AiError("local_off");
+    const addresses = isIP(host) > 0 ? [host] : await lookUp(resolver, host);
+    if (addresses.length === 0 || isMetadataName(host) || addresses.some(isNeverAllowedAiAddress)) {
+      throw new AiError("address_not_allowed");
     }
-  };
-  try {
-    await assertSafeOutboundDestination(url, { resolver: lookup });
-  } catch {
-    // A lookup that itself failed means the name could not be found, not that it is unsafe.
-    throw new AiError(lookupFailed ? "unreachable" : "address_not_allowed");
+    return [...addresses];
   }
+  let checked: readonly string[] = isIP(host) > 0 ? [host] : [];
+  try {
+    await assertSafeOutboundDestination(url, {
+      resolver: async (hostname) => {
+        checked = await lookUp(resolver, hostname);
+        return checked;
+      }
+    });
+  } catch (error) {
+    throw error instanceof AiError ? error : new AiError("address_not_allowed");
+  }
+  return [...checked];
 }
 
 /** A key belongs to one provider at one host. Phase 2 stores this next to the key. */

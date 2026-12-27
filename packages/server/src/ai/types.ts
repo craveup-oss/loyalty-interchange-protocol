@@ -32,9 +32,29 @@ export interface AiKeySource {
   read(scope: string): Promise<string | undefined>;
 }
 
+/** One request on the wire, already tied to the addresses that passed the destination check. */
+export interface AiWireRequest {
+  url: URL;
+  /** The only addresses the connection may be opened to. The name is not looked up again. */
+  addresses: readonly string[];
+  method: "GET" | "POST";
+  headers: Record<string, string>;
+  body?: string;
+  signal: AbortSignal;
+}
+
+export interface AiWireResponse {
+  status: number;
+  /** Empty unless the status is 2xx: a failed answer's body is never read. */
+  text: string;
+}
+
+export type AiSend = (request: AiWireRequest) => Promise<AiWireResponse>;
+
+/** Seams for tests. Production code leaves both unset. */
 export interface AiTransport {
-  fetch?: typeof fetch;
-  resolver?: OutboundAddressResolver;
+  send?: AiSend | undefined;
+  resolver?: OutboundAddressResolver | undefined;
 }
 
 export type AiTokenCount = number | "not_reported";

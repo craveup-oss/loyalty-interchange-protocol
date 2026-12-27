@@ -1,6 +1,6 @@
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { AiTransport } from "@loyalty-interchange/server";
+import { sendAiRequest, type AiTransport } from "@loyalty-interchange/server";
 
 export interface FakeAiRequest {
   method: string;
@@ -70,26 +70,26 @@ export function startFakeAi(reply: (request: FakeAiRequest, index: number) => Fa
 }
 
 /**
- * Stands in for the public internet: requests to `publicOrigin` are delivered to the
- * loopback fake, and DNS answers with a public address without asking anyone.
+ * Stands in for the public internet: DNS answers with a public address without asking
+ * anyone, and the request addressed to `publicOrigin` is delivered to the loopback fake
+ * by the library's own sender.
  */
 export function hostedTransport(publicOrigin: string, fake: FakeAi): AiTransport {
   return {
     resolver: async () => ["8.8.8.8"],
-    fetch: (input, init) => {
-      const target = String(input);
-      if (!target.startsWith(publicOrigin)) throw new Error(`unexpected destination ${target}`);
-      return fetch(fake.url + target.slice(publicOrigin.length), init);
+    send: (request) => {
+      if (request.url.origin !== publicOrigin) throw new Error(`unexpected destination ${request.url.origin}`);
+      return sendAiRequest({ ...request, url: new URL(fake.url + request.url.pathname + request.url.search), addresses: ["127.0.0.1"] });
     }
   };
 }
 
 /** A transport that fails the test if anything tries to leave. */
-export const noNetwork: AiTransport = {
+export const noNetwork: Required<AiTransport> = {
   resolver: async () => {
     throw new Error("DNS must not be asked");
   },
-  fetch: () => {
+  send: () => {
     throw new Error("nothing may be sent");
   }
 };

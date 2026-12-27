@@ -5,6 +5,7 @@ import {
   AiError,
   createAiProvider,
   generateAiText,
+  sendAiRequest,
   testAiConnection,
   type AiProvider,
   type AiTransport
@@ -74,7 +75,10 @@ function hosted(server: FakeAi, address = `${HOSTED}/v1`, apiKey: string | undef
 }
 
 function local(server: FakeAi, apiKey?: string): AiProvider {
-  return createAiProvider({ provider: "local", address: server.url, model: "gemma4" }, { ...(apiKey ? { apiKey } : {}), transport: { resolver: noNetwork.resolver! } });
+  return createAiProvider(
+    { provider: "local", address: server.url, model: "gemma4" },
+    { ...(apiKey ? { apiKey } : {}), allowPrivateNetworks: true, transport: { resolver: noNetwork.resolver } }
+  );
 }
 
 async function kindOf(run: Promise<unknown>): Promise<string> {
@@ -326,6 +330,32 @@ describe("OpenAI-compatible client", () => {
     expect(server.requests).toHaveLength(0);
   });
 
+  it("sends only to the public address it checked when the name later turns private", async () => {
+    const privateServer = await fake(() => ({ body: chatAnswer() }));
+    const address = `${HOSTED}:${new URL(privateServer.url).port}/v1`;
+    let lookups = 0;
+    const dialled: string[][] = [];
+    const provider = createAiProvider(
+      { provider: "openai-compatible", address, model: "house-model-1" },
+      {
+        apiKey: KEY,
+        transport: {
+          resolver: async () => (lookups++ === 0 ? ["8.8.8.8"] : ["127.0.0.1"]),
+          send: async (request) => {
+            dialled.push([...request.addresses]);
+            return { status: 200, text: JSON.stringify(chatAnswer()) };
+          }
+        }
+      }
+    );
+    expect((await provider.generate(ask)).text).toBe("Hello there.");
+    expect(lookups).toBe(1);
+    expect(dialled).toEqual([["8.8.8.8"]]);
+    expect(await kindOf(provider.generate(ask))).toBe("address_not_allowed");
+    expect(dialled).toHaveLength(1);
+    expect(privateServer.requests).toHaveLength(0);
+  });
+
   it("does not follow a redirect with or without a key", async () => {
     const elsewhere = await fake(() => ({ body: chatAnswer() }));
     const server = await fake(() => ({ status: 302, headers: { location: `${elsewhere.url}/v1/chat/completions` }, body: "" }));
@@ -397,8 +427,38 @@ describe("local model client", () => {
     const server = await fake(() => ({ body: ollamaAnswer() }));
     const address = server.url;
     await server.close();
-    const provider = createAiProvider({ provider: "local", address, model: "gemma4" });
+    const provider = createAiProvider({ provider: "local", address, model: "gemma4" }, { allowPrivateNetworks: true });
     expect(await kindOf(provider.generate(ask))).toBe("unreachable");
+  });
+
+  it("is switched off unless the server operator allows private networks", async () => {
+    const server = await fake(() => ({ body: ollamaAnswer() }));
+    for (const options of [undefined, {}, { allowPrivateNetworks: false }]) {
+      expect(() => createAiProvider({ provider: "local", address: server.url, model: "gemma4" }, options)).toThrowError(
+        expect.objectContaining({ kind: "local_off", message: "Local models are switched off on this server. Choose a hosted AI service instead, or ask whoever runs this server to switch local models on." })
+      );
+    }
+    expect(() => createAiProvider({ provider: "local", address: "http://169.254.169.254", model: "gemma4" }, { allowPrivateNetworks: true })).toThrowError(
+      expect.objectContaining({ kind: "address_not_allowed" })
+    );
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it("connects to the address it checked, even when the name changes its answer afterwards", async () => {
+    const server = await fake(() => ({ body: ollamaAnswer() }));
+    const answers = [["127.0.0.1"], ["169.254.169.254"]];
+    let lookups = 0;
+    const resolver = async (): Promise<string[]> => answers[Math.min(lookups++, 1)]!;
+    const address = `http://kitchen-pc.local:${new URL(server.url).port}`;
+    const provider = createAiProvider({ provider: "local", address, model: "gemma4" }, { allowPrivateNetworks: true, transport: { resolver } });
+
+    expect((await provider.generate(ask)).text).toBe("Hello there.");
+    expect(lookups).toBe(1);
+    expect(server.requests).toHaveLength(1);
+    expect(server.requests[0]?.headers.host).toBe(new URL(address).host);
+
+    expect(await kindOf(provider.generate(ask))).toBe("address_not_allowed");
+    expect(server.requests).toHaveLength(1);
   });
 
   it("does not follow a redirect off the owner's network", async () => {
@@ -416,6 +476,38 @@ describe("local model client", () => {
       ]
     });
     expect(server.requests[0]).toMatchObject({ method: "GET", path: "/api/tags" });
+  });
+});
+
+describe("request sender", () => {
+  const wire = (url: string, addresses: string[]): Parameters<typeof sendAiRequest>[0] => ({
+    url: new URL(url),
+    addresses,
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+    signal: AbortSignal.timeout(2000)
+  });
+
+  it("dials the given address and never looks the name up itself", async () => {
+    const server = await fake(() => ({ body: { ok: true } }));
+    const port = new URL(server.url).port;
+    const response = await sendAiRequest(wire(`http://never-looked-up.example.test:${port}/v1/x?y=1`, ["127.0.0.1"]));
+    expect(response).toEqual({ status: 200, text: '{"ok":true}' });
+    expect(server.requests[0]).toMatchObject({ method: "POST", path: "/v1/x?y=1", body: "{}" });
+    expect(server.requests[0]?.headers.host).toBe(`never-looked-up.example.test:${port}`);
+  });
+
+  it("has nowhere to go without a checked address", async () => {
+    const server = await fake(() => ({ body: {} }));
+    const port = new URL(server.url).port;
+    await expect(sendAiRequest(wire(`http://never-looked-up.example.test:${port}/`, []))).rejects.toThrow();
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it("does not read the body of a failed answer", async () => {
+    const server = await fake(() => ({ status: 500, body: MARKER }));
+    expect(await sendAiRequest(wire(`${server.url}/`, ["127.0.0.1"]))).toEqual({ status: 500, text: "" });
   });
 });
 

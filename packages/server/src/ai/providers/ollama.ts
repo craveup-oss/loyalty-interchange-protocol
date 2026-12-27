@@ -7,6 +7,8 @@ export interface OllamaProviderOptions {
   base: URL;
   model: string | undefined;
   transport: AiTransport | undefined;
+  /** The server operator's switch. Without it this provider cannot be created. */
+  allowPrivateNetworks: boolean;
 }
 
 function readAnswer(json: unknown, askedFor: string): AiAnswer {
@@ -23,7 +25,8 @@ function readAnswer(json: unknown, askedFor: string): AiAnswer {
 }
 
 /** Ollama on the owner's own hardware. It takes no key, so none is ever attached. */
-export function createOllamaProvider({ base, model, transport }: OllamaProviderOptions): AiProvider {
+export function createOllamaProvider({ base, model, transport, allowPrivateNetworks }: OllamaProviderOptions): AiProvider {
+  if (!allowPrivateNetworks) throw new AiError("local_off");
   return {
     kind: "local",
     model,
@@ -46,7 +49,8 @@ export function createOllamaProvider({ base, model, transport }: OllamaProviderO
         },
         timeoutMs: request.timeoutMs,
         signal: request.signal,
-        transport
+        transport,
+        allowPrivateNetworks
       });
       return readAnswer(json, chosen);
     },
@@ -57,7 +61,8 @@ export function createOllamaProvider({ base, model, transport }: OllamaProviderO
         method: "GET",
         timeoutMs: options.timeoutMs ?? AI_SHORT_TIMEOUT_MS,
         signal: options.signal,
-        transport
+        transport,
+        allowPrivateNetworks
       });
       return { source: "live", models: modelOptions(listFrom(objectFrom(json)["models"]), "name") };
     }

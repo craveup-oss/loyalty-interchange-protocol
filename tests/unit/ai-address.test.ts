@@ -4,8 +4,9 @@ import {
   aiBaseAddress,
   aiKeyScope,
   aiSettingsChangeClearsKey,
-  assertAiDestination,
-  isOwnNetworkHost
+  isNeverAllowedAiAddress,
+  isOwnNetworkHost,
+  resolveAiDestination
 } from "@loyalty-interchange/server";
 
 const kindOf = (run: () => unknown): string => {
@@ -73,23 +74,88 @@ describe("AI provider addresses", () => {
     expect(kindOf(() => aiBaseAddress({ provider: "local", address: "file:///etc/passwd" }))).toBe("address_not_allowed");
   });
 
-  it("checks DNS for hosted and OpenAI-compatible services and refuses a private answer", async () => {
+  it("refuses link-local and cloud-metadata destinations even for the local model", () => {
+    for (const address of [
+      "http://169.254.169.254",
+      "http://169.254.10.20:11434",
+      "http://[fe80::1]:11434",
+      "http://[::ffff:169.254.169.254]",
+      "http://[fd00:ec2::254]",
+      "http://100.100.100.200",
+      "http://metadata",
+      "http://metadata.google.internal",
+      "https://metadata.goog",
+      "http://instance-data",
+      "http://instance-data.ec2.internal"
+    ]) {
+      expect(kindOf(() => aiBaseAddress({ provider: "local", address })), address).toBe("address_not_allowed");
+    }
+    expect(kindOf(() => aiBaseAddress({ provider: "openai-compatible", address: "https://metadata.goog/v1" }))).toBe("address_not_allowed");
+  });
+
+  it.each(["169.254.169.254", "169.254.0.1", "fe80::1", "febf::1", "::ffff:169.254.169.254", "::ffff:a9fe:a9fe", "fd00:ec2::254", "100.100.100.200"])(
+    "never allows %s",
+    (address) => {
+      expect(isNeverAllowedAiAddress(address)).toBe(true);
+    }
+  );
+
+  it.each(["127.0.0.1", "192.168.1.20", "10.0.0.5", "::1", "fd00::5", "8.8.8.8"])("does not class %s as link-local or metadata", (address) => {
+    expect(isNeverAllowedAiAddress(address)).toBe(false);
+  });
+
+  it("checks DNS for hosted and OpenAI-compatible services and hands back the addresses it checked", async () => {
     const url = new URL("https://ai.example.test/v1/chat/completions");
-    await expect(assertAiDestination("openai-compatible", url, async () => ["8.8.8.8"])).resolves.toBeUndefined();
-    await expect(assertAiDestination("openai-compatible", url, async () => ["10.0.0.5"])).rejects.toMatchObject({ kind: "address_not_allowed" });
-    await expect(assertAiDestination("anthropic", url, async () => [])).rejects.toMatchObject({ kind: "address_not_allowed" });
+    await expect(resolveAiDestination("openai-compatible", url, { resolver: async () => ["8.8.8.8", "1.1.1.1"] })).resolves.toEqual(["8.8.8.8", "1.1.1.1"]);
+    await expect(resolveAiDestination("openai-compatible", url, { resolver: async () => ["8.8.8.8", "10.0.0.5"] })).rejects.toMatchObject({ kind: "address_not_allowed" });
+    await expect(resolveAiDestination("openai-compatible", url, { allowPrivateNetworks: true, resolver: async () => ["10.0.0.5"] })).rejects.toMatchObject({
+      kind: "address_not_allowed"
+    });
+    await expect(resolveAiDestination("anthropic", url, { resolver: async () => [] })).rejects.toMatchObject({ kind: "address_not_allowed" });
     await expect(
-      assertAiDestination("openai-compatible", url, async () => {
-        throw new Error("ENOTFOUND ai.example.test");
+      resolveAiDestination("openai-compatible", url, {
+        resolver: async () => {
+          throw new Error("ENOTFOUND ai.example.test");
+        }
       })
     ).rejects.toMatchObject({ kind: "unreachable" });
   });
 
-  it("does not ask DNS for the local model", async () => {
+  it("uses a literal address as it is, without asking DNS", async () => {
     const resolver = async (): Promise<string[]> => {
       throw new Error("must not be called");
     };
-    await expect(assertAiDestination("local", new URL("http://kitchen-pc.local:11434/api/chat"), resolver)).resolves.toBeUndefined();
+    await expect(resolveAiDestination("anthropic", new URL("https://8.8.8.8/v1/messages"), { resolver })).resolves.toEqual(["8.8.8.8"]);
+    await expect(resolveAiDestination("local", new URL("http://192.168.1.20:11434/api/chat"), { allowPrivateNetworks: true, resolver })).resolves.toEqual(["192.168.1.20"]);
+    await expect(resolveAiDestination("local", new URL("http://[::1]:11434/api/chat"), { allowPrivateNetworks: true, resolver })).resolves.toEqual(["::1"]);
+    await expect(resolveAiDestination("local", new URL("http://169.254.169.254/api/chat"), { allowPrivateNetworks: true, resolver })).rejects.toMatchObject({
+      kind: "address_not_allowed"
+    });
+  });
+
+  it("keeps local models switched off unless the server operator allows private networks", async () => {
+    const url = new URL("http://kitchen-pc.local:11434/api/chat");
+    const resolver = async (): Promise<string[]> => ["192.168.1.20"];
+    await expect(resolveAiDestination("local", url, { resolver })).rejects.toMatchObject({ kind: "local_off" });
+    await expect(resolveAiDestination("local", url, { allowPrivateNetworks: false, resolver })).rejects.toMatchObject({ kind: "local_off" });
+    await expect(resolveAiDestination("local", url, { allowPrivateNetworks: true, resolver })).resolves.toEqual(["192.168.1.20"]);
+  });
+
+  it("refuses a local name that resolves to a link-local or metadata address", async () => {
+    const url = new URL("http://kitchen-pc.local:11434/api/chat");
+    for (const answer of [["169.254.169.254"], ["192.168.1.20", "fe80::1"], ["::ffff:169.254.169.254"], []]) {
+      await expect(resolveAiDestination("local", url, { allowPrivateNetworks: true, resolver: async () => answer })).rejects.toMatchObject({
+        kind: "address_not_allowed"
+      });
+    }
+    await expect(
+      resolveAiDestination("local", url, {
+        allowPrivateNetworks: true,
+        resolver: async () => {
+          throw new Error("ENOTFOUND");
+        }
+      })
+    ).rejects.toMatchObject({ kind: "unreachable" });
   });
 
   it("ties a key to one provider and one host", () => {

@@ -9,6 +9,11 @@ import type { AiAddressSettings, AiAnswer, AiCallOptions, AiGenerateRequest, AiP
 export interface AiProviderOptions {
   apiKey?: string | undefined;
   transport?: AiTransport | undefined;
+  /**
+   * Decided by whoever runs the server, not by the owner in Settings. Off by default, which
+   * switches local models off. Hosted and OpenAI-compatible services stay public-only either way.
+   */
+  allowPrivateNetworks?: boolean | undefined;
 }
 
 /**
@@ -17,14 +22,15 @@ export interface AiProviderOptions {
  */
 export function createAiProvider(
   settings: AiAddressSettings & { model?: string | undefined },
-  { apiKey, transport }: AiProviderOptions = {}
+  { apiKey, transport, allowPrivateNetworks = false }: AiProviderOptions = {}
 ): AiProvider {
+  if (settings.provider === "local" && !allowPrivateNetworks) throw new AiError("local_off");
   const base = aiBaseAddress(settings);
   const model = settings.model?.trim() || undefined;
   const key = apiKey?.trim() || undefined;
   if (settings.provider === "anthropic") return createAnthropicProvider({ base, model, apiKey: key, transport });
   if (settings.provider === "openai-compatible") return createOpenAiCompatibleProvider({ base, model, apiKey: key, transport });
-  return createOllamaProvider({ base, model, transport });
+  return createOllamaProvider({ base, model, transport, allowPrivateNetworks });
 }
 
 /** The answer has to be complete to be used. */

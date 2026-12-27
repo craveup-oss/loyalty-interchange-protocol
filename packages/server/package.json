@@ -1,6 +1,6 @@
 {
   "name": "@loyalty-interchange/server",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "HTTP reference binding for OpenRegulars.",
   "license": "Apache-2.0",
   "repository": {
@@ -40,10 +40,10 @@
     "prepack": "npm run build --workspace @loyalty-interchange/admin && npm run build"
   },
   "dependencies": {
-    "@loyalty-interchange/protocol": "0.3.0",
-    "@loyalty-interchange/reference": "0.3.0",
-    "@loyalty-interchange/storage-postgres": "0.3.0",
-    "@loyalty-interchange/storage-sqlite": "0.3.0",
+    "@loyalty-interchange/protocol": "0.3.1",
+    "@loyalty-interchange/reference": "0.3.1",
+    "@loyalty-interchange/storage-postgres": "0.3.1",
+    "@loyalty-interchange/storage-sqlite": "0.3.1",
     "@sinclair/typebox": "^0.34.52"
   }
 }

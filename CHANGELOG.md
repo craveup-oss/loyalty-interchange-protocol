@@ -46,8 +46,8 @@
 - Stop each server start from rewriting saved Postgres settings, which made other
   servers fail to start or save.
 - Fix a Postgres migration error when several servers start on an empty database
-  at once. Let the first server finish starting before adding more, because
-  first-time setup can still conflict.
+  at once. On a new or just-upgraded database, let the first server finish
+  starting before adding more, because first-time setup can still conflict.
 - Call Postgres built-in functions by their full name, so another database user
   cannot substitute their own version.
 - Block webhook delivery to private, local, and reserved network addresses.

@@ -35,7 +35,8 @@ before seeding.
 
 ## Upgrade from 0.1.2
 
-Back up the database, stop every 0.1.2 server, then start 0.3.0. Startup adds
+Back up the database and stop every 0.1.2 server. Start one 0.3.0 server, let it
+finish starting, then start the others. The first start adds
 row-level security and a database role named `lip_tenant_runtime`. The upgrade
 runs in one transaction, so if it fails, 0.1.2 still starts on the same
 database.
@@ -98,7 +99,7 @@ operator and reconciliation queries relational.
 
 ## Multi-instance behavior
 
-Start one server and let it finish before adding more on a new database.
+On a new or just-upgraded database, start one server and let it finish first.
 First-time setup can stop the others with a state conflict. If that happens,
 start them again.
 

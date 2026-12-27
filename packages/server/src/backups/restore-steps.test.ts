@@ -133,6 +133,23 @@ describe("a restore killed after any step", () => {
     expect(statSync(join(directory, left[0]!)).mode & 0o777).toBe(0o600);
   });
 
+  it("gives back a new path as it was when it fails after the claim, except for the lock file", async () => {
+    const fresh = join(directory, "fresh.db");
+    const touched = join(directory, "touched.db");
+    writeFileSync(touched, "");
+    for (const path of [fresh, touched]) {
+      const run = restoreRun(describeRestore({ databasePath: path, backupPath, allowNewDatabase: true }), now);
+      for (const [step, perform] of run.steps) {
+        await perform();
+        if (step === "claim") break;
+      }
+      run.abandon();
+      run.release();
+    }
+    expect(readdirSync(directory).filter((name) => /fresh|touched/.test(name)).sort())
+      .toEqual(["fresh.db.lock", "touched.db", "touched.db.lock"]);
+  });
+
   it.each(STEPS)("is finished cleanly by running the restore again, after %s", async (step) => {
     crashTheDatabase();
     await restoreBackupUntil({ databasePath, backupPath, now }, step);

@@ -60,6 +60,14 @@ function checkBackup(backup: string): void {
   }
 }
 
+function explainFailure(error: unknown, databasePath: string, otherwise: string): BackupError {
+  const code = (error as { code?: unknown }).code;
+  if (!(error instanceof BackupError) && (code === "ENOSPC" || code === "SQLITE_FULL")) {
+    return new BackupError("The disk is full, so the restore could not be completed.", error);
+  }
+  return explainBackupFailure(error, { folder: join(dirname(databasePath), "backups"), databasePath }, otherwise);
+}
+
 /** Every reason to refuse a restore, found before anything is created or asked. */
 export function describeRestore(input: RestoreInput): RestorePlan {
   const layout = backupLayout(input.databasePath);
@@ -81,7 +89,13 @@ export function describeRestore(input: RestoreInput): RestorePlan {
     throw new BackupError(`${backup} is the database itself, not a backup of it.`);
   }
   // A server always leaves its lock file, so without one there is none to ask, and asking would create files.
-  if (current && existsSync(`${layout.databasePath}.lock`)) claim(layout.databasePath)();
+  if (current && existsSync(`${layout.databasePath}.lock`)) {
+    try {
+      claim(layout.databasePath)();
+    } catch (error) {
+      throw explainFailure(error, layout.databasePath, "The restore could not start.");
+    }
+  }
   checkBackup(backup);
   const made = parseBackupFileName(layout, basename(backup));
   return {
@@ -91,15 +105,6 @@ export function describeRestore(input: RestoreInput): RestorePlan {
     backup_modified_at: source.mtime.toISOString(),
     replaces_existing: replacesExisting
   };
-}
-
-function explainFailure(error: unknown, plan: RestorePlan): BackupError {
-  const code = (error as { code?: unknown }).code;
-  if (!(error instanceof BackupError) && (code === "ENOSPC" || code === "SQLITE_FULL")) {
-    return new BackupError("The disk is full, so the restore could not be completed.", error);
-  }
-  const places = { folder: join(dirname(plan.database), "backups"), databasePath: plan.database };
-  return explainBackupFailure(error, places, "The restore could not be completed.");
 }
 
 /**
@@ -116,7 +121,7 @@ export async function restoreBackup(input: RestoreInput): Promise<RestoreResult>
     return run.result();
   } catch (error) {
     run.abandon();
-    throw explainFailure(error, plan);
+    throw explainFailure(error, plan.database, "The restore could not be completed.");
   } finally {
     run.release();
   }

@@ -13,7 +13,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SqliteStateStore } from "@loyalty-interchange/storage-sqlite";
-import { backupLayout, createBackup, listBackups, restoreBackup, type BackupLayout } from "@loyalty-interchange/server";
+import {
+  BackupError,
+  backupLayout,
+  createBackup,
+  listBackups,
+  restoreBackup,
+  type BackupLayout
+} from "@loyalty-interchange/server";
 
 let directory: string;
 let databasePath: string;
@@ -120,6 +127,16 @@ describe("restore refuses", () => {
     }
     expect(read()).toBe("current");
     expect(readdirSync(directory).filter((name) => name.includes(".restore-"))).toEqual([]);
+  });
+
+  it("with a plain reason when it may not open the database's lock", async () => {
+    const backup = await createBackup(layout, { now: new Date(2026, 11, 25, 3, 0, 0) });
+    mkdirSync(`${databasePath}.lock`);
+    const error = await restoreBackup({ databasePath, backupPath: join(layout.folder, backup.name) })
+      .then(() => undefined, (thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(BackupError);
+    expect((error as BackupError).message).toMatch(/not allowed to write/);
+    expect((error as BackupError).detail).toBeTruthy();
   });
 
   it("a database file with nothing in it", async () => {

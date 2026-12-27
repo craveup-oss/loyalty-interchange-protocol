@@ -1,5 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  truncateSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -91,6 +101,7 @@ describe("after a restore the database is exactly what the backup held", () => {
 
   it.each(cases)("when the main file is $main and a $shape log of later writes was left", async ({ main, shape }) => {
     const log = leaveStaleLog(shape, main);
+    chmodSync(`${databasePath}-wal`, 0o640);
 
     const result = await restoreBackup({ databasePath, backupPath, now, allowNewDatabase: true });
 
@@ -101,6 +112,7 @@ describe("after a restore the database is exactly what the backup held", () => {
     const kept = beside().filter((name) => ASIDE.test(name));
     expect(kept.map((name) => name.replace(ASIDE, ""))).toEqual(["-shm", "-wal"]);
     expect(readFileSync(join(directory, kept[1]!)).equals(log)).toBe(true);
+    expect(statSync(join(directory, kept[1]!)).mode & 0o777).toBe(0o640);
     expect(result.previous).toEqual({ kept: "none" });
     expect(result.stale_files).toEqual(kept.map((name) => `${layout.databasePath.replace(/reference\.db$/, "")}${name}`));
   });

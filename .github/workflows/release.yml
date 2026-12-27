@@ -21,6 +21,11 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     environment: npm
+    env:
+      # Dependencies come before the packages that use them.
+      RELEASE_PACKAGES: >-
+        protocol adapter-kit storage reference storage-sqlite storage-postgres
+        server sdk identity cli mcp
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -28,22 +33,31 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - name: Verify npm publishing authorization
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Verify npm trusted publishing
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "NPM_TOKEN is missing from the npm environment" >&2
-            exit 1
-          fi
-          account="$(npm whoami)"
-          npm access list collaborators @loyalty-interchange/protocol --json > "$RUNNER_TEMP/npm-access.json"
-          node -e '
-            const access = require(process.env.RUNNER_TEMP + "/npm-access.json");
-            if (access[process.argv[1]] !== "read-write") {
-              throw new Error("The npm account cannot publish @loyalty-interchange/protocol");
-            }
-          ' "$account"
+          # npm publish uses this same exchange. Checking every package first
+          # stops a release before a missing or expired trust leaves it partial.
+          # Do not add curl --retry: it prints every response body, so a token
+          # that follows a failed attempt would escape the log mask.
+          failed=0
+          for name in $RELEASE_PACKAGES; do
+            package="@loyalty-interchange/${name}"
+            id_token="$(curl -sSf \
+              -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" | jq -er .value)"
+            echo "::add-mask::${id_token}"
+            response="$(curl -sS -X POST \
+              -H "Authorization: Bearer ${id_token}" \
+              "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/${package/\//%2f}")"
+            if token="$(jq -er .token <<< "$response" 2>/dev/null)"; then
+              echo "::add-mask::${token}"
+              echo "${package} trusts this workflow"
+            else
+              echo "${package} does not trust this workflow: $(jq -r '.message // "no token returned"' <<< "$response" 2>/dev/null)" >&2
+              failed=1
+            fi
+          done
+          exit "$failed"
       - name: Use declared npm version
         run: |
           declared_npm="$(node -p "const m = require('./package.json').packageManager.match(/^npm@(.+)$/); if (!m) throw new Error('packageManager must be npm@<version>'); m[1]")"
@@ -197,17 +211,8 @@ jobs:
         run: npm run test:packages
       - name: Publish packages
         if: github.event_name == 'release' || inputs.dry_run == false
-        env:
-          # First publish of these packages authenticates with a granular npm
-          # token; setup-node's .npmrc reads it from NODE_AUTH_TOKEN. Once each
-          # package exists, configure OIDC trusted publishing and drop this.
-          # Provenance still attaches (id-token: write above + public repo).
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          # adapter-kit is new to npm. It goes first so a token that cannot
-          # create packages fails before anything is published.
-          for name in adapter-kit protocol storage reference storage-sqlite \
-            storage-postgres server sdk identity cli mcp; do
+          for name in $RELEASE_PACKAGES; do
             package="@loyalty-interchange/${name}"
             version="$(node -p "require('./packages/${name}/package.json').version")"
             if npm view "${package}@${version}" version >/dev/null 2>&1; then

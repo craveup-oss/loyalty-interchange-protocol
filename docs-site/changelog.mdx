@@ -3,11 +3,18 @@ title: "Changelog"
 description: "Release notes and product updates for OpenRegulars"
 ---
 
+<Update label="0.3.2" description="2026-12-26">
+  ## Safer package publishing
+
+  - Packages are now published through npm trusted publishing instead of a
+    stored token. Nothing else changes in the packages.
+</Update>
+
 <Update label="0.3.1" description="2026-12-26">
   ## The MCP server starts from npm
 
   - `npx @loyalty-interchange/mcp` and the `lip-mcp` command now start the MCP
-    server. In earlier releases they exited without starting.
+    server. On macOS and Linux, earlier releases exited without starting.
 </Update>
 
 <Update label="0.3.0" description="2026-12-26">

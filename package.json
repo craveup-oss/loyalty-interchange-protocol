@@ -1,10 +1,10 @@
 {
   "name": "openregulars",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "An open interoperability protocol for loyalty, starting with foodservice.",
   "type": "module",
-  "packageManager": "npm@10.9.4",
+  "packageManager": "npm@11.21.3",
   "workspaces": [
     "packages/*",
     "apps/*"

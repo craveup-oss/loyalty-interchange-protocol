@@ -162,8 +162,9 @@ separate Neon databases/roles, attached environment-specific disks, and
 ## Backups
 
 OpenRegulars does not back up a Postgres database, and it has no restore for
-one. `lip backup now`, `list`, and `restore` work on a SQLite file only and
-refuse when `LIP_DATABASE_URL` is set.
+one. `lip backup now`, `list`, and `restore` work on a SQLite file only. When
+`LIP_DATABASE_URL` is set they refuse, unless you name a SQLite file with
+`--database`.
 
 The database's own backups are the right tool:
 

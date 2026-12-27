@@ -22,11 +22,14 @@ signed webhook replay tests, SBOM/risk review/provenance, conformance, and a
 recorded rollback artifact.
 
 A self-hosted SQLite install is backed up with `lip backup now`, which copies
-the whole database while the server runs, checks the copy, and stores it in a
-`backups` folder beside the database, readable by its owner only. Those backups
-are not encrypted and sit on the same disk as the database until you copy them
-elsewhere. `lip backup restore` works only on a stopped server, keeps the
-database it replaces, and loses anything earned or redeemed after the backup.
-Postgres installs use the database's own backups.
+the whole database while the server runs, rebuilds and checks the copy, and
+stores it in a `backups` folder beside the database, readable by its owner
+only. Those backups are not encrypted and sit on the same disk as the database
+until you copy them elsewhere. A backup can need free space of up to three
+times the database's size while it is made. `lip backup restore` works only on a stopped
+server, asks you to type `restore` first (or takes `--yes` in a script), keeps
+the database it replaces, and loses anything earned or redeemed after the
+backup. Backups made before a guest was erased keep that guest until they age
+out. Postgres installs use the database's own backups.
 
 See the complete [security and operations document on GitHub](https://github.com/craveup-oss/openregulars/blob/main/docs/security-and-operations.md).

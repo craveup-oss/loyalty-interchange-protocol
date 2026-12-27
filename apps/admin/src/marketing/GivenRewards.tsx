@@ -37,6 +37,15 @@ export function GivenRewards({ snapshot, busy, runWrite }: { snapshot: AdminSnap
     return `${formatNumber(issued)} ${issued === 1 ? "guest" : "guests"} got ${reward}.${failed ? ` ${failed} did not.` : ""} No message was sent.`;
   }
 
+  // A campaign keeps its reward in the program, so finished ones need a way out.
+  async function remove({ campaign }: CampaignResult) {
+    if (!window.confirm(`Remove ${campaign.name}? Its results disappear from this page. Rewards guests already used do not change.`)) return "Nothing was removed.";
+    await adminWrite("/admin/api/v1/campaigns/delete", "POST", { campaign_id: campaign.campaign_id });
+    // A gift makes its own audience under the same id.
+    if (campaign.segment_id === campaign.campaign_id) await adminWrite("/admin/api/v1/segments/delete", "POST", { segment_id: campaign.segment_id });
+    return `${campaign.name} removed.`;
+  }
+
   return (
     <section aria-labelledby="given" className="home-card">
       <h2 id="given">Did it work?</h2>
@@ -54,6 +63,7 @@ export function GivenRewards({ snapshot, busy, runWrite }: { snapshot: AdminSnap
                   <button className="home-link" disabled={busy} onClick={() => void setStatus(campaign.campaign_id, "paused")} type="button">Pause</button>
                 </> : null}
                 {campaign.status === "draft" || campaign.status === "paused" ? <button className="home-secondary" disabled={busy} onClick={() => void setStatus(campaign.campaign_id, "active")} type="button">Turn on</button> : null}
+                {result.waiting === 0 && !["active", "scheduled"].includes(campaign.status) ? <button className="home-link" disabled={busy} onClick={() => void runWrite(() => remove(result), (words) => words)} type="button">Remove</button> : null}
               </div>
             </li>
           );

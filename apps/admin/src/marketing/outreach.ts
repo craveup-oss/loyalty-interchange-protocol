@@ -75,6 +75,8 @@ export interface CampaignResult {
   audience: string;
   got: number;
   used: number;
+  /** Still usable, so the campaign has to stay. */
+  waiting: number;
   /** Guests who ordered again after getting the reward. */
   back: number;
   heldBack: number;
@@ -96,6 +98,7 @@ export function campaignResults(snapshot: AdminSnapshot): CampaignResult[] {
       audience: snapshot.campaigns.segments.find(({ segment_id }) => segment_id === campaign.segment_id)?.name ?? campaign.segment_id,
       got: given.length,
       used: given.filter(({ status }) => status === "redeemed").length,
+      waiting: given.filter(({ status, expires_at }) => status === "issued" && (!expires_at || Date.parse(expires_at) > Date.parse(snapshot.generated_at))).length,
       back: given.filter(({ member_id, issued_at }) => visits.some(({ memberId, at }) => memberId === member_id && at > Date.parse(issued_at))).length,
       heldBack: new Set(outcomes.filter(({ cohort }) => cohort === "holdout").map(({ member_id }) => member_id)).size,
       conversions: events.length,

@@ -125,4 +125,16 @@ describe("campaignResults", () => {
       { reward: "Free half roll", audience: "Gone quiet", got: 2, used: 1, back: 1, heldBack: 1, conversions: 1, value: 1200 }
     ]);
   });
+
+  it("counts rewards guests can still use, so a campaign is not removed from under them", () => {
+    const issued = (member_id: string, status: string, expires_at?: string) => ({ issued_reward_id: `camp:${member_id}`, member_id, reward_id: "roll", status, issued_at: daysAgo(40), ...(expires_at ? { expires_at } : {}) });
+    const snapshot = {
+      generated_at: now.toISOString(), ledger: [],
+      program: { currency: "USD", earning: { rate: { unit: "stamps" } }, rewards: [] },
+      issued_rewards: [issued("a", "redeemed"), issued("b", "issued", daysAgo(10)), issued("c", "issued", daysAgo(-10)), issued("d", "issued")],
+      customer_data: { profiles: [], events: [] },
+      campaigns: { segments: [], runs: [], campaigns: [{ campaign_id: "camp", name: "x", reward_id: "roll", segment_id: "s", status: "completed", updated_at: daysAgo(40) }] }
+    } as unknown as AdminSnapshot;
+    expect(campaignResults(snapshot)[0]).toMatchObject({ got: 4, used: 1, waiting: 2 });
+  });
 });

@@ -11,7 +11,7 @@ const ENTRIES_SHOWN = 6;
 
 function consentNote({ marketingConsent }: GuestOverview): string {
   if (marketingConsent === undefined) return "No marketing permission on record. Check before sending offers.";
-  return marketingConsent ? "Agreed to marketing messages." : "Said no to marketing messages.";
+  return marketingConsent ? "Agreed to marketing messages." : "No permission for marketing messages.";
 }
 
 function Contact({ guest }: { guest: GuestOverview }) {

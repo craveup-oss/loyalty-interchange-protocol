@@ -443,6 +443,8 @@ export class EngagementService {
         delivery.attempts >= 5 ||
         (delivery.next_attempt_at && Date.parse(delivery.next_attempt_at) > now)
       ) continue;
+      // Another run of this job has handed it to the connector and will record how it ends.
+      if (this.isSending(delivery.delivery_id)) continue;
       // Nothing goes to a guest who looks erased. The delivery waits untouched:
       // forgetMembers settles it once the erase is saved, and it is sent if the erase fails.
       if (this.isForgotten(delivery.member_id) || this.engine.isErased(delivery.member_id)) continue;
@@ -505,7 +507,10 @@ export class EngagementService {
       await this.saveJob(workingJob);
     }
     workingJob = this.currentJob(jobId) ?? workingJob;
-    const status = settledStatus(workingJob.deliveries);
+    // While another run still has a delivery out, the job is running; that run settles it.
+    const status = workingJob.deliveries.some(({ delivery_id }) => this.isSending(delivery_id))
+      ? "running"
+      : settledStatus(workingJob.deliveries);
     workingJob = {
       ...workingJob,
       status,

@@ -253,6 +253,25 @@ describe("erasing a guest from message jobs", () => {
       expect(engagement.holdsDetails("gone")).toBe(false);
     });
 
+    it("is handed over once when two runs of the job overlap, and stays in flight until the connector answers", async () => {
+      const answers: Array<() => void> = [];
+      const { engagement, queue, job, erase } = await open(() => new Promise((resolve) => { answers.push(resolve); }));
+      const queued = await queue("solo");
+      const first = engagement.runJob(queued.job_id);
+      const second = engagement.runJob(queued.job_id);
+      await pause();
+      expect(answers).toHaveLength(1);
+      // The run that found the delivery already going out ends, and leaves the job to the other run.
+      expect((await second).status).toBe("running");
+      await erase();
+      expect(engagement.holdsDetails("gone")).toBe(true);
+
+      answers[0]!();
+      expect((await first).status).toBe("completed");
+      expect(job("solo").deliveries).toEqual([row("delivered", 1, { delivered_at: expect.any(String) })]);
+      expect(engagement.holdsDetails("gone")).toBe(false);
+    });
+
     it("does not keep what the connector says when it refuses after the erasure", async () => {
       let refuse: (() => void) | undefined;
       const { engagement, store, queue, job, erase } = await open(({ delivery }) => new Promise((_resolve, reject) => {

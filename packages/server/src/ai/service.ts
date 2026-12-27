@@ -1,5 +1,6 @@
 import { aiKeyScope } from "./address.js";
-import { AI_ERROR_MESSAGES, AiError, aiFailure, type AiResult } from "./errors.js";
+import { draftDailyNote, type DailyNoteNumbers } from "./daily-note.js";
+import { AI_ERROR_MESSAGES, AiError, aiFailure, type AiErrorKind, type AiResult } from "./errors.js";
 import { draftGuestMessage, type GuestDraftInput, type GuestMessageDraft } from "./guest-draft.js";
 import { createAiProvider, testAiConnection, type AiConnectionTest } from "./provider.js";
 import { aiTestToSave } from "./settings.js";
@@ -30,6 +31,19 @@ export interface AiConnectionCandidate {
 
 export type GuestDraftRequest = Pick<GuestDraftInput, "restaurantName" | "tone" | "reason" | "facts">;
 
+export interface DailyNoteRequest {
+  numbers: DailyNoteNumbers;
+  /** The sentence Home shows without AI. It is returned unchanged whenever AI is off or fails. */
+  builtIn: string;
+}
+
+export interface DailyNote {
+  text: string;
+  source: "ai" | "built_in";
+  /** Why the built-in sentence was used. Not for showing: Home simply shows the sentence. */
+  reason?: AiErrorKind;
+}
+
 export type AiTestOutcome = AiResult<AiConnectionTest> & { toSave?: AiSavedTest };
 
 export const AI_MODEL_LIST_FAILED = "Could not list the models.";
@@ -40,6 +54,11 @@ export interface AiService {
    * promise switch and creativity come from Settings, not from the caller.
    */
   draftGuestMessage(input: GuestDraftRequest, options?: AiCallOptions): Promise<AiResult<GuestMessageDraft>>;
+  /**
+   * The short note on Home. It never fails: it returns the built-in sentence unless the
+   * owner switched the AI note on and a checked note came back. Only totals are sent.
+   */
+  dailyNote(request: DailyNoteRequest, options?: AiCallOptions): Promise<DailyNote>;
   /**
    * `toSave` is the record to keep as the last test result when the saved settings were
    * tested. It is absent when there was nothing to test.
@@ -79,6 +98,17 @@ export function createAiService({ settings: source, keys, usage, allowPrivateNet
         return { ok: true, value: await draftGuestMessage(provider, { restaurantName, tone, reason, facts, guidanceOverride, onlyPromiseFromFacts, creativity }, options) };
       } catch (error) {
         return aiFailure(error);
+      }
+    },
+    async dailyNote({ numbers, builtIn }, options = {}) {
+      try {
+        const settings = await source.read();
+        if (settings?.enabled !== true || settings.dailyNoteWithAi !== true) throw new AiError("off");
+        await assertAiMonthlyLimit(usage, settings.monthlyRequestLimit, now());
+        const provider = recordAiUsage(await providerFor(settings), { task: "daily_note", sink: usage, now });
+        return { text: await draftDailyNote(provider, numbers, { ...options, creativity: settings.creativity }), source: "ai" };
+      } catch (error) {
+        return { text: builtIn, source: "built_in", reason: aiFailure(error).reason };
       }
     },
     async testConnection(candidate = {}, options = {}) {

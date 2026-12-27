@@ -1,7 +1,9 @@
 import { AiError, type AiErrorKind } from "./errors.js";
 import type { AiAnswer, AiProvider, AiProviderKind, AiTokenCount } from "./types.js";
 
-export type AiTask = "guest_draft" | "connection_test";
+/** Everything AI is used for, in the order the Usage page lists it. */
+export const AI_TASKS = ["guest_draft", "daily_note", "connection_test"] as const;
+export type AiTask = (typeof AI_TASKS)[number];
 
 /**
  * One request to a provider. These are the only fields: there is nowhere to put a prompt,
@@ -38,7 +40,7 @@ export function aiMonthStart(now: Date): string {
 
 /**
  * Stops before a request when the month's limit is used up. Every recorded request counts:
- * drafts, second attempts, failed requests and connection tests.
+ * drafts, daily notes, second attempts, failed requests and connection tests.
  */
 export async function assertAiMonthlyLimit(sink: AiUsageSink, limit: number | undefined, now: Date): Promise<void> {
   if (limit === undefined || !Number.isFinite(limit) || limit < 0) return;
@@ -84,4 +86,38 @@ export function recordAiUsage(provider: AiProvider, { task, sink, now }: AiUsage
       return answer;
     }
   };
+}
+
+/** One line of the Usage page: one task in one calendar month (UTC). */
+export interface AiUsageSummaryRow {
+  /** The month, as "2026-12". */
+  period: string;
+  task: AiTask;
+  requests: number;
+  failed: number;
+  /** The total the provider reported, or "not_reported" when it reported none. Never zero as a stand-in. */
+  inputTokens: AiTokenCount;
+  outputTokens: AiTokenCount;
+  /** Requests whose token counts are missing from the totals. */
+  unreportedRequests: number;
+}
+
+const addTokens = (total: AiTokenCount, more: AiTokenCount): AiTokenCount => (more === "not_reported" ? total : total === "not_reported" ? more : total + more);
+
+/** AI use by task and month, newest month first. It is built from usage records only, so it holds no content. */
+export function summarizeAiUsage(entries: readonly AiUsageEntry[]): AiUsageSummaryRow[] {
+  const rows = new Map<string, AiUsageSummaryRow>();
+  for (const { at, task, ok, inputTokens, outputTokens } of entries) {
+    const period = at.slice(0, 7);
+    const row = rows.get(`${period}|${task}`) ?? { period, task, requests: 0, failed: 0, inputTokens: "not_reported", outputTokens: "not_reported", unreportedRequests: 0 };
+    rows.set(`${period}|${task}`, {
+      ...row,
+      requests: row.requests + 1,
+      failed: row.failed + (ok ? 0 : 1),
+      inputTokens: addTokens(row.inputTokens, inputTokens),
+      outputTokens: addTokens(row.outputTokens, outputTokens),
+      unreportedRequests: row.unreportedRequests + (inputTokens === "not_reported" || outputTokens === "not_reported" ? 1 : 0)
+    });
+  }
+  return [...rows.values()].sort((a, b) => b.period.localeCompare(a.period) || AI_TASKS.indexOf(a.task) - AI_TASKS.indexOf(b.task));
 }

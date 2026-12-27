@@ -1,4 +1,5 @@
 export * from "./address.js";
+export * from "./daily-note.js";
 export * from "./data-flow.js";
 export * from "./draft-check.js";
 export * from "./draft-facts.js";

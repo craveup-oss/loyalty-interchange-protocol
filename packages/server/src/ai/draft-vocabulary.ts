@@ -32,6 +32,8 @@ function stem(word: string): string {
   return CONTRACTED[base] ?? base;
 }
 
+export const isEverydayWord = (word: string): boolean => SAFE.has(stem(word.toLowerCase()));
+
 /** Whether a sentence uses any word outside the everyday ones and the ones allowed for this draft. */
 export function hasUnexpectedWord(sentence: string, allowed: ReadonlySet<string>): boolean {
   return wordsOf(sentence.replace(/\d+(?:st|nd|rd|th)?/g, " ")).some((word) => !SAFE.has(stem(word)) && !allowed.has(word) && !allowed.has(stem(word)));

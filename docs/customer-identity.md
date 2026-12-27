@@ -130,6 +130,20 @@ text in unused parts of its file until you run `VACUUM`. If several servers shar
 one Postgres database, restart the others after an erasure, because they may
 still hold the enrollment event.
 
+Backups keep an erased guest until they age out. A backup made before the
+erasure still holds that guest's profile, and OpenRegulars does not rewrite old
+backups. If `lip backup now --keep-days 14` runs every night, the guest is gone
+from the `backups` folder about 14 days after the erasure. If it stops running,
+the newest good backup stays, and the guest with it. Copies you moved
+elsewhere, and a database that `lip backup restore` set aside as
+`<database>.replaced-…`, stay until you delete them. The same holds for Postgres backups, for as long as your provider
+keeps them.
+
+Restoring a backup made before an erasure brings the guest back. Keep your own
+list of erasure requests with their dates, outside OpenRegulars. After any
+restore, erase again every guest on that list who was erased after the backup
+was made, and check each with `inspect`.
+
 The application remains responsible for:
 
 - deleting or disabling the account at Clerk/Auth0;

@@ -159,6 +159,24 @@ separate Neon databases/roles, attached environment-specific disks, and
 `numInstances: 1`. See
 [`docs/runbooks/managed-environment-release.md`](runbooks/managed-environment-release.md).
 
+## Backups
+
+OpenRegulars does not back up a Postgres database, and it has no restore for
+one. `lip backup now`, `list`, and `restore` work on a SQLite file only and
+refuse when `LIP_DATABASE_URL` is set.
+
+The database's own backups are the right tool:
+
+- turn on your provider's automated backups and point-in-time recovery, or
+  schedule `pg_dump` yourself if you run Postgres;
+- restore into a separate database from time to time, and start a server
+  against it, to prove the backups work;
+- stop every OpenRegulars server before you restore over a live database.
+  Anything earned or redeemed after the restore point is gone.
+
+A backup taken before a guest was erased still holds that guest. See
+[Deletion](customer-identity.md#deletion).
+
 ## Integration test
 
 The default suite does not require a database. To run the live adapter test:

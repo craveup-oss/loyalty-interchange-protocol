@@ -202,6 +202,12 @@ export function AiSection(props: SectionProps) {
   const provider = chosen.draft.provider;
   providerOnScreen.current = provider;
   const flow = provider === values.provider ? info.flow : info.cards[provider].flow;
+  // A refusal to switch on names what was missing then: it goes once the settings have changed.
+  const refusedAt = useRef<string>();
+  if (enabled.state.phase !== "failed") refusedAt.current = undefined;
+  else refusedAt.current ??= info.stamp;
+  const switchRefusalIsStale = refusedAt.current !== undefined && refusedAt.current !== info.stamp;
+
   return (
     <AiSaves.Provider value={queue}>
       <AiDestinations.Provider value={destinations}>
@@ -212,7 +218,7 @@ export function AiSection(props: SectionProps) {
           onChange={(checked) => void enabled.change({ enabled: checked })}
           sentence="While this is off, nothing is written with AI. You can still set everything up below and test the connection first. AI only ever writes a draft for you to read: it never sends a message, changes points or publishes anything."
         />
-        <SaveNote state={enabled.state} />
+        {switchRefusalIsStale ? null : <SaveNote state={enabled.state} />}
       </SettingsCard>
       <SettingsCard>
         <ProviderCards

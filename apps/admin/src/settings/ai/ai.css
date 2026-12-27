@@ -2,7 +2,7 @@
 .ai-lead { color: var(--ink-soft); font-size: 13px; margin: 0; max-width: 68ch; }
 .ai-providers .ai-unavailable { background: var(--page); cursor: not-allowed; }
 .ai-providers .ai-unavailable:hover { border-color: var(--line); }
-.ai-providers .ai-unavailable small { color: #7a3315; }
+.ai-providers .ai-off-here small { color: #7a3315; }
 .ai-why { background: var(--radish-soft); border-radius: 10px; color: #4a3704; font-size: 13px; margin: 12px 0 0; padding: 10px 14px; }
 
 .ai-model { display: grid; gap: 6px; justify-items: start; }

@@ -18,7 +18,7 @@ export function ProviderCards({ choices, value, canEdit, showWhy, onChange }: {
         {choices.map((choice) => {
           const usable = canEdit && choice.available;
           return (
-            <label className={`${choice.value === value ? "chosen" : ""}${usable ? "" : " ai-unavailable"}`} key={choice.value}>
+            <label className={`${choice.value === value ? "chosen" : ""}${usable ? "" : " ai-unavailable"}${choice.available ? "" : " ai-off-here"}`} key={choice.value}>
               <input
                 aria-describedby={`${name}-${choice.value}`}
                 checked={choice.value === value}

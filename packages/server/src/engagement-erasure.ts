@@ -18,35 +18,40 @@ export function onlyErasedGuests(job: MessageJob, isErased: IsErased): boolean {
   return job.deliveries.length > 0 && job.deliveries.every(({ member_id }) => isErased(member_id));
 }
 
-function forgetDelivery(delivery: MessageDelivery): MessageDelivery {
+function forgetDelivery(delivery: MessageDelivery, sending: boolean): MessageDelivery {
   if (delivery.status === "delivered") return delivery;
   if (delivery.status === "skipped" && delivery.error === MEMBER_ERASED) return delivery;
-  return {
-    delivery_id: delivery.delivery_id,
-    member_id: delivery.member_id,
-    status: "skipped",
-    attempts: delivery.attempts,
-    error: MEMBER_ERASED
-  };
+  const { delivery_id, member_id, status, attempts } = delivery;
+  // Handed to the connector: how it ends is not known yet, so only what earlier attempts left goes.
+  if (sending) {
+    return delivery.error === undefined && delivery.next_attempt_at === undefined
+      ? delivery
+      : { delivery_id, member_id, status, attempts };
+  }
+  return { delivery_id, member_id, status: "skipped", attempts, error: MEMBER_ERASED };
 }
 
 /**
  * Removes what a job stores about erased guests. Their deliveries keep the
  * member id, the attempts and whether a message went out, so the job still adds
- * up; anything not yet sent is skipped for good. The words are the owner's and
- * stay, unless every recipient was erased. Returns the same job when nothing
- * has to go.
+ * up; anything not handed to the connector is skipped for good. The words are
+ * the owner's and stay, unless every recipient was erased. Returns the same job
+ * when nothing has to go.
  */
-export function withoutErasedGuests(job: MessageJob, isErased: IsErased): MessageJob {
+export function withoutErasedGuests(
+  job: MessageJob,
+  isErased: IsErased,
+  isSending: (deliveryId: string) => boolean = () => false
+): MessageJob {
   const deliveries = job.deliveries.map((delivery) =>
-    isErased(delivery.member_id) ? forgetDelivery(delivery) : delivery
+    isErased(delivery.member_id) ? forgetDelivery(delivery, isSending(delivery.delivery_id)) : delivery
   );
-  const skipped = deliveries.some((delivery, index) => delivery !== job.deliveries[index]);
+  const changed = deliveries.some((delivery, index) => delivery !== job.deliveries[index]);
   const wordless = onlyErasedGuests(job, isErased) && Object.keys(job.content).length > 0;
-  if (!skipped && !wordless) return job;
+  if (!changed && !wordless) return job;
   const forgotten: MessageJob = { ...job, deliveries, ...(wordless ? { content: {} } : {}) };
-  // A run in progress settles the status itself when it ends.
-  if (!skipped || job.status === "running") return forgotten;
+  // A run in progress settles the status itself, and a job that ended keeps how it ended.
+  if (!changed || (job.status !== "queued" && job.status !== "partial")) return forgotten;
   const status = settledStatus(deliveries);
   return {
     ...forgotten,

@@ -119,6 +119,51 @@ postgresDescribe("Postgres protocol platform with admin services", () => {
       }
     });
 
+    it("does not answer erased while an earlier write of the guest's message is still on its way", async () => {
+      const { options, pool, stored, platform } = await open();
+      const messages = await openGuestMessages(platform);
+      // A guest nothing is stored about yet, so only the write on its way can hold her words.
+      const guest = { member_id: "guest-3" };
+      await platform.customerData.upsertProfile({ ...guest, display_name: "Cleo", email: "cleo@example.test" });
+      await platform.campaigns.upsertSegment({ segment_id: "cleo", name: "One more guest", member_ids: ["guest-3"] });
+      // The lock a save of the message jobs takes, so the next save waits for this connection.
+      const wanted = "(SELECT pg_catalog.hashtextextended($1, 0) AS key) AS wanted";
+      const lock = [`lip:state:${options.tenantId}:engagement`];
+      const holder = await pool.connect();
+      const until = async (reached: () => boolean | Promise<boolean>) => {
+        while (!(await reached())) await new Promise((resolve) => setTimeout(resolve, 5));
+      };
+      try {
+        await holder.query("BEGIN");
+        await holder.query(`SELECT pg_catalog.pg_advisory_xact_lock(key) FROM ${wanted}`, lock);
+        const queued = messages.queue("cleo-slow", "cleo", "See you soon Cleo", "transactional");
+        await until(async () => (await pool.query(
+          `SELECT 1 FROM pg_locks, ${wanted}
+           WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1
+             AND classid::bigint = ((key >> 32) & 4294967295) AND objid::bigint = (key & 4294967295)`,
+          lock
+        )).rowCount === 1);
+        const erasing = messages.send("/admin/api/v1/members/erase", guest);
+        // The erase has reached the message jobs once their words are gone from memory.
+        await until(() => platform.engagement.snapshot().jobs.some(({ idempotency_key, content }) =>
+          idempotency_key === "cleo-slow" && !("text" in content)));
+        expect(await stored()).not.toMatch(/See you soon Cleo/);
+
+        expect((await messages.send("/admin/api/v1/members/inspect", guest)).body).toMatchObject({ erased: false });
+        await holder.query("COMMIT");
+        await queued;
+        expect((await erasing).body).toMatchObject({ erased: true });
+        expect((await messages.send("/admin/api/v1/members/inspect", guest)).body).toMatchObject({ erased: true });
+        expect(await stored()).not.toMatch(/Cleo|cleo@example/);
+      } finally {
+        await holder.query("ROLLBACK");
+        holder.release();
+        await messages.close();
+        await platform.close();
+        await pool.end();
+      }
+    });
+
     it("cleans up after a guest erased by an earlier version when the server starts", async () => {
       const { options, pool, stored, platform: before } = await open();
       const messages = await openGuestMessages(before);

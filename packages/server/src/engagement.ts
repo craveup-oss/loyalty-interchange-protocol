@@ -204,8 +204,20 @@ export class EngagementService {
   private running = false;
   /** The state last written to the store, which may still hold what a newer state removed. */
   private saved: EngagementState | undefined;
+  /** The state a save in progress is carrying. */
+  private saving: EngagementState | undefined;
+  /** A save reported failure, so the store may hold a state other than `saved`. */
+  private unconfirmed = false;
   private writes: Promise<void> = Promise.resolve();
-  private readonly isErased = (memberId: string): boolean => this.engine.isErased(memberId);
+  /**
+   * Members whose erasure is saved. Only forgetMembers adds to it: the member
+   * record already looks erased while the erase can still fail to save.
+   */
+  private forgotten: ReadonlySet<string> = new Set();
+  /** Deliveries handed to the connector that it has not answered yet. */
+  private readonly sending = new Set<string>();
+  private readonly isForgotten = (memberId: string): boolean => this.forgotten.has(memberId);
+  private readonly isSending = (deliveryId: string): boolean => this.sending.has(deliveryId);
 
   private constructor(
     options: EngagementServiceOptions,
@@ -342,7 +354,7 @@ export class EngagementService {
     );
     if (prior) {
       // Words removed with the guests they were for cannot be compared any more.
-      const wordless = onlyErasedGuests(prior, this.isErased);
+      const wordless = onlyErasedGuests(prior, this.isForgotten);
       const priorFacts = {
         connector_id: prior.connector_id,
         segment_id: prior.segment_id,
@@ -394,7 +406,7 @@ export class EngagementService {
         ? { completed_at: timestamp() }
         : {}),
       deliveries
-    }, this.isErased);
+    }, this.isForgotten);
     this.state = {
       ...this.state,
       jobs: [job, ...this.state.jobs].slice(0, 200)
@@ -431,11 +443,9 @@ export class EngagementService {
         delivery.attempts >= 5 ||
         (delivery.next_attempt_at && Date.parse(delivery.next_attempt_at) > now)
       ) continue;
-      if (this.isErased(delivery.member_id)) {
-        // Saving removes what the job holds about an erased guest.
-        await this.saveJob(workingJob);
-        continue;
-      }
+      // Nothing goes to a guest who looks erased. The delivery waits untouched:
+      // forgetMembers settles it once the erase is saved, and it is sent if the erase fails.
+      if (this.isForgotten(delivery.member_id) || this.engine.isErased(delivery.member_id)) continue;
       // Read now, not when the run began: the guest may have opted out since.
       const member = this.engine.member(delivery.member_id);
       if (!member) {
@@ -457,6 +467,7 @@ export class EngagementService {
         continue;
       }
       const attempts = delivery.attempts + 1;
+      this.sending.add(delivery.delivery_id);
       try {
         await adapter.deliver({
           connector,
@@ -488,6 +499,8 @@ export class EngagementService {
             Date.now() + Math.min(60_000, 1_000 * 2 ** (attempts - 1))
           ).toISOString()
         });
+      } finally {
+        this.sending.delete(delivery.delivery_id);
       }
       await this.saveJob(workingJob);
     }
@@ -511,7 +524,8 @@ export class EngagementService {
         job.deliveries.some((delivery) =>
           ["pending", "failed"].includes(delivery.status) &&
           delivery.attempts < 5 &&
-          (!delivery.next_attempt_at || Date.parse(delivery.next_attempt_at) <= Date.now())
+          (!delivery.next_attempt_at || Date.parse(delivery.next_attempt_at) <= Date.now()) &&
+          !this.engine.isErased(delivery.member_id)
         )
       );
       for (const job of due) await this.runJob(job.job_id);
@@ -523,21 +537,28 @@ export class EngagementService {
 
   /**
    * Removes what message jobs keep about erased members (see withoutErasedGuests).
-   * Resolves once that is saved; after a failed save, call it again.
+   * Call it once the erase is saved. It resolves when the removal is saved too;
+   * after a failed save, call it again.
    */
   public async forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
-    const jobs = this.state.jobs.map((job) =>
-      withoutErasedGuests(job, (memberId) => memberIds.has(memberId) || this.isErased(memberId))
-    );
+    this.forgotten = new Set([...this.forgotten, ...memberIds]);
+    const jobs = this.state.jobs.map((job) => withoutErasedGuests(job, this.isForgotten, this.isSending));
     if (jobs.some((job, index) => job !== this.state.jobs[index])) this.state = { ...this.state, jobs };
     await this.save();
   }
 
-  /** True while details may still be stored: the store keeps them until a newer state is saved. */
+  /**
+   * True while details may still be stored, or a message to the member is still
+   * going out. The store may hold the state last saved, one being saved, or,
+   * after a save that reported failure, one this service cannot know.
+   */
   public holdsDetails(memberId: string): boolean {
-    const erased = (candidate: string): boolean => candidate === memberId || this.isErased(candidate);
-    return [this.state, this.saved].some((state) =>
-      state?.jobs.some((job) => withoutErasedGuests(job, erased) !== job)
+    const erased = (candidate: string): boolean => candidate === memberId || this.isForgotten(candidate);
+    return this.unconfirmed || [this.state, this.saving, this.saved].some((state) =>
+      state?.jobs.some((job) =>
+        withoutErasedGuests(job, erased, this.isSending) !== job ||
+        job.deliveries.some((delivery) => delivery.member_id === memberId && this.isSending(delivery.delivery_id))
+      )
     );
   }
 
@@ -552,7 +573,7 @@ export class EngagementService {
 
   private async saveJob(job: MessageJob): Promise<void> {
     // A run that began before an erasure must not put back what the erasure removed.
-    const next = withoutErasedGuests(structuredClone(job), this.isErased);
+    const next = withoutErasedGuests(structuredClone(job), this.isForgotten, this.isSending);
     this.state = {
       ...this.state,
       jobs: this.state.jobs.map((candidate) => candidate.job_id === job.job_id ? next : candidate)
@@ -564,9 +585,18 @@ export class EngagementService {
     // One write at a time, always of the newest state, so nothing is reported saved before it is.
     const write = this.writes.then(async () => {
       const state = this.state;
-      if (state === this.saved) return;
-      this.revision = await this.store.save(state, this.revision);
-      this.saved = state;
+      if (state === this.saved && !this.unconfirmed) return;
+      this.saving = state;
+      try {
+        this.revision = await this.store.save(state, this.revision);
+        this.saved = state;
+        this.unconfirmed = false;
+      } catch (error) {
+        this.unconfirmed = true;
+        throw error;
+      } finally {
+        this.saving = undefined;
+      }
     });
     this.writes = write.catch(() => undefined);
     return write;

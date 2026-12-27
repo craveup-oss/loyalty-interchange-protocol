@@ -43,10 +43,10 @@ BEGIN
   IF current_user <> 'lip_tenant_runtime' THEN
     BEGIN
       BEGIN
-        EXECUTE format('GRANT lip_tenant_runtime TO %I WITH SET TRUE', current_user);
+        EXECUTE pg_catalog.format('GRANT lip_tenant_runtime TO %I WITH SET TRUE', current_user);
       EXCEPTION WHEN syntax_error OR feature_not_supported THEN
         -- Before 16 there is no SET option and membership implies it.
-        EXECUTE format('GRANT lip_tenant_runtime TO %I', current_user);
+        EXECUTE pg_catalog.format('GRANT lip_tenant_runtime TO %I', current_user);
       END;
     EXCEPTION WHEN insufficient_privilege THEN
       NULL; -- An administrator may already have granted it.
@@ -54,7 +54,7 @@ BEGIN
   END IF;
 
   BEGIN
-    EXECUTE format('GRANT USAGE ON SCHEMA %I TO lip_tenant_runtime', current_schema());
+    EXECUTE pg_catalog.format('GRANT USAGE ON SCHEMA %I TO lip_tenant_runtime', current_schema());
   EXCEPTION WHEN insufficient_privilege THEN
     NULL; -- The schema owner may already have granted it.
   END;
@@ -77,7 +77,7 @@ BEGIN
     'lip_engine_issued_rewards'
   ]
   LOOP
-    EXECUTE format(
+    EXECUTE pg_catalog.format(
       'GRANT SELECT, INSERT, UPDATE, DELETE ON %I TO lip_tenant_runtime',
       scoped_table
     );

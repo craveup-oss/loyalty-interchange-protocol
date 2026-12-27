@@ -145,6 +145,10 @@ postgresDescribe("Postgres upgrade from 0.1.2", () => {
           AS $$ BEGIN RAISE EXCEPTION 'hijacked unnest'; END $$;
         CREATE FUNCTION public.hashtextextended(text, integer) RETURNS bigint LANGUAGE plpgsql
           AS $$ BEGIN RAISE EXCEPTION 'hijacked hashtextextended'; END $$;
+        CREATE FUNCTION public.format(text, text) RETURNS text LANGUAGE plpgsql
+          AS $$ BEGIN RAISE EXCEPTION 'hijacked format'; END $$;
+        CREATE FUNCTION public.format(text, name) RETURNS text LANGUAGE plpgsql
+          AS $$ BEGIN RAISE EXCEPTION 'hijacked format'; END $$;
       `);
       await new PostgresMigrator(pool).migrate();
       expect(await assertTenantIsolationEnforced(pool)).toMatchObject({ enforced: true });

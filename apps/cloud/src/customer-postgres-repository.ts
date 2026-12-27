@@ -128,7 +128,7 @@ export class PostgresCustomerRepository implements CustomerRepository {
     );
     await transaction(this.pool, async (client) => {
       await client.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))",
         ["lip:cloud:schema-migrations"]
       );
       await client.query(`

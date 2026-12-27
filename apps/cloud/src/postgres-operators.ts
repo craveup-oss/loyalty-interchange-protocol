@@ -145,7 +145,7 @@ export class PostgresOperatorStore {
           // under an advisory lock so two concurrent bootstraps cannot both see
           // an empty directory and both mint platform-admins.
           await client.query(
-            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))",
             [OPERATOR_LOCK_KEY]
           );
           const count = await client.query<{ count: string }>(
@@ -227,7 +227,7 @@ export class PostgresOperatorStore {
         // Atomic last-admin guard: lock, then refuse to
         // deactivate an active platform-admin unless another remains.
         await client.query(
-          "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+          "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))",
           [OPERATOR_LOCK_KEY]
         );
         const target = await client.query<{ role: string; active: boolean }>(

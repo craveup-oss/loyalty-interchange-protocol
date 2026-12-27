@@ -46,10 +46,10 @@ BEGIN
     'lip_engine_issued_rewards'
   ]
   LOOP
-    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', scoped_table);
-    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', scoped_table);
-    EXECUTE format('DROP POLICY IF EXISTS lip_tenant_isolation ON %I', scoped_table);
-    EXECUTE format(
+    EXECUTE pg_catalog.format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', scoped_table);
+    EXECUTE pg_catalog.format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', scoped_table);
+    EXECUTE pg_catalog.format('DROP POLICY IF EXISTS lip_tenant_isolation ON %I', scoped_table);
+    EXECUTE pg_catalog.format(
       'CREATE POLICY lip_tenant_isolation ON %I FOR ALL '
       'USING (tenant_id = lip_current_tenant()) '
       'WITH CHECK (tenant_id = lip_current_tenant())',

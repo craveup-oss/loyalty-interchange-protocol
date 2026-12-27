@@ -444,6 +444,41 @@ describe("platform HTTP API", () => {
       await service.forgetMembers(new Set(["gone"]));
       expect(service.holdsDetails("gone")).toBe(false);
     });
+
+    it("does not report an erasure as finished while it is still being saved", async () => {
+      const engine = new LoyaltyEngine(makeProgram());
+      let revision = 0;
+      let reject: ((error: Error) => void) | undefined;
+      let hold = false;
+      const service = await CustomerDataService.create({
+        engine, persistEngine: () => undefined,
+        store: {
+          load: async () => undefined, clear: async () => undefined, close: async () => undefined,
+          save: async () => {
+            if (!hold) return ++revision;
+            hold = false;
+            return new Promise((_resolve, fail) => { reject = fail; });
+          }
+        } as unknown as AsyncStateStore<CustomerDataState>
+      });
+      await service.upsertProfile({ member_id: "gone", email: "gone@example.test" });
+      engine.eraseMember("gone");
+      hold = true;
+      const first = service.forgetMembers(new Set(["gone"]));
+      const failed = expect(first).rejects.toThrow("disk full");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(service.holdsDetails("gone")).toBe(true);
+      let secondDone = false;
+      const second = service.forgetMembers(new Set(["gone"])).then(() => { secondDone = true; });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(secondDone).toBe(false);
+      const before = revision;
+      reject!(new Error("disk full"));
+      await failed;
+      await second;
+      expect(revision).toBe(before + 1);
+      expect(service.holdsDetails("gone")).toBe(false);
+    });
   });
 
   describe("marketing consent on the profile and the member record", () => {

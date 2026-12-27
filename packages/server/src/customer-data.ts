@@ -320,6 +320,8 @@ export class CustomerDataService {
   private readonly executeEngineOperation: <T>(operation: () => T | Promise<T>) => Promise<T>;
   private state: CustomerDataState;
   private revision: number;
+  private erasures: Promise<void> = Promise.resolve();
+  private unsavedErasures: ReadonlySet<string> = new Set();
 
   private constructor(
     options: CustomerDataServiceOptions,
@@ -437,12 +439,20 @@ export class CustomerDataService {
    * Deletes the profiles of erased members and the free-form details on their
    * events. The events stay, under the pseudonymous member id, so reports add up.
    */
-  public async forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
+  public forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
+    // One at a time, so a repeated request sees whether the first one was saved.
+    const erasure = this.erasures.then(() => this.eraseDetails(memberIds));
+    this.erasures = erasure.catch(() => undefined);
+    return erasure;
+  }
+
+  private async eraseDetails(memberIds: ReadonlySet<string>): Promise<void> {
     const profiles = this.state.profiles.filter(({ member_id }) => memberIds.has(member_id));
     const events = new Map(this.state.events
       .filter((event) => memberIds.has(event.member_id) && hasProperties(event))
       .map((event) => [event.event_id, event]));
     if (profiles.length === 0 && events.size === 0) return;
+    this.unsavedErasures = memberIds;
     this.state = {
       ...this.state,
       profiles: this.state.profiles.filter(({ member_id }) => !memberIds.has(member_id)),
@@ -458,11 +468,14 @@ export class CustomerDataService {
         events: this.state.events.map((event) => events.get(event.event_id) ?? event)
       };
       throw error;
+    } finally {
+      this.unsavedErasures = new Set();
     }
   }
 
+  /** True while details may still be stored, including while an erasure is being saved. */
   public holdsDetails(memberId: string): boolean {
-    return this.state.profiles.some(({ member_id }) => member_id === memberId) ||
+    return this.unsavedErasures.has(memberId) || this.state.profiles.some(({ member_id }) => member_id === memberId) ||
       this.state.events.some((event) => event.member_id === memberId && hasProperties(event));
   }
 

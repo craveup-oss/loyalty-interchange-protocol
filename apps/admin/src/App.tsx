@@ -13,6 +13,7 @@ import {
   Megaphone,
   RefreshCw,
   Search,
+  Settings as SettingsIcon,
   Settings2,
   ShieldCheck,
   Sparkles,
@@ -35,6 +36,10 @@ import { adminWrite, startAdminSession } from "./admin-api.js";
 import { Guests } from "./guests/Guests.js";
 import { OwnerHome } from "./home/OwnerHome.js";
 import { Marketing } from "./marketing/Marketing.js";
+import { sidebarFooter } from "./settings/about.js";
+import { Settings } from "./settings/Settings.js";
+import { sectionFromSearch } from "./settings/section-url.js";
+import { UpdateNotice } from "./settings/UpdateNotice.js";
 import { ConnectAi } from "./setup/ConnectAi.js";
 import { DraftReview } from "./setup/DraftReview.js";
 import { ProgramRulesForm } from "./setup/ProgramRulesForm.js";
@@ -52,7 +57,7 @@ import type {
   TenantRole
 } from "./types.js";
 
-type View = "overview" | "members" | "ledger" | "program" | "marketing" | "developer";
+type View = "overview" | "members" | "ledger" | "program" | "marketing" | "developer" | "settings";
 
 const navigation: Array<{ group?: string; items: Array<{ id: View; label: string; icon: typeof House }> }> = [
   { items: [{ id: "overview", label: "Home", icon: House }] },
@@ -1207,7 +1212,8 @@ export function App() {
   const [snapshot, setSnapshot] = useState<AdminSnapshot>();
   const [bootstrap, setBootstrap] = useState<AdminBootstrap>();
   const [authenticated, setAuthenticated] = useState<boolean>();
-  const [view, setView] = useState<View>("overview");
+  // A link such as ?section=about opens Settings on that section.
+  const [view, setView] = useState<View>(() => sectionFromSearch(window.location.search) ? "settings" : "overview");
   const [openedGuest, setOpenedGuest] = useState<string>();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -1229,7 +1235,8 @@ export function App() {
       const next = await response.json() as AdminSnapshot;
       setSnapshot(next);
       setGuideOpen((current) => current ?? Boolean(
-        next.workspace?.needs_setup && !next.program_management?.draft && !guideWasDismissed()
+        next.workspace?.needs_setup && !next.program_management?.draft && !guideWasDismissed() &&
+        !sectionFromSearch(window.location.search)
       ));
       setAuthenticated(true);
     } catch (cause) {
@@ -1270,6 +1277,10 @@ export function App() {
       cancelled = true;
     };
   }, [refresh]);
+
+  useEffect(() => {
+    if (snapshot && !snapshot.settings_available && view === "settings") setView("overview");
+  }, [snapshot, view]);
 
   function openGuest(memberId: string) {
     setOpenedGuest(memberId);
@@ -1318,9 +1329,11 @@ export function App() {
               ))}
             </Fragment>
           ))}
+          {snapshot.settings_available ? <button aria-current={view === "settings" ? "page" : undefined} className={view === "settings" ? "nav-end active" : "nav-end"} onClick={() => openView("settings")} title="Settings"><SettingsIcon size={17} /><span>Settings</span></button> : null}
         </nav>
         {snapshot.workspace?.needs_setup ? <button className="setup-link" onClick={() => setGuideOpen(true)} type="button"><Sparkles size={16} /><span>Set up my restaurant</span></button> : null}
-        <div className="sidebar-footer"><span className="environment-dot" />Local workspace</div>
+        {snapshot.update_notice ? <UpdateNotice notice={snapshot.update_notice} /> : null}
+        <div className="sidebar-footer"><span className="environment-dot" />{sidebarFooter(snapshot.product_version)}</div>
       </aside>
       <div className="workspace">
         <header className="topbar">
@@ -1352,6 +1365,7 @@ export function App() {
             restaurant={restaurantName(snapshot.program)}
             snapshot={snapshot}
           /> : null}
+          {view === "settings" && snapshot.settings_available ? <Settings bootstrap={bootstrap} snapshot={snapshot} /> : null}
           {view === "developer" ? <><Section heading="AI assistant" description="Preview and draft changes in plain language"><ConnectAi /></Section><Developer snapshot={snapshot} onChanged={refresh} /></> : null}
         </main>
       </div>

@@ -41,6 +41,8 @@ npm run serve
   The SQLite runtime remains on port `3210`. The Postgres-backed runtime is available on port `3211` by default. Set `LIP_POSTGRES_PORT` to change it.
 </Info>
 
+Set `LIP_SECRET_KEY` as well before saving a provider password or key in Admin Settings. Postgres servers keep no key file, so without it those secrets cannot be saved. See [Saved passwords and keys](/guides/reference-platform#saved-passwords-and-keys).
+
 Startup applies numbered migrations from `@loyalty-interchange/storage-postgres`.
 
 <Warning>

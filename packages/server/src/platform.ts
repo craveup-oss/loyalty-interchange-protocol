@@ -41,6 +41,9 @@ import {
   type ProgramManagementState,
   type ProgramPublisher
 } from "./program-management.js";
+import { sqliteDatabaseBytes } from "./about-section.js";
+import { createPlatformSettings } from "./settings-sections.js";
+import type { SettingsService, SettingsState } from "./settings.js";
 import { TelemetryService, type TelemetryState } from "./telemetry.js";
 import { WebhookOutboxJournal, type WebhookOutboxState } from "./webhook-outbox.js";
 import { WebhookHistoryJournal, type WebhookHistoryState } from "./webhook-history.js";
@@ -100,6 +103,8 @@ export interface DemoPlatformOptions {
     endpoint?: string;
     fetchImpl?: typeof fetch;
   };
+  /** Master key for secrets saved in Settings. Defaults to LIP_SECRET_KEY. */
+  secretKey?: string;
 }
 
 export interface DemoPlatform {
@@ -115,6 +120,7 @@ export interface DemoPlatform {
   engagement: EngagementService;
   locations: LocationDirectoryService;
   telemetry: TelemetryService;
+  settings: SettingsService;
   close(): Promise<void>;
 }
 
@@ -131,6 +137,7 @@ export interface PostgresProtocolPlatform {
   engagement: EngagementService;
   locations: LocationDirectoryService;
   telemetry: TelemetryService;
+  settings: SettingsService;
   executeEngineOperation<T>(operation: () => T | Promise<T>): Promise<T>;
   /**
    * Runs a read-only computation against a scratch engine hydrated from the
@@ -165,6 +172,8 @@ export interface PostgresProtocolPlatformOptions {
     endpoint?: string;
     fetchImpl?: typeof fetch;
   };
+  /** Master key for secrets saved in Settings. Defaults to LIP_SECRET_KEY. */
+  secretKey?: string;
 }
 
 export function webhookSubscriptionsFromEnv(
@@ -217,6 +226,14 @@ async function settleStoredState(
   return retargetProgramState(state, previous, program);
 }
 
+async function postgresDatabaseBytes(pool: Pool): Promise<number | undefined> {
+  const result = await pool.query<{ bytes: string }>(
+    "SELECT pg_database_size(current_database())::text AS bytes"
+  );
+  const bytes = Number(result.rows[0]?.bytes);
+  return Number.isSafeInteger(bytes) ? bytes : undefined;
+}
+
 export async function createDemoPlatform(options: DemoPlatformOptions): Promise<DemoPlatform> {
   const release = lockSqliteDatabase(options.databasePath);
   try {
@@ -262,6 +279,7 @@ async function openDemoPlatform(options: DemoPlatformOptions): Promise<DemoPlatf
   let engagement: EngagementService | undefined;
   let locations: LocationDirectoryService | undefined;
   let telemetry: TelemetryService | undefined;
+  let settings: SettingsService | undefined;
   try {
     if (options.reset) store.clear();
     let state = store.load();
@@ -384,6 +402,20 @@ async function openDemoPlatform(options: DemoPlatformOptions): Promise<DemoPlatf
       ...options.telemetry,
       ...(options.reset ? { reset: true } : {})
     });
+    settings = await createPlatformSettings({
+      store: new AsyncSqliteStateStore<SettingsState>({
+        path: options.databasePath,
+        key: `${program.program_id}:settings`
+      }),
+      driver: "sqlite",
+      scope: "sqlite",
+      databasePath: store.status.location,
+      storage: store.status,
+      databaseBytes: async () => sqliteDatabaseBytes(store.status.location),
+      telemetry,
+      ...(options.secretKey !== undefined ? { secretKey: options.secretKey } : {}),
+      ...(options.reset ? { reset: true } : {})
+    });
     if (options.seed !== false && !options.program && isDemoProgram(program)) await seedDemoLocations(locations);
     const sampleProfiles = customerData;
     const sampleLocations = locations;
@@ -426,7 +458,9 @@ async function openDemoPlatform(options: DemoPlatformOptions): Promise<DemoPlatf
       engagement,
       locations,
       telemetry,
+      settings,
       close: async () => {
+        await settings?.close();
         await campaigns?.close();
         await customerData?.close();
         await memberships?.close();
@@ -450,6 +484,7 @@ async function openDemoPlatform(options: DemoPlatformOptions): Promise<DemoPlatf
       }
     };
   } catch (error) {
+    await settings?.close();
     await webhookOutbox?.close();
     await webhookHistory?.close();
     await webhookSubscriptionStore?.close();
@@ -489,6 +524,7 @@ export async function createPostgresProtocolPlatform(
   let engagement: EngagementService | undefined;
   let locations: LocationDirectoryService | undefined;
   let telemetry: TelemetryService | undefined;
+  let settings: SettingsService | undefined;
   let bootDispatcher: WebhookDispatcher | undefined;
   try {
     const migrator = new PostgresJsonStateStore({ pool, tenantId, key: "migration-probe" });
@@ -668,6 +704,17 @@ export async function createPostgresProtocolPlatform(
       ...options.telemetry,
       ...(options.reset ? { reset: true } : {})
     });
+    settings = await createPlatformSettings({
+      store: stateStore<SettingsState>("settings"),
+      driver: "postgres",
+      scope: tenantId,
+      storage: store.status,
+      // A shared pool serves many tenants, so the database's size is not this tenant's.
+      ...(sharedPool ? {} : { databaseBytes: () => postgresDatabaseBytes(pool) }),
+      telemetry,
+      ...(options.secretKey !== undefined ? { secretKey: options.secretKey } : {}),
+      ...(options.reset ? { reset: true } : {})
+    });
     if (options.seed !== false && !options.program && isDemoProgram(program)) await seedDemoLocations(locations);
     const boundCampaigns = campaigns;
     const boundMemberships = memberships;
@@ -714,9 +761,11 @@ export async function createPostgresProtocolPlatform(
       engagement,
       locations,
       telemetry,
+      settings,
       executeEngineOperation,
       readEngineSnapshot,
       close: async () => {
+        await settings?.close();
         await campaigns?.close();
         await customerData?.close();
         await memberships?.close();
@@ -734,6 +783,7 @@ export async function createPostgresProtocolPlatform(
       }
     };
   } catch (error) {
+    await settings?.close();
     await campaigns?.close();
     await customerData?.close();
     await memberships?.close();

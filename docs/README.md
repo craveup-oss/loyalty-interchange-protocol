@@ -115,7 +115,7 @@ Enable MCP: [`mcp.json`](../mcp.json) · Skills: [`skills/README.md`](../skills/
 - [AI drafting: what the check catches and misses](ai-drafting.md): the few
   things code refuses in a draft, and the known limits.
 - [Privacy and optional telemetry](telemetry.md): exact disabled-by-default
-  heartbeat contract and cookieless landing analytics.
+  heartbeat contract, the daily update check, and cookieless landing analytics.
 - [Cloud customer identity contract](cloud-customer-identity.md): managed Cloud CIAM boundary, consent, and OpenRegulars member linking: use Clerk, Auth0, or
   another OIDC provider while mapping stable customers to OpenRegulars members.
 - [Self-hosted migration](../MIGRATION.md): freeze, checksummed full-state

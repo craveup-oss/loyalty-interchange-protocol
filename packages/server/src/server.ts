@@ -56,6 +56,8 @@ import {
 } from "./demo.js";
 import { locationReport } from "./location-reports.js";
 import type { LocationDirectoryService } from "./locations.js";
+import { SettingsError, type SettingsService } from "./settings.js";
+import { matchSettingsRoute, settingsRoutePaths, settingsSnapshotFields } from "./settings-routes.js";
 
 const MAX_BODY_BYTES = 1_048_576;
 const DEFAULT_LOCAL_API_KEY = "lip-dev-key";
@@ -171,6 +173,7 @@ export interface ServerOptions {
     access?: AccessControlService;
     engagement?: EngagementService;
     locations?: LocationDirectoryService;
+    settings?: SettingsService;
   };
 }
 
@@ -946,6 +949,11 @@ export function createReferenceRequestHandler(
       allowedMethods.set("/admin/api/v1/locations/delete", ["POST"]);
       allowedMethods.set("/admin/api/v1/reports/locations", ["GET"]);
     }
+    if (options.admin?.settings) {
+      for (const [settingsPath, methods] of settingsRoutePaths(options.admin.settings)) {
+        allowedMethods.set(settingsPath, methods);
+      }
+    }
   }
 
   return (request: IncomingMessage, response: ServerResponse) => {
@@ -1689,8 +1697,51 @@ export function createReferenceRequestHandler(
           ...(options.admin?.campaigns
             ? { analytics: engagementAnalytics(engine, options.admin.campaigns) }
             : {}),
+          ...(options.admin?.settings ? settingsSnapshotFields(options.admin.settings) : {}),
           ...snapshot
         });
+        return;
+      }
+
+      const settingsRoute = adminEnabled && options.admin?.settings
+        ? matchSettingsRoute(options.admin.settings, method, path)
+        : undefined;
+      if (settingsRoute) {
+        if (!(await isAdminAuthorized(request, options, adminSessions))) {
+          sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
+          return;
+        }
+        const principal = await adminPrincipal(request, options, adminSessions);
+        const administers = principal !== undefined && (
+          principal.actor_type === "root" ||
+          (options.admin?.access?.hasPermission(principal, "access:manage") === true &&
+            !options.admin.access.locationScopeFor(principal))
+        );
+        if (settingsRoute.write) {
+          if (!administers) {
+            sendJson(
+              response,
+              403,
+              problem(403, "Forbidden", "forbidden", "Only an owner or admin of the whole workspace can change settings."),
+              "application/problem+json"
+            );
+            return;
+          }
+          if (!(await isAdminWriteAuthorized(request, options, adminSessions, "access:manage"))) {
+            sendJson(
+              response,
+              403,
+              problem(403, "Forbidden", "csrf_failed", "Admin writes require a valid CSRF token"),
+              "application/problem+json"
+            );
+            return;
+          }
+        }
+        sendJson(response, 200, await settingsRoute.respond(
+          settingsRoute.write ? await readBody(request) : undefined,
+          await adminActor(request, options, adminSessions),
+          administers
+        ));
         return;
       }
 
@@ -2741,6 +2792,15 @@ export function createReferenceRequestHandler(
           response,
           error.status,
           problem(error.status, "Loyalty operation failed", error.code, error.message),
+          "application/problem+json"
+        );
+        return;
+      }
+      if (error instanceof SettingsError) {
+        sendJson(
+          response,
+          error.status,
+          problem(error.status, "Settings were not changed", error.code, error.message),
           "application/problem+json"
         );
         return;

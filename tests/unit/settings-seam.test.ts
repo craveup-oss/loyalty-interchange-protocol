@@ -12,7 +12,6 @@ import {
   type RegisteredSettingsSection,
   type SettingsSectionStore
 } from "@loyalty-interchange/server";
-import { AiError } from "../../packages/server/src/ai/errors.js";
 import { MemoryStore, OTHER_MASTER, PASSWORD, box } from "./settings-fixtures.js";
 
 const TOKEN = "example-refresh-token-from-google-1234";
@@ -44,11 +43,6 @@ const mail = (): RegisteredSettingsSection => settingsSection<MailSettings>({
     return undefined;
   },
   actions: {
-    fail: async ({ input }) => {
-      if (input["as"] === "google") throw new GoogleConnectorError("reconnect_needed", "Connect Google again.", 409);
-      if (input["as"] === "ai") throw new AiError("wrong_key");
-      throw Object.assign(new Error("database password is hunter"), { code: "leaky", status: 418 });
-    },
     peek: async ({ store, secrets }) => ({ reading: await store.readSecret("refresh_token"), listed: secrets })
   }
 });
@@ -249,6 +243,111 @@ describe("what a save clears in the same step", () => {
     await mail.change(({ values }) => ({ values: { ...values, client_id: "second.apps.example.test" } }));
 
     expect(await mail.readSecret("refresh_token")).toMatchObject({ state: "saved" });
+  });
+});
+
+describe("what a save clears, for a section shaped like the AI one", () => {
+  interface WriterSettings {
+    provider?: string;
+    address?: string;
+    creativity?: number;
+    test?: { ok: boolean };
+  }
+  const writer = settingsSection<WriterSettings>({
+    id: "writer",
+    defaults: () => ({}),
+    validate: (input, current) => ({ ...current, ...input }),
+    secrets: { api_key: { label: "API key" } },
+    facts: ({ secrets }) => ({ on: secrets["api_key"]?.set === true, main: "Writing" }),
+    afterSave: ({ before, after, secrets }) => {
+      const moved = before.provider !== after.provider || before.address !== after.address;
+      const dropKey = moved && secrets["api_key"] !== "set";
+      if (!dropKey && !moved && secrets["api_key"] === undefined) return undefined;
+      const { test: _stale, ...rest } = after;
+      return { values: rest, ...(dropKey ? { secrets: { api_key: null } } : {}) };
+    }
+  });
+  const KEY = "example-ai-provider-key-0000-4321";
+  const start = async () => {
+    const store = new MemoryStore();
+    const settings = await SettingsService.create({ store, secrets: box(), sections: [writer] });
+    await settings.update("writer", { values: { provider: "mistral" }, secrets: { api_key: KEY } });
+    await settings.section<WriterSettings>("writer").change(({ values }) => ({ values: { ...values, test: { ok: true } } }));
+    return { settings, store, section: settings.section<WriterSettings>("writer") };
+  };
+
+  it("keeps the key and the saved test through a save that changes neither", async () => {
+    const { settings, section } = await start();
+
+    const saved = await settings.update("writer", { values: { creativity: 2 } });
+
+    expect(saved.section.values).toEqual({ provider: "mistral", creativity: 2, test: { ok: true } });
+    expect(await section.readSecret("api_key")).toEqual({ state: "saved", value: KEY });
+  });
+
+  it("removes the key and the saved test when the provider or the address changes", async () => {
+    for (const values of [{ provider: "anthropic" }, { address: "https://ai.example.test/v1" }]) {
+      const { settings, section, store } = await start();
+      const saves = store.saves;
+
+      const saved = await settings.update("writer", { values });
+
+      expect(store.saves).toBe(saves + 1);
+      expect(saved.section.values["test"]).toBeUndefined();
+      expect(saved.section.secrets["api_key"]).toEqual({ set: false });
+      expect(await section.readSecret("api_key")).toEqual({ state: "missing" });
+    }
+  });
+
+  it("keeps a new key that comes in the same save as the new provider", async () => {
+    const { settings, section } = await start();
+    const NEXT = "example-ai-provider-key-0000-8765";
+
+    const saved = await settings.update("writer", { values: { provider: "anthropic" }, secrets: { api_key: NEXT } });
+
+    expect(saved.section.secrets["api_key"]).toEqual({ set: true, last4: "8765" });
+    expect(saved.section.values).toEqual({ provider: "anthropic" });
+    expect(await section.readSecret("api_key")).toEqual({ state: "saved", value: NEXT });
+  });
+
+  it("removes the saved test when the key alone is replaced or removed", async () => {
+    for (const api_key of ["example-ai-provider-key-0000-8765", null]) {
+      const { settings } = await start();
+
+      const saved = await settings.update("writer", { secrets: { api_key } });
+
+      expect(saved.section.values).toEqual({ provider: "mistral" });
+    }
+  });
+});
+
+describe("the stored record", () => {
+  it("keeps the shape earlier versions wrote and read, with sections it does not know left alone", async () => {
+    const store = new MemoryStore();
+    const written = "2026-12-01T00:00:00.000Z";
+    store.current = {
+      revision: 7,
+      state: {
+        version: 1,
+        sections: {
+          mail: { values: { client_id: "first.apps.example.test" }, updated_at: written },
+          retired: { values: { kept: true }, updated_at: written }
+        }
+      }
+    };
+    const { mail } = await service(store);
+
+    expect(await mail.values()).toEqual({ client_id: "first.apps.example.test" });
+    expect(await mail.readSecret("refresh_token")).toEqual({ state: "missing" });
+    await mail.change(({ values }) => ({ values: { ...values, sender_name: "Example Bistro" }, secrets: { refresh_token: TOKEN } }));
+
+    const { state, revision } = store.current!;
+    expect(revision).toBe(8);
+    expect(Object.keys(state).sort()).toEqual(["sections", "version"]);
+    expect(state.version).toBe(1);
+    expect(state.sections["retired"]).toEqual({ values: { kept: true }, updated_at: written });
+    expect(Object.keys(state.sections["mail"]!).sort()).toEqual(["secrets", "updated_at", "values"]);
+    expect(Object.keys(state.sections["mail"]!.secrets!["refresh_token"]!).sort()).toEqual(["sealed", "updated_at"]);
   });
 });
 

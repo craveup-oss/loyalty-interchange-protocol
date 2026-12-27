@@ -4,7 +4,7 @@ import { adminWrite } from "../admin-api.js";
 import { formatDate } from "../format.js";
 import { formatMoney } from "../setup/program-form.js";
 import type { AdminSnapshot, RewardDefinition } from "../types.js";
-import { canReceiveGift, giftId, type CampaignRun, type OutreachGroup } from "./outreach.js";
+import { canReceiveGift, giftAudience, giftId, type CampaignRun, type OutreachGroup } from "./outreach.js";
 import type { RunWrite } from "./run-write.js";
 
 const DAY_SECONDS = 86_400;
@@ -32,11 +32,14 @@ export function GiftReward({ group, snapshot, busy, runWrite }: {
   async function give() {
     const id = giftId(reward.reward_id, new Date());
     const worked = await runWrite(async () => {
-      await adminWrite("/admin/api/v1/segments", "PUT", { segment_id: id, name: `Quiet guests, ${formatDate(snapshot.generated_at)}`, member_ids: guests.map(({ member }) => member.member.member_id) });
+      await adminWrite("/admin/api/v1/segments", "PUT", { segment_id: id, name: `Quiet guests, ${formatDate(snapshot.generated_at)}`, member_ids: giftAudience(id, guests, snapshot) });
       await adminWrite("/admin/api/v1/campaigns", "PUT", { campaign_id: id, name: `${reward.name} for quiet guests`, segment_id: id, reward_id: reward.reward_id, issued_reward_ttl_seconds: days * DAY_SECONDS });
-      const { failed } = await adminWrite<CampaignRun>("/admin/api/v1/campaigns/run", "POST", { campaign_id: id });
+      const { failed, issued } = await adminWrite<CampaignRun>("/admin/api/v1/campaigns/run", "POST", { campaign_id: id });
       if (failed > 0) throw new Error(`${failed} of ${count} did not get the reward. Try again to reach the rest.`);
-    }, `${count} now ${guests.length === 1 ? "has" : "have"} a reward waiting: ${reward.name}. Tell them about it, because no message was sent.`);
+      return issued;
+    }, (issued) => issued === 0
+      ? `Nothing new was given. ${reward.name} already went to ${count} today.`
+      : `${issued} ${issued === 1 ? "guest now has" : "guests now have"} a reward waiting: ${reward.name}. Tell them about it, because no message was sent.`);
     if (worked) setAsking(false);
   }
 

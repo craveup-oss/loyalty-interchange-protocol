@@ -69,7 +69,14 @@ export function mailtoFor(emails: string[], { subject, body }: Message): string 
 
 /** The server gives one reward per guest and id, so repeating a gift from another tab or after an error cannot double up. */
 export function giftId(rewardId: string, at: Date): string {
-  return `gift-${at.toISOString().slice(0, 10)}-${rewardId}`;
+  const day = [at.getFullYear(), at.getMonth() + 1, at.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+  return `gift-${day}-${rewardId}`;
+}
+
+/** A second gift that day joins the first audience, so nobody drops out of it. */
+export function giftAudience(id: string, guests: GuestOverview[], snapshot: AdminSnapshot): string[] {
+  const earlier = snapshot.campaigns.segments.find(({ segment_id }) => segment_id === id)?.member_ids ?? [];
+  return [...new Set([...earlier, ...guests.map(({ member }) => member.member.member_id)])];
 }
 
 export function canReceiveGift({ member, ready }: GuestOverview): boolean {

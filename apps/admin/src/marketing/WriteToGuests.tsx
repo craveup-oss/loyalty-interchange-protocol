@@ -74,7 +74,7 @@ export function WriteToGuests({ group, restaurant, onOpenGuest, children }: {
           <button className="home-secondary" onClick={() => void copy(message.body, "Message copied.")} type="button"><Copy aria-hidden="true" size={16} />Copy message</button>
         </div>
         <p className="home-note" role="status">{copied || (emails.length > 0
-          ? `${link ? "" : "There are too many addresses to open at once, so copy them instead. "}Marketing emails in the US must include your street address. Add it before you send.`
+          ? `${link ? "" : "This email is too long to open from here, so copy the addresses and the message instead. "}Marketing emails in the US must include your street address. Add it before you send.`
           : "Nobody here has agreed to emails, so there is no one to send this to yet.")}</p>
       </section>
     </div>

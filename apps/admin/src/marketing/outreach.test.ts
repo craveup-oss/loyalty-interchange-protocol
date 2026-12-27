@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GuestOverview } from "../guests/guest-overview.js";
 import type { AdminSnapshot, LedgerEntry } from "../types.js";
-import { campaignResults, canReceiveGift, giftId, mailtoFor, outreachGroups, suggestedMessage } from "./outreach.js";
+import { campaignResults, canReceiveGift, giftAudience, giftId, mailtoFor, outreachGroups, suggestedMessage } from "./outreach.js";
 
 const now = new Date(2026, 11, 26, 18);
 const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
@@ -77,9 +77,17 @@ describe("suggestedMessage", () => {
 
 describe("giftId", () => {
   it("is the same for the same reward on the same day, so a repeat cannot give twice", () => {
-    expect(giftId("roll", new Date("2026-12-26T10:00:00Z"))).toBe(giftId("roll", new Date("2026-12-26T18:00:00Z")));
+    expect(giftId("roll", new Date(2026, 11, 26, 9))).toBe(giftId("roll", new Date(2026, 11, 26, 23)));
     expect(giftId("roll", now)).not.toBe(giftId("soup", now));
     expect(giftId("roll", now)).not.toBe(giftId("roll", new Date(now.getTime() + 86_400_000)));
+  });
+});
+
+describe("giftAudience", () => {
+  it("keeps guests from an earlier gift that day", () => {
+    const data = { campaigns: { segments: [{ segment_id: "gift", member_ids: ["a", "b"] }] } } as unknown as AdminSnapshot;
+    expect(giftAudience("gift", [guest("b", "quiet"), guest("c", "quiet")], data)).toEqual(["a", "b", "c"]);
+    expect(giftAudience("other", [guest("c", "quiet")], data)).toEqual(["c"]);
   });
 });
 

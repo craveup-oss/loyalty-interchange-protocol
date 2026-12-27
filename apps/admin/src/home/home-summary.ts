@@ -103,10 +103,16 @@ export function calendarDays(from: Date, to: Date): number {
   return Math.round((midnight(to) - midnight(from)) / DAY);
 }
 
+type Issued = AdminSnapshot["issued_rewards"][number];
+const issuedIndexes = new WeakMap<Issued[], Map<string, Issued[]>>();
+
 /** Rewards already issued to a guest that can still be used. */
 export function unusedRewards(memberId: string, snapshot: AdminSnapshot, now: number): string[] {
-  return snapshot.issued_rewards
-    .filter((reward) => reward.member_id === memberId && reward.status === "issued" && (!reward.expires_at || Date.parse(reward.expires_at) > now))
+  const issued = snapshot.issued_rewards;
+  const index = issuedIndexes.get(issued) ?? groupByMember(issued, ({ member_id }) => member_id);
+  issuedIndexes.set(issued, index);
+  return (index.get(memberId) ?? [])
+    .filter((reward) => reward.status === "issued" && (!reward.expires_at || Date.parse(reward.expires_at) > now))
     .map(({ reward_id }) => snapshot.program.rewards.find((reward) => reward.reward_id === reward_id)?.name ?? "Reward");
 }
 

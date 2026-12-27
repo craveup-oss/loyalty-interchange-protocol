@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { aiAddressFingerprint, aiStaysOnOwnNetwork } from "./address.js";
+import { aiAddressFingerprint, aiAddressOnOwnNetwork } from "./address.js";
 import { AiError, type AiResult } from "./errors.js";
 import { AI_PROVIDER_TRAITS } from "./traits.js";
 import type { AiCreativity, AiProviderKind, AiSavedTest, AiSettings } from "./types.js";
@@ -12,7 +12,7 @@ export function aiTimeoutMs(settings: Pick<AiSettings, "provider" | "address" | 
   const { shortest, longest, ownHardware, hosted } = AI_TIMEOUT_SECONDS;
   const chosen = settings.timeoutSeconds;
   const seconds =
-    chosen !== undefined && Number.isFinite(chosen) ? Math.min(longest, Math.max(shortest, Math.round(chosen))) : aiStaysOnOwnNetwork(settings) ? ownHardware : hosted;
+    chosen !== undefined && Number.isFinite(chosen) ? Math.min(longest, Math.max(shortest, Math.round(chosen))) : aiAddressOnOwnNetwork(settings) ? ownHardware : hosted;
   return seconds * 1000;
 }
 

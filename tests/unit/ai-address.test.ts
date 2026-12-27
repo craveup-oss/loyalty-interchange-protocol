@@ -6,7 +6,7 @@ import {
   aiBaseAddress,
   aiKeyScope,
   aiSettingsChangeClearsKey,
-  aiStaysOnOwnNetwork,
+  aiAddressOnOwnNetwork,
   isNeverAllowedAiAddress,
   isOwnNetworkHost,
   resolveAiDestination
@@ -143,14 +143,14 @@ describe("AI provider addresses", () => {
   });
 
   it("only calls an address the owner's own network when the name plainly is", () => {
-    expect(aiStaysOnOwnNetwork({ provider: "local" })).toBe(true);
-    expect(aiStaysOnOwnNetwork({ provider: "lm-studio", address: "http://192.168.1.20:1234" })).toBe(true);
-    expect(aiStaysOnOwnNetwork({ provider: "openai-compatible", address: "http://kitchen-pc.local:8080/v1" })).toBe(true);
-    expect(aiStaysOnOwnNetwork({ provider: "openai-compatible", address: "https://ai.example.test/v1" })).toBe(false);
-    expect(aiStaysOnOwnNetwork({ provider: "local", address: "https://models.example.test" })).toBe(false);
-    expect(aiStaysOnOwnNetwork({ provider: "local", address: "nonsense" })).toBe(false);
-    expect(aiStaysOnOwnNetwork({ provider: "anthropic", address: "http://localhost" })).toBe(false);
-    expect(aiStaysOnOwnNetwork({ provider: "mistral" })).toBe(false);
+    expect(aiAddressOnOwnNetwork({ provider: "local" })).toBe(true);
+    expect(aiAddressOnOwnNetwork({ provider: "lm-studio", address: "http://192.168.1.20:1234" })).toBe(true);
+    expect(aiAddressOnOwnNetwork({ provider: "openai-compatible", address: "http://kitchen-pc.local:8080/v1" })).toBe(true);
+    expect(aiAddressOnOwnNetwork({ provider: "openai-compatible", address: "https://ai.example.test/v1" })).toBe(false);
+    expect(aiAddressOnOwnNetwork({ provider: "local", address: "https://models.example.test" })).toBe(false);
+    expect(aiAddressOnOwnNetwork({ provider: "local", address: "nonsense" })).toBe(false);
+    expect(aiAddressOnOwnNetwork({ provider: "anthropic", address: "http://localhost" })).toBe(false);
+    expect(aiAddressOnOwnNetwork({ provider: "mistral" })).toBe(false);
   });
 });
 

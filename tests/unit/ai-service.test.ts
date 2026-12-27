@@ -80,17 +80,17 @@ describe("where data goes", () => {
 
   it("names Anthropic and Mistral for the hosted providers, whatever address is typed", () => {
     const anthropic = describeAiDataFlow({ provider: "anthropic", address: "http://192.168.1.20" }, selfHosted);
-    expect(anthropic).toMatchObject({ host: "api.anthropic.com", staysOnOwnNetwork: false });
+    expect(anthropic).toMatchObject({ host: "api.anthropic.com", addressOnOwnNetwork: false });
     expect(anthropic.destination).toBe("Sent to Anthropic at api.anthropic.com, outside your network.");
     const mistral = describeAiDataFlow({ provider: "mistral", address: "http://localhost" });
-    expect(mistral).toMatchObject({ host: "api.mistral.ai", staysOnOwnNetwork: false });
+    expect(mistral).toMatchObject({ host: "api.mistral.ai", addressOnOwnNetwork: false });
     expect(mistral.destination).toBe("Sent to Mistral, a company in France, at api.mistral.ai, outside your network.");
   });
 
   it("names the host of an OpenAI-compatible service", () => {
     for (const policy of [undefined, selfHosted]) {
       const flow = describeAiDataFlow({ provider: "openai-compatible", address: "https://gateway.example.test/v1" }, policy);
-      expect(flow).toMatchObject({ host: "gateway.example.test", staysOnOwnNetwork: false });
+      expect(flow).toMatchObject({ host: "gateway.example.test", addressOnOwnNetwork: false });
       expect(flow.destination).toBe("Sent to gateway.example.test, outside your network.");
     }
   });
@@ -101,16 +101,28 @@ describe("where data goes", () => {
     ["lm-studio", undefined, "localhost"],
     ["lm-studio", "http://kitchen-pc.local:1234", "kitchen-pc.local"],
     ["openai-compatible", "http://192.168.1.20:8080/v1", "192.168.1.20"]
-  ] as const)("says %s at %s stays on the owner's network", (provider, address, host) => {
-    const flow = describeAiDataFlow({ provider, ...(address ? { address } : {}) }, selfHosted);
-    expect(flow).toMatchObject({ host, staysOnOwnNetwork: true });
-    expect(flow.destination).toBe(`This stays on your own network. The writing is done by the model at ${host}.`);
+  ] as const)("says only that %s at %s goes to the address given", (provider, address, host) => {
+    const flow = describeAiDataFlow({ provider, ...(address ? { address } : {}), model: "gemma4" }, selfHosted);
+    expect(flow).toMatchObject({ host, addressOnOwnNetwork: true });
+    expect(flow.destination).toBe(`Sent to the address you gave, ${host}. This app cannot see what the software there does with it.`);
+    expect(JSON.stringify(flow)).not.toMatch(/stays on your own network/i);
+  });
+
+  it.each(["gpt-oss:120b-cloud", "glm-4.6:cloud", "Qwen3-Coder:480B-CLOUD"])("warns that the Ollama cloud model %s runs on Ollama's servers", (model) => {
+    for (const address of [undefined, "http://192.168.1.20:11434"]) {
+      const flow = describeAiDataFlow({ provider: "local", ...(address ? { address } : {}), model }, selfHosted);
+      expect(flow.addressOnOwnNetwork).toBe(true);
+      expect(flow.destination).toContain("Sent to the address you gave");
+      expect(flow.destination).toContain("Ollama runs models with \"cloud\" in the name on its own servers, so this leaves your network.");
+    }
+    expect(describeAiDataFlow({ provider: "local", model: "cloudy-day:7b" }, selfHosted).destination).not.toContain("Ollama");
+    expect(describeAiDataFlow({ provider: "local" }, selfHosted).destination).not.toContain("Ollama");
   });
 
   it("names the host when a model chosen as the owner's own is not actually on their network", () => {
     for (const provider of ["local", "lm-studio"] as const) {
       const flow = describeAiDataFlow({ provider, address: "https://models.example.test" }, selfHosted);
-      expect(flow).toMatchObject({ host: "models.example.test", staysOnOwnNetwork: false });
+      expect(flow).toMatchObject({ host: "models.example.test", addressOnOwnNetwork: false });
       expect(flow.destination).toBe("Sent to models.example.test, outside your network, even though a model on your own hardware is chosen.");
     }
   });
@@ -119,7 +131,7 @@ describe("where data goes", () => {
     for (const settings of [{ provider: "local" }, { provider: "lm-studio", address: "http://192.168.1.20:1234" }, { provider: "openai-compatible", address: "http://10.0.0.5/v1" }] as const) {
       const flow = describeAiDataFlow(settings);
       expect(flow.host).toBeUndefined();
-      expect(flow.staysOnOwnNetwork).toBe(false);
+      expect(flow.addressOnOwnNetwork).toBe(false);
       expect(flow.destination).toBe("Nothing is sent: models on your own computer or network are switched off on this server.");
     }
   });
@@ -128,7 +140,7 @@ describe("where data goes", () => {
     for (const settings of [{ provider: "openai-compatible" }, { provider: "local", address: "nonsense" }, { provider: "lm-studio", address: "http://169.254.169.254" }] as const) {
       const flow = describeAiDataFlow(settings, selfHosted);
       expect(flow.host).toBeUndefined();
-      expect(flow.staysOnOwnNetwork).toBe(false);
+      expect(flow.addressOnOwnNetwork).toBe(false);
       expect(flow.destination).toBe("Nothing is sent yet: the address in Settings is missing or cannot be used.");
     }
   });
@@ -137,6 +149,7 @@ describe("where data goes", () => {
     const hosted = describeAiDataFlow({ provider: "anthropic" });
     expect(hosted.leaves).toHaveLength(2);
     expect(hosted.leaves.join(" ")).toMatch(/first name/);
+    expect(hosted.leaves.join(" ")).toMatch(/why the message is being written/);
     expect(hosted.leaves.join(" ")).toMatch(/visited/);
     expect(hosted.leaves.join(" ")).toMatch(/days since their last visit/);
     expect(hosted.leaves.join(" ")).toMatch(/reward/);

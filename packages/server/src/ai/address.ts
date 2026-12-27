@@ -148,10 +148,10 @@ export function aiBaseAddress(settings: AiAddressSettings, { allowPrivateNetwork
 }
 
 /**
- * Whether requests plainly stay on the owner's own machine or network. Used for what the
+ * Whether the address is plainly on the owner's own machine or network. Used for what the
  * owner is told and for how long to wait, never for what is allowed.
  */
-export function aiStaysOnOwnNetwork(settings: AiAddressSettings): boolean {
+export function aiAddressOnOwnNetwork(settings: AiAddressSettings): boolean {
   if (!AI_PROVIDER_TRAITS[settings.provider].ownNetwork) return false;
   try {
     return isOwnNetworkHost(addressUrl(settings).hostname);
@@ -184,8 +184,7 @@ export async function resolveAiDestination(
   if (traits.ownNetwork && allowPrivateNetworks) {
     const addresses = isIP(host) > 0 ? [host] : await lookUp(resolver, host);
     if (addresses.length === 0 || addresses.some(isNeverAllowedAiAddress)) throw new AiError("address_not_allowed");
-    // A name that reads as the owner's own network earned plain HTTP and the words "stays on
-    // your own network", so it must not lead anywhere else.
+    // A name that reads as the owner's own network earned plain HTTP, so it must not lead anywhere else.
     if (isOwnNetworkHost(host) && !addresses.every(isOwnNetworkHost)) throw new AiError("address_not_allowed");
     return [...addresses];
   }

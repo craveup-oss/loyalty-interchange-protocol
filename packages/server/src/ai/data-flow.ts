@@ -1,4 +1,4 @@
-import { aiBaseAddress, aiStaysOnOwnNetwork, type AiNetworkPolicy } from "./address.js";
+import { aiBaseAddress, aiAddressOnOwnNetwork, type AiNetworkPolicy } from "./address.js";
 import { AiError } from "./errors.js";
 import { AI_PROVIDER_TRAITS } from "./traits.js";
 import type { AiProviderKind, AiSettings } from "./types.js";
@@ -6,7 +6,11 @@ import type { AiProviderKind, AiSettings } from "./types.js";
 export interface AiDataFlow {
   /** The host requests go to. Absent while nothing can be sent. */
   host?: string;
-  staysOnOwnNetwork: boolean;
+  /**
+   * Whether the address is on the owner's own machine or network. It says nothing about where
+   * the writing is done: the software at that address may pass the request on.
+   */
+  addressOnOwnNetwork: boolean;
   /** One sentence saying where requests go. */
   destination: string;
   leaves: string[];
@@ -15,7 +19,7 @@ export interface AiDataFlow {
 
 const DRAFT_LEAVES = [
   "For a guest message: the guest's first name, how many times they have visited, how many days since their last visit, and the name of their reward and how close they are to it.",
-  "With it: your restaurant's name, the tone you picked, your \"how we sound\" note, and any note you type for that message."
+  "With it: your restaurant's name, the tone you picked, why the message is being written (for example, that the guest has not visited in a while), your \"how we sound\" note, and any note you type for that message."
 ];
 const DAILY_NOTE_LEAVES =
   "For the daily note on Home: how many visits you had in the last 7 days and in the week before, and how many guests are close to a reward. No names, and nothing about any one guest.";
@@ -30,8 +34,14 @@ const KEY_LINES = {
 
 const COMPANIES: Partial<Record<AiProviderKind, string>> = { anthropic: "Anthropic", mistral: "Mistral, a company in France," };
 
-function destination(provider: AiProviderKind, host: string, ownNetwork: boolean): string {
-  if (ownNetwork) return `This stays on your own network. The writing is done by the model at ${host}.`;
+/** Ollama's own naming for models it runs on its servers, such as "gpt-oss:120b-cloud". */
+const OLLAMA_CLOUD_MODEL = /[-:]cloud$/i;
+
+function destination(provider: AiProviderKind, host: string, ownNetwork: boolean, model: string): string {
+  if (ownNetwork && provider === "local" && OLLAMA_CLOUD_MODEL.test(model)) {
+    return `Sent to the address you gave, ${host}. Ollama runs models with "cloud" in the name on its own servers, so this leaves your network.`;
+  }
+  if (ownNetwork) return `Sent to the address you gave, ${host}. This app cannot see what the software there does with it.`;
   const company = COMPANIES[provider];
   if (company !== undefined) return `Sent to ${company} at ${host}, outside your network.`;
   if (AI_PROVIDER_TRAITS[provider].ownHardware) return `Sent to ${host}, outside your network, even though a model on your own hardware is chosen.`;
@@ -40,11 +50,10 @@ function destination(provider: AiProviderKind, host: string, ownNetwork: boolean
 
 /**
  * The lines for "Where your data goes", worked out from the provider and address actually
- * configured and from what this server allows. Only a host that is plainly on the owner's
- * own network is described as staying there; anything else is named, whichever provider
- * type is chosen.
+ * configured, the model chosen and what this server allows. Nothing is ever described as
+ * staying on the owner's network: a server there can pass a request on, and this app cannot tell.
  */
-export function describeAiDataFlow(settings: Pick<AiSettings, "provider" | "address" | "dailyNoteWithAi">, policy: AiNetworkPolicy = {}): AiDataFlow {
+export function describeAiDataFlow(settings: Pick<AiSettings, "provider" | "address" | "model" | "dailyNoteWithAi">, policy: AiNetworkPolicy = {}): AiDataFlow {
   const lists = {
     leaves: [...DRAFT_LEAVES, ...(settings.dailyNoteWithAi === true ? [DAILY_NOTE_LEAVES] : [])],
     neverLeaves: [...NEVER_LEAVES, KEY_LINES[AI_PROVIDER_TRAITS[settings.provider].key]]
@@ -55,13 +64,13 @@ export function describeAiDataFlow(settings: Pick<AiSettings, "provider" | "addr
   } catch (error) {
     const switchedOff = error instanceof AiError && error.kind === "local_off";
     return {
-      staysOnOwnNetwork: false,
+      addressOnOwnNetwork: false,
       destination: switchedOff
         ? "Nothing is sent: models on your own computer or network are switched off on this server."
         : "Nothing is sent yet: the address in Settings is missing or cannot be used.",
       ...lists
     };
   }
-  const staysOnOwnNetwork = aiStaysOnOwnNetwork(settings);
-  return { host, staysOnOwnNetwork, destination: destination(settings.provider, host, staysOnOwnNetwork), ...lists };
+  const addressOnOwnNetwork = aiAddressOnOwnNetwork(settings);
+  return { host, addressOnOwnNetwork, destination: destination(settings.provider, host, addressOnOwnNetwork, settings.model?.trim() ?? ""), ...lists };
 }

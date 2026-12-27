@@ -10,6 +10,19 @@
   one. Backups are unencrypted, owner-only files beside the database, on the
   same disk, until you copy them elsewhere. Postgres installs use the
   database's own backups.
+- Add Settings to Admin, at the bottom of the sidebar. It shows a card per
+  section, lists anything that needs fixing with the one thing to do about it,
+  and opens on a section from a link such as `/admin/?section=about`.
+- Add Settings > About: the OpenRegulars version, the server address, the
+  database kind and size, the number of guests, how sign-in is set up, and
+  whether usage reports are sent. "Check for updates" asks GitHub for the latest
+  release only when pressed and sends nothing about the install.
+- Add `GET /admin/api/v1/settings` and `PUT /admin/api/v1/settings/<section>`.
+  Only an owner or admin of the whole workspace can change settings.
+- Settings can store provider passwords and keys encrypted. The key is
+  `LIP_SECRET_KEY`, or a `.secret-key` file created beside a SQLite database.
+  Postgres servers need `LIP_SECRET_KEY`. Back the key up: without it, saved
+  connections must be entered again.
 - Redesign Admin Home, Members, and Marketing around what an owner does next:
   who is close to a reward, who stopped coming, who agreed to emails, and
   whether past rewards worked. Marketing drafts the message and sends nothing.

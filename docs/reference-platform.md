@@ -119,6 +119,49 @@ per-location report to a franchisee's own locations. The Postgres protocol
 runtime coordinates engine writes across instances, and the Admin extension
 services persist on tenant-scoped Postgres state rows.
 
+## Settings
+
+Admin has a Settings page at the bottom of the sidebar. Its overview shows one
+card per section with a status, and lists anything that needs fixing together
+with the one thing to do about it. `/admin/?section=about` opens Settings on a
+section.
+
+The first section is About: the OpenRegulars version, the server address, the
+database kind and size, the number of guests, how sign-in is set up, and
+whether usage reports are sent. **Check for updates** asks GitHub for the latest
+release of `craveup-oss/openregulars` only when someone presses it. The request
+carries nothing about the install, and OpenRegulars never checks on its own.
+
+Settings are read with `GET /admin/api/v1/settings` and saved one section at a
+time with `PUT /admin/api/v1/settings/<section>`. A section's buttons are
+`POST /admin/api/v1/settings/<section>/<action>`. Reading needs an Admin
+sign-in that covers the whole workspace. Changing also needs the owner or admin
+role and the same CSRF token as other Admin writes. People limited to some
+locations cannot open Settings.
+
+### Saved passwords and keys
+
+A section can save secrets, such as a provider's API key. A secret is encrypted
+with AES-256-GCM before it is stored, under a key of its own, and is never sent
+back to the browser. Admin shows only that it is saved and its last four
+characters.
+
+The key that protects saved secrets lives in one of two places:
+
+- **`LIP_SECRET_KEY`**, when it is set. Use at least 32 random characters, for
+  example the output of `openssl rand -base64 32`, generated once and kept with
+  your other server secrets. Postgres servers need it, because every server on
+  the database must share one key. Without it Settings still works, but saving
+  a secret is refused with a message that says why.
+- **A key file next to the SQLite database**, otherwise. It is named after the
+  database, for example `reference.db.secret-key` beside `reference.db`, and
+  only the account that runs the server can read it. It is created the first
+  time a secret is saved. Back it up together with the database.
+
+If the key is lost or changed, the saved secrets can no longer be read. Guests,
+points and the program are not affected. Settings shows which connections need
+their password or key entered again.
+
 ## Operational guards
 
 The reference HTTP server enables a fixed-window, per-remote-client limit of

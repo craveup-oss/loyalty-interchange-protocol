@@ -123,15 +123,13 @@ try {
   const wallet = await open(walletUrl, 960, 640);
   await shot(wallet, "wallet");
 
-  const phone = await open(walletUrl, 375, 760);
   const hero = await open("about:blank", 1280, 800);
   const image = (bytes) => `data:image/png;base64,${bytes.toString("base64")}`;
   await hero.setContent(`<style>
     body { background: linear-gradient(135deg, #eef0e8, #dcebe1 60%, #b9d4c3); height: 800px; margin: 0; overflow: hidden; position: relative; }
     img { display: block; position: absolute; }
-    .desktop { border-radius: 14px; box-shadow: 0 24px 60px rgba(5, 46, 22, .28); left: 56px; top: 64px; width: 1072px; }
-    .phone { border: 9px solid #111; border-radius: 40px; bottom: 36px; box-shadow: 0 24px 50px rgba(5, 46, 22, .4); right: 48px; width: 266px; }
-  </style><img class="desktop" src="${image(dashboard)}"><img class="phone" src="${image(await phone.screenshot())}">`);
+    .desktop { border-radius: 14px; box-shadow: 0 24px 60px rgba(5, 46, 22, .28); left: 56px; top: 35px; width: 1168px; }
+  </style><img class="desktop" src="${image(dashboard)}">`);
   await hero.waitForFunction(() => [...document.images].every((item) => item.complete));
   await shot(hero, "hero");
 

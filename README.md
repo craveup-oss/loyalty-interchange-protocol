@@ -19,7 +19,7 @@
 <h3 align="center"><a href="#install"><ins>Install OpenRegulars</ins></a> &nbsp;·&nbsp; <a href="https://craveup-oss.github.io/openregulars/#walkthrough"><ins>Run checkout through refund in your browser →</ins></a></h3>
 
 <p align="center">
-  <img src="docs/images/readme/hero.png" alt="OpenRegulars Admin showing which guests are close to a reward or have stopped coming, and visits by week, with the guest wallet on a phone in front" width="960" />
+  <img src="docs/images/readme/hero.png" alt="OpenRegulars Admin showing which guests are close to a reward or have stopped coming, and first and return visits for each of the last eight weeks" width="960" />
 </p>
 
 <p align="center"><sub>Every image here is the real product with made-up guests.</sub></p>

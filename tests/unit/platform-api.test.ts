@@ -14,6 +14,7 @@ import {
   createDemoPlatform,
   startReferenceServer
 } from "@loyalty-interchange/server";
+import { expectGuestForgotten, openGuestMessages } from "../erased-guest-messages.js";
 import { makeProgram } from "../fixtures.js";
 
 describe("platform HTTP API", () => {
@@ -411,6 +412,47 @@ describe("platform HTTP API", () => {
         expect(after.customerData.profile("guest-1")).toBeUndefined();
         expect(after.engine.inspectMemberErasure("guest-1").erased).toBe(true);
         expect(stored(databasePath)).not.toMatch(personal);
+      } finally {
+        await after.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it("forgets what message jobs keep about the guest, and sends them nothing more", async () => {
+      const directory = mkdtempSync(join(tmpdir(), "lip-erase-messages-"));
+      const databasePath = join(directory, "reference.db");
+      const platform = await createDemoPlatform({ databasePath, reset: true, seed: false });
+      const messages = await openGuestMessages(platform);
+      try {
+        await expectGuestForgotten(platform, messages, async () => stored(databasePath));
+      } finally {
+        await messages.close();
+        await platform.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it("reports leftover message jobs and cleans them up at the next start", async () => {
+      const directory = mkdtempSync(join(tmpdir(), "lip-erase-messages-old-"));
+      const databasePath = join(directory, "reference.db");
+      const before = await createDemoPlatform({ databasePath, reset: true, seed: false });
+      const messages = await openGuestMessages(before);
+      // Earlier versions erased the member record, the profile and the webhook copies only.
+      before.engine.eraseMember("guest-1");
+      before.store.save(before.engine.exportState());
+      await before.customerData.forgetMembers(new Set(["guest-1"]));
+      expect((await messages.send("/admin/api/v1/members/inspect", { member_id: "guest-1" })).body).toMatchObject({ erased: false });
+      expect(stored(databasePath)).toMatch(personal);
+      await messages.close();
+      await before.close();
+
+      const after = await createDemoPlatform({ databasePath, seed: false });
+      try {
+        expect(stored(databasePath)).not.toMatch(personal);
+        expect(after.engagement.holdsDetails("guest-1")).toBe(false);
+        expect(after.engagement.snapshot().jobs.find(({ idempotency_key }) => idempotency_key === "pair-waiting")).toMatchObject({
+          content: { text: "We miss you" }, status: "queued"
+        });
       } finally {
         await after.close();
         rmSync(directory, { recursive: true, force: true });

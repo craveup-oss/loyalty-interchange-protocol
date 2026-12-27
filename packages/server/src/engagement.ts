@@ -4,6 +4,7 @@ import type { LoyaltyEngine } from "@loyalty-interchange/reference";
 import { EngineError } from "@loyalty-interchange/reference";
 import type { AsyncStateStore } from "@loyalty-interchange/storage";
 import type { CampaignService } from "./campaigns.js";
+import { onlyErasedGuests, settledStatus, withoutErasedGuests } from "./engagement-erasure.js";
 import { countReservationStatuses } from "./reservation-counts.js";
 
 export interface MessagingConnector {
@@ -201,6 +202,24 @@ export class EngagementService {
   private state: EngagementState;
   private revision: number;
   private running = false;
+  /** The state last written to the store, which may still hold what a newer state removed. */
+  private saved: EngagementState | undefined;
+  /** The state a save in progress is carrying. */
+  private saving: EngagementState | undefined;
+  /** A save reported failure, so the store may hold a state other than `saved`. */
+  private unconfirmed = false;
+  private writes: Promise<void> = Promise.resolve();
+  /**
+   * Members whose erasure is saved. Only forgetMembers adds to it: the member
+   * record already looks erased while the erase can still fail to save.
+   */
+  private forgotten: ReadonlySet<string> = new Set();
+  /** Deliveries handed to the connector that it has not answered yet. */
+  private readonly sending = new Set<string>();
+  /** The run in progress for each job. Two runs of one job would overwrite each other's outcomes. */
+  private readonly runs = new Map<string, Promise<MessageJob>>();
+  private readonly isForgotten = (memberId: string): boolean => this.forgotten.has(memberId);
+  private readonly isSending = (deliveryId: string): boolean => this.sending.has(deliveryId);
 
   private constructor(
     options: EngagementServiceOptions,
@@ -236,7 +255,9 @@ export class EngagementService {
       throw new EngineError("invalid_state", "Stored engagement state is incompatible", 500);
     }
     const service = new EngagementService(options, state, loaded?.revision ?? 0);
-    if (!loaded) await service.save();
+    if (loaded) service.saved = state;
+    // Saves a new store, and removes what earlier versions kept about erased guests.
+    await service.forgetMembers(options.engine.erasedMemberIds());
     return service;
   }
 
@@ -334,18 +355,20 @@ export class EngagementService {
       idempotency_key === input.idempotency_key
     );
     if (prior) {
+      // Words removed with the guests they were for cannot be compared any more.
+      const wordless = onlyErasedGuests(prior, this.isForgotten);
       const priorFacts = {
         connector_id: prior.connector_id,
         segment_id: prior.segment_id,
         template_id: prior.template_id,
-        content: prior.content,
+        content: wordless ? {} : prior.content,
         purpose: prior.purpose
       };
       const nextFacts = {
         connector_id: input.connector_id,
         segment_id: input.segment_id,
         template_id: input.template_id,
-        content: input.content,
+        content: wordless ? {} : input.content,
         purpose: input.purpose ?? "marketing"
       };
       if (fingerprint(priorFacts) !== fingerprint(nextFacts)) {
@@ -371,7 +394,7 @@ export class EngagementService {
         ...(purpose === "marketing" && !consented ? { error: "marketing_consent_required" } : {})
       };
     });
-    const job: MessageJob = {
+    const job: MessageJob = withoutErasedGuests({
       job_id: `message_job_${randomUUID()}`,
       idempotency_key: input.idempotency_key,
       connector_id: input.connector_id,
@@ -385,7 +408,7 @@ export class EngagementService {
         ? { completed_at: timestamp() }
         : {}),
       deliveries
-    };
+    }, this.isForgotten);
     this.state = {
       ...this.state,
       jobs: [job, ...this.state.jobs].slice(0, 200)
@@ -394,7 +417,18 @@ export class EngagementService {
     return structuredClone(job);
   }
 
-  public async runJob(jobId: string): Promise<MessageJob> {
+  /** Runs a job. While it runs, another call for the same job gets this run's result. */
+  public runJob(jobId: string): Promise<MessageJob> {
+    const active = this.runs.get(jobId);
+    if (active) return active;
+    const run = this.runOnce(jobId).finally(() => {
+      this.runs.delete(jobId);
+    });
+    this.runs.set(jobId, run);
+    return run;
+  }
+
+  private async runOnce(jobId: string): Promise<MessageJob> {
     const job = this.state.jobs.find(({ job_id }) => job_id === jobId);
     if (!job) throw new EngineError("not_found", `Message job ${jobId} was not found`, 404);
     const connector = this.state.connectors.find(
@@ -410,7 +444,7 @@ export class EngagementService {
     const now = Date.now();
     const deliveryIds = workingJob.deliveries.map(({ delivery_id }) => delivery_id);
     for (const deliveryId of deliveryIds) {
-      // Re-read persisted state so a concurrent run's delivery outcomes are seen.
+      // Re-read: an erasure may have changed the job while a message was out.
       workingJob = this.currentJob(jobId) ?? workingJob;
       const delivery = workingJob.deliveries.find(
         ({ delivery_id }) => delivery_id === deliveryId
@@ -422,6 +456,9 @@ export class EngagementService {
         delivery.attempts >= 5 ||
         (delivery.next_attempt_at && Date.parse(delivery.next_attempt_at) > now)
       ) continue;
+      // Nothing goes to a guest who looks erased. The delivery waits untouched:
+      // forgetMembers settles it once the erase is saved, and it is sent if the erase fails.
+      if (this.isForgotten(delivery.member_id) || this.engine.isErased(delivery.member_id)) continue;
       // Read now, not when the run began: the guest may have opted out since.
       const member = this.engine.member(delivery.member_id);
       if (!member) {
@@ -443,6 +480,8 @@ export class EngagementService {
         continue;
       }
       const attempts = delivery.attempts + 1;
+      let outcome: MessageDelivery;
+      this.sending.add(delivery.delivery_id);
       try {
         await adapter.deliver({
           connector,
@@ -458,14 +497,9 @@ export class EngagementService {
           }
         });
         const { next_attempt_at: _nextAttemptAt, error: _error, ...delivered } = delivery;
-        workingJob = withDelivery(workingJob, {
-          ...delivered,
-          attempts,
-          status: "delivered",
-          delivered_at: timestamp()
-        });
+        outcome = { ...delivered, attempts, status: "delivered", delivered_at: timestamp() };
       } catch (error) {
-        workingJob = withDelivery(workingJob, {
+        outcome = {
           ...delivery,
           attempts,
           status: "failed",
@@ -473,19 +507,16 @@ export class EngagementService {
           next_attempt_at: new Date(
             Date.now() + Math.min(60_000, 1_000 * 2 ** (attempts - 1))
           ).toISOString()
-        });
+        };
+      } finally {
+        this.sending.delete(delivery.delivery_id);
       }
+      // Onto the job as it is now, with nothing awaited in between: it may have changed while the message was out.
+      workingJob = withDelivery(this.currentJob(jobId) ?? workingJob, outcome);
       await this.saveJob(workingJob);
     }
     workingJob = this.currentJob(jobId) ?? workingJob;
-    const actionable = workingJob.deliveries.filter(({ status }) => status !== "skipped");
-    const status: MessageJob["status"] = actionable.every(({ status: value }) => value === "delivered")
-      ? "completed"
-      : actionable.some(({ status: value }) => value === "delivered")
-        ? "partial"
-        : actionable.every(({ attempts }) => attempts >= 5)
-          ? "failed"
-          : "queued";
+    const status = settledStatus(workingJob.deliveries);
     workingJob = {
       ...workingJob,
       status,
@@ -504,7 +535,8 @@ export class EngagementService {
         job.deliveries.some((delivery) =>
           ["pending", "failed"].includes(delivery.status) &&
           delivery.attempts < 5 &&
-          (!delivery.next_attempt_at || Date.parse(delivery.next_attempt_at) <= Date.now())
+          (!delivery.next_attempt_at || Date.parse(delivery.next_attempt_at) <= Date.now()) &&
+          !this.engine.isErased(delivery.member_id)
         )
       );
       for (const job of due) await this.runJob(job.job_id);
@@ -512,6 +544,33 @@ export class EngagementService {
     } finally {
       this.running = false;
     }
+  }
+
+  /**
+   * Removes what message jobs keep about erased members (see withoutErasedGuests).
+   * Call it once the erase is saved. It resolves when the removal is saved too;
+   * after a failed save, call it again.
+   */
+  public async forgetMembers(memberIds: ReadonlySet<string>): Promise<void> {
+    this.forgotten = new Set([...this.forgotten, ...memberIds]);
+    const jobs = this.state.jobs.map((job) => withoutErasedGuests(job, this.isForgotten, this.isSending));
+    if (jobs.some((job, index) => job !== this.state.jobs[index])) this.state = { ...this.state, jobs };
+    await this.save();
+  }
+
+  /**
+   * True while details may still be stored, or a message to the member is still
+   * going out. The store may hold the state last saved, one being saved, or,
+   * after a save that reported failure, one this service cannot know.
+   */
+  public holdsDetails(memberId: string): boolean {
+    const erased = (candidate: string): boolean => candidate === memberId || this.isForgotten(candidate);
+    return this.unconfirmed || [this.state, this.saving, this.saved].some((state) =>
+      state?.jobs.some((job) =>
+        withoutErasedGuests(job, erased, this.isSending) !== job ||
+        job.deliveries.some((delivery) => delivery.member_id === memberId && this.isSending(delivery.delivery_id))
+      )
+    );
   }
 
   public async close(): Promise<void> {
@@ -524,17 +583,34 @@ export class EngagementService {
   }
 
   private async saveJob(job: MessageJob): Promise<void> {
+    // What a connector said about a guest erased meanwhile must not be stored.
+    const next = withoutErasedGuests(structuredClone(job), this.isForgotten, this.isSending);
     this.state = {
       ...this.state,
-      jobs: this.state.jobs.map((candidate) =>
-        candidate.job_id === job.job_id ? structuredClone(job) : candidate
-      )
+      jobs: this.state.jobs.map((candidate) => candidate.job_id === job.job_id ? next : candidate)
     };
     await this.save();
   }
 
-  private async save(): Promise<void> {
-    this.revision = await this.store.save(this.state, this.revision);
+  private save(): Promise<void> {
+    // One write at a time, always of the newest state, so nothing is reported saved before it is.
+    const write = this.writes.then(async () => {
+      const state = this.state;
+      if (state === this.saved && !this.unconfirmed) return;
+      this.saving = state;
+      try {
+        this.revision = await this.store.save(state, this.revision);
+        this.saved = state;
+        this.unconfirmed = false;
+      } catch (error) {
+        this.unconfirmed = true;
+        throw error;
+      } finally {
+        this.saving = undefined;
+      }
+    });
+    this.writes = write.catch(() => undefined);
+    return write;
   }
 }
 

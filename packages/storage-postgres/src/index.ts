@@ -152,14 +152,30 @@ export async function withTenantTransaction<T>(
 ): Promise<T> {
   if (!tenantId.trim()) throw new Error("A tenant id is required to open a tenant transaction");
   return inTransaction(pool, async (client) => {
-    // Assume the non-bypassing role first. PostgreSQL checks BYPASSRLS on the
-    // current role, and managed providers hand out owner roles that have it --
-    // without this, the policies are present, forced, and completely inert.
-    // SET LOCAL reverts on COMMIT/ROLLBACK, like the setting below.
-    await client.query(`SET LOCAL ROLE ${TENANT_RUNTIME_ROLE}`);
-    await client.query("SELECT set_config('lip.tenant_id', $1, true)", [tenantId]);
+    await assumeTenantScope(client, tenantId);
     return run(client);
   });
+}
+
+/**
+ * Scopes the open transaction to one tenant, or to none when `tenantId` is
+ * empty, and drops to the role that row-level security applies to. PostgreSQL
+ * checks BYPASSRLS on the current role, and managed providers hand out owner
+ * roles that have it, so without the role the policies are inert.
+ *
+ * `"$user"` in search_path follows the current role. The path is resolved
+ * before the switch so tables in a schema named after the login stay visible.
+ */
+async function assumeTenantScope(client: PoolClient, tenantId: string): Promise<void> {
+  await client.query(`
+    SELECT set_config('lip.tenant_id', $1, true),
+           set_config('search_path', COALESCE(
+             (SELECT string_agg(quote_ident(name), ', ' ORDER BY position)
+              FROM unnest(current_schemas(false)) WITH ORDINALITY AS path(name, position)),
+             current_setting('search_path')
+           ), true)
+  `, [tenantId]);
+  await client.query(`SET LOCAL ROLE ${TENANT_RUNTIME_ROLE}`);
 }
 
 export interface TenantIsolationStatus {
@@ -228,7 +244,7 @@ export async function assertTenantIsolationEnforced(pool: Pool): Promise<TenantI
     // forgot to scope itself, and it must come back empty rather than
     // returning every tenant's rows.
     const unscoped = await inTransaction(pool, async (client) => {
-      await client.query(`SET LOCAL ROLE ${TENANT_RUNTIME_ROLE}`);
+      await assumeTenantScope(client, "");
       return client.query("SELECT 1 FROM lip_platform_state WHERE state_key = $1", [probeKey]);
     });
 
@@ -296,6 +312,7 @@ export class PostgresMigrator {
         "SELECT version FROM lip_schema_migrations"
       );
       const applied = new Set(existing.rows.map((row) => row.version));
+      const target = await describeRuntimeRole(client);
       for (const migration of pending) {
         if (applied.has(migration.version)) continue;
         await client.query(migration.sql);
@@ -304,8 +321,56 @@ export class PostgresMigrator {
           [migration.version, migration.name]
         );
       }
+      await assertRuntimeCanServe(client, target);
     });
   }
+}
+
+interface RuntimeRoleTarget {
+  login: string;
+  schema: string;
+  role_exists: boolean;
+}
+
+async function describeRuntimeRole(client: PoolClient): Promise<RuntimeRoleTarget> {
+  const result = await client.query<RuntimeRoleTarget>(`
+    SELECT quote_ident(current_user) AS login,
+           quote_ident(current_schema()) AS schema,
+           EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1) AS role_exists
+  `, [TENANT_RUNTIME_ROLE]);
+  return result.rows[0]!;
+}
+
+/**
+ * Uses the tables exactly as a request does before the migrations commit. Any
+ * failure undoes them, so the previous release can still run. Privileges depend
+ * on how the database was provisioned, so this tries the work instead of
+ * inspecting individual grants.
+ */
+async function assertRuntimeCanServe(client: PoolClient, target: RuntimeRoleTarget): Promise<void> {
+  const tenantId = `lip-startup-probe-${randomUUID()}`;
+  await client.query("SAVEPOINT lip_startup_probe");
+  try {
+    await assumeTenantScope(client, tenantId);
+    await client.query(`
+      INSERT INTO lip_platform_state (tenant_id, state_key, value, revision, updated_at)
+      VALUES ($1, 'startup-probe', '{}'::jsonb, 1, now())
+    `, [tenantId]);
+    for (const table of ["lip_platform_state", "lip_engine_states", ...engineTables]) {
+      await client.query(`SELECT 1 FROM ${table} LIMIT 1`);
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `The database was left unchanged because ${target.login} cannot use the ` +
+      `${TENANT_RUNTIME_ROLE} role: ${reason}. Ask a database administrator to run: ` +
+      (target.role_exists ? "" : `CREATE ROLE ${TENANT_RUNTIME_ROLE} NOLOGIN NOBYPASSRLS; `) +
+      `GRANT ${TENANT_RUNTIME_ROLE} TO ${target.login}; ` +
+      `GRANT USAGE ON SCHEMA ${target.schema} TO ${TENANT_RUNTIME_ROLE}; then start again.`,
+      { cause: error }
+    );
+  }
+  await client.query("ROLLBACK TO SAVEPOINT lip_startup_probe");
 }
 
 export class PostgresJsonStateStore<T> implements AsyncStateStore<T> {

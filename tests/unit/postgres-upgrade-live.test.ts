@@ -17,7 +17,9 @@ postgresDescribe("Postgres upgrade from 0.1.2", () => {
   const owners = {
     blocked: `lip_blocked_${suffix}`,
     prepared: `lip_prepared_${suffix}`,
-    guest: `lip_guest_${suffix}`
+    guest: `lip_guest_${suffix}`,
+    personal: `lip_personal_${suffix}`,
+    hardened: `lip_hardened_${suffix}`
   };
   let admin: pg.Pool;
 
@@ -70,11 +72,16 @@ postgresDescribe("Postgres upgrade from 0.1.2", () => {
       await admin.query(`CREATE ROLE ${owner} LOGIN PASSWORD 'test'`);
       await admin.query(`CREATE DATABASE ${owner} OWNER ${owner}`);
     }
-    await admin.query(`GRANT ${TENANT_RUNTIME_ROLE} TO ${owners.prepared}, ${owners.guest}`);
+    await admin.query(`GRANT ${TENANT_RUNTIME_ROLE} TO ${Object.values(owners)
+      .filter((owner) => owner !== owners.blocked).join(", ")}`);
     await inDatabase(owners.guest, `
       ALTER SCHEMA public OWNER TO CURRENT_USER;
       REVOKE ALL ON SCHEMA public FROM PUBLIC;
       GRANT USAGE, CREATE ON SCHEMA public TO ${owners.guest};
+    `);
+    await inDatabase(owners.personal, `CREATE SCHEMA AUTHORIZATION ${owners.personal}`);
+    await inDatabase(owners.hardened, `
+      ALTER DEFAULT PRIVILEGES FOR ROLE ${owners.hardened} REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC
     `);
   });
 
@@ -115,13 +122,30 @@ postgresDescribe("Postgres upgrade from 0.1.2", () => {
     }
   });
 
-  it("upgrades without role privileges once an administrator grants the runtime role", async () => {
+  it.each(["personal", "hardened"] as const)("upgrades and serves a %s schema setup", async (setup) => {
+    const pool = await openAs(owners[setup]);
+    try {
+      await new PostgresMigrator(pool).migrate();
+      expect(await assertTenantIsolationEnforced(pool)).toMatchObject({ enforced: true });
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("upgrades with a granted role and explains a grant that is later removed", async () => {
     const pool = await openAs(owners.prepared);
     try {
       await new PostgresMigrator(pool).migrate();
       expect(await assertTenantIsolationEnforced(pool)).toMatchObject({ enforced: true });
       const role = await pool.query("SELECT current_user AS name");
       expect(role.rows).toEqual([{ name: owners.prepared }]);
+      const leftovers = await pool.query("SELECT 1 FROM lip_platform_state");
+      expect(leftovers.rowCount).toBe(0);
+
+      await admin.query(`REVOKE ${TENANT_RUNTIME_ROLE} FROM ${owners.prepared}`);
+      await expect(new PostgresMigrator(pool).migrate()).rejects.toThrow(
+        `GRANT ${TENANT_RUNTIME_ROLE} TO ${owners.prepared};`
+      );
     } finally {
       await pool.end();
     }

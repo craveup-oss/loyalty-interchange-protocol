@@ -86,13 +86,13 @@ function expectEveryStatementScoped(queries: RecordedQuery[], tenantId: string):
   const opened = transactions(queries);
   expect(opened.length).toBeGreaterThan(0);
   for (const statements of opened) {
-    // Order matters. Assuming the non-bypassing role has to happen before the
-    // scope is set, and both have to happen before any tenant data is touched.
-    expect(statements[0]?.text).toBe("SET LOCAL ROLE lip_tenant_runtime");
+    // The scope and the non-bypassing role must both be in place before any
+    // tenant data is touched.
+    expect(statements[1]?.text).toBe("SET LOCAL ROLE lip_tenant_runtime");
     // The literal `true` is the transaction-local flag; it is inline SQL rather
     // than a parameter, so both halves have to be checked.
-    expect(statements[1]?.text).toContain("set_config('lip.tenant_id', $1, true)");
-    expect(statements[1]?.values).toEqual([tenantId]);
+    expect(statements[0]?.text).toContain("set_config('lip.tenant_id', $1, true)");
+    expect(statements[0]?.values).toEqual([tenantId]);
   }
 }
 
@@ -156,15 +156,15 @@ describe("withTenantTransaction", () => {
     });
     expect(queries.map((query) => query.text)).toEqual([
       "BEGIN",
+      expect.stringContaining("set_config('lip.tenant_id', $1, true)"),
       // Without this, the policies in migration 002 are present, forced, and
       // completely inert: PostgreSQL checks BYPASSRLS on the current role, and
       // a managed provider's owner role has it.
       "SET LOCAL ROLE lip_tenant_runtime",
-      "SELECT set_config('lip.tenant_id', $1, true)",
       "SELECT 1",
       "COMMIT"
     ]);
-    expect(queries[2]?.values).toEqual(["tenant-alpha"]);
+    expect(queries[1]?.values).toEqual(["tenant-alpha"]);
   });
 
   it("rolls back rather than leaving the scope set on a pooled connection", async () => {

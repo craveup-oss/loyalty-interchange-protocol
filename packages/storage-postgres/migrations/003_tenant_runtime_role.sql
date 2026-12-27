@@ -22,14 +22,14 @@
 DO $$
 DECLARE
   scoped_table TEXT;
-  previous_role TEXT := current_setting('role');
-  usable BOOLEAN := false;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lip_tenant_runtime') THEN
     BEGIN
       CREATE ROLE lip_tenant_runtime NOLOGIN NOBYPASSRLS;
     EXCEPTION WHEN insufficient_privilege THEN
-      NULL; -- The check below stops the upgrade with instructions.
+      -- PostgresMigrator tries the role before it commits, so a missing or
+      -- unusable role undoes every migration and explains what to run.
+      RETURN;
     END;
   END IF;
 
@@ -48,36 +48,17 @@ BEGIN
         -- Before 16 there is no SET option and membership implies it.
         EXECUTE format('GRANT lip_tenant_runtime TO %I', current_user);
       END;
-    EXCEPTION WHEN insufficient_privilege OR undefined_object THEN
-      NULL; -- An administrator may already have granted it; checked below.
+    EXCEPTION WHEN insufficient_privilege THEN
+      NULL; -- An administrator may already have granted it.
     END;
   END IF;
 
-  -- Granting on a schema someone else owns only warns, so the checks below
-  -- decide. Every migration shares one transaction: failing here also undoes 002
-  -- and leaves the previous release able to run.
   BEGIN
     EXECUTE format('GRANT USAGE ON SCHEMA %I TO lip_tenant_runtime', current_schema());
-    SET LOCAL ROLE lip_tenant_runtime;
-    PERFORM set_config('role', previous_role, true);
-    usable := has_schema_privilege('lip_tenant_runtime', current_schema(), 'USAGE');
-  EXCEPTION WHEN insufficient_privilege OR undefined_object OR invalid_parameter_value THEN
-    usable := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL; -- The schema owner may already have granted it.
   END;
-  IF NOT usable THEN
-    RAISE EXCEPTION USING
-      ERRCODE = 'insufficient_privilege',
-      MESSAGE = format(
-        'The database was not upgraded: %I cannot use the lip_tenant_runtime role. '
-        'Ask a database administrator to run: %sGRANT lip_tenant_runtime TO %I; '
-        'GRANT USAGE ON SCHEMA %I TO lip_tenant_runtime; then start again.',
-        current_user,
-        CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lip_tenant_runtime') THEN ''
-          ELSE 'CREATE ROLE lip_tenant_runtime NOLOGIN NOBYPASSRLS; ' END,
-        current_user,
-        current_schema()
-      );
-  END IF;
+  GRANT EXECUTE ON FUNCTION lip_current_tenant() TO lip_tenant_runtime;
 
   FOREACH scoped_table IN ARRAY ARRAY[
     'lip_platform_state',

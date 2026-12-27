@@ -26,6 +26,22 @@ Unconsented members are excluded by default. An authenticated operator can add
 `include_unconsented=true` for an operational export. CSV values that begin
 with spreadsheet formula characters are escaped to prevent formula injection.
 
+## Marketing consent
+
+`POST /admin/api/v1/members/consent` with `{"member_id": "...", "marketing": false}`
+records a guest's yes or no. It updates the customer profile and the member
+record together, so audiences, messages, and exports agree. It never enrolls a
+guest. A closed account can be set to `false`, but `true` returns `409`. Admin has
+the same control on each open account under **Members**.
+
+A guest nobody has asked has `consent.source` set to `not_asked`. If an older
+database holds two different answers, they are settled at startup and a no wins.
+A profile that already said no keeps its source and date. A profile whose yes
+became a no has `consent.source` set to `settled`. Treat it as a real no unless
+you know otherwise.
+`marketing_consent` inside free-form `attributes` is ignored on platform writes
+and CSV imports.
+
 ## Messaging connectors
 
 The bundled `webhook` adapter sends one signed JSON message per eligible
@@ -44,8 +60,10 @@ The signature input is `<timestamp>.<raw-body>`.
 Message jobs require an idempotency key, connector, segment, template id,
 content object, and purpose. Marketing jobs skip members unless
 `member.attributes.marketing_consent === true`; transactional jobs do not use
-marketing consent. Delivery state, attempts, bounded exponential backoff, and
-the most recent error are persisted across restarts.
+marketing consent. Consent is checked again just before each delivery, so a
+guest who opts out after a job is queued, or while it is running, is skipped.
+Closed accounts get no marketing. Delivery state, attempts, bounded exponential
+backoff, and the most recent error are persisted across restarts.
 
 Custom providers implement `MessagingConnectorAdapter` and are registered when
 constructing `EngagementService`. This keeps provider-specific SDKs and

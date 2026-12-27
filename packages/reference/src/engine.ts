@@ -543,6 +543,24 @@ export class LoyaltyEngine {
     return this.memberSnapshot(member);
   }
 
+  public member(memberId: string): Member | undefined {
+    const member = this.members.get(memberId);
+    return member ? this.memberSnapshot(member) : undefined;
+  }
+
+  /** Records whether a guest agreed to marketing. A closed account can only say no. */
+  public setMarketingConsent(memberId: string, marketing: boolean): Member {
+    const member = this.members.get(memberId);
+    if (!member) throw new EngineError("member_not_found", `Member ${memberId} was not found`, 404);
+    if (member.status === "closed") {
+      if (marketing) throw new EngineError("member_not_active", `Member ${memberId} is closed`, 409);
+      // An erased member has no attributes, and must stay that way.
+      if (!member.attributes) return this.memberSnapshot(member);
+    }
+    member.attributes = { ...clone(member.attributes ?? {}), marketing_consent: marketing };
+    return this.memberSnapshot(member);
+  }
+
   public getAccount(request: MemberAccountRequest): MemberAccountResponse {
     this.assertProgramId(request.program_id);
     return this.once("account.get", request.context, request, () => {

@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  Activity,
   Award,
   BookOpenCheck,
-  ChevronRight,
   CircleGauge,
   Coffee,
   CreditCard,
   Database,
   Gift,
-  LayoutDashboard,
+  House,
   LogIn,
   LogOut,
   Megaphone,
@@ -19,9 +17,7 @@ import {
   ShieldCheck,
   Sparkles,
   Store,
-  Users,
-  WalletCards,
-  X
+  Users
 } from "lucide-react";
 import {
   Badge,
@@ -36,9 +32,11 @@ import {
 import { formatDate, formatNumber, memberName, percentage } from "./format.js";
 import { adminPath } from "./admin-path.js";
 import { adminWrite, startAdminSession } from "./admin-api.js";
+import { Guests } from "./guests/Guests.js";
+import { OwnerHome } from "./home/OwnerHome.js";
+import { Marketing } from "./marketing/Marketing.js";
 import { ConnectAi } from "./setup/ConnectAi.js";
 import { DraftReview } from "./setup/DraftReview.js";
-import { GuestImport } from "./setup/GuestImport.js";
 import { ProgramRulesForm } from "./setup/ProgramRulesForm.js";
 import { RewardForm } from "./setup/RewardForm.js";
 import { SetupGuide } from "./setup/SetupGuide.js";
@@ -56,13 +54,23 @@ import type {
 
 type View = "overview" | "members" | "ledger" | "program" | "marketing" | "developer";
 
-const navigation: Array<{ id: View; label: string; icon: typeof LayoutDashboard }> = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "members", label: "Members", icon: Users },
-  { id: "ledger", label: "Ledger", icon: BookOpenCheck },
-  { id: "program", label: "Configure", icon: Settings2 },
-  { id: "marketing", label: "Marketing", icon: Megaphone },
-  { id: "developer", label: "API", icon: Database }
+const navigation: Array<{ group?: string; items: Array<{ id: View; label: string; icon: typeof House }> }> = [
+  { items: [{ id: "overview", label: "Home", icon: House }] },
+  {
+    group: "Guests",
+    items: [
+      { id: "members", label: "Members", icon: Users },
+      { id: "marketing", label: "Marketing", icon: Megaphone }
+    ]
+  },
+  { group: "Program", items: [{ id: "program", label: "Configure", icon: Settings2 }] },
+  {
+    group: "Records and developers",
+    items: [
+      { id: "ledger", label: "Ledger", icon: BookOpenCheck },
+      { id: "developer", label: "API", icon: Database }
+    ]
+  }
 ];
 
 const modelIcons: Record<ProgramModelId, typeof Gift> = {
@@ -78,8 +86,9 @@ function displayProgramName(program: AdminSnapshot["program"]): string {
   return program.name;
 }
 
-function metric(member: AdminMember, id: string): number {
-  return member.metrics.find((candidate) => candidate.metric_id === id)?.amount ?? 0;
+function restaurantName(program: AdminSnapshot["program"]): string {
+  if (program.name === "Demo Foodservice Rewards") return "Sample Restaurant";
+  return program.name.replace(/ (Loyalty|Rewards)( Program)?$/, "");
 }
 
 function operationLabel(operation: LedgerOperation): string {
@@ -190,21 +199,6 @@ function Login({ bootstrap, onAuthenticated }: {
   );
 }
 
-function Stat({ label, value, detail, icon: Icon }: {
-  label: string;
-  value: string;
-  detail: string;
-  icon: typeof Activity;
-}) {
-  return (
-    <article className="stat-card">
-      <div className="stat-heading"><Icon size={17} aria-hidden="true" /><span>{label}</span></div>
-      <strong>{value}</strong>
-      <small>{detail}</small>
-    </article>
-  );
-}
-
 function LedgerTable({ entries, members, limit }: {
   entries: LedgerEntry[];
   members: AdminMember[];
@@ -233,162 +227,6 @@ function LedgerTable({ entries, members, limit }: {
         </tbody>
       </table>
     </div>
-  );
-}
-
-function Overview({ snapshot, onViewMembers }: { snapshot: AdminSnapshot; onViewMembers: () => void }) {
-  const unit = snapshot.program.earning.rate.unit;
-  const tiers = snapshot.program.tiers.map((tier) => ({
-    ...tier,
-    count: snapshot.members.filter((member) => member.member.tier_id === tier.tier_id).length
-  }));
-  const maximum = Math.max(...tiers.map((tier) => tier.count), 1);
-  return (
-    <>
-      <div className="page-heading"><div><p className="eyebrow">Dashboard</p><h2>Loyalty overview</h2></div></div>
-      <section className="stats-grid" aria-label="Program totals">
-        <Stat label="Active members" value={formatNumber(snapshot.summary.active_members)} detail="Enrolled accounts" icon={Users} />
-        <Stat label="Outstanding" value={formatNumber(snapshot.summary.primary_balance_outstanding)} detail={`Posted ${unit}`} icon={WalletCards} />
-        <Stat label="Issued" value={formatNumber(snapshot.summary.primary_balance_issued)} detail={`Positive ${unit} ledger value`} icon={Activity} />
-        <Stat label="Redeemed" value={formatNumber(snapshot.summary.primary_balance_redeemed)} detail={`${formatNumber(snapshot.summary.expiring_primary_balance)} ${unit} still expiring`} icon={Gift} />
-      </section>
-      {tiers.length > 0 || snapshot.program.point_expiration ? <div className="overview-grid">
-        <Section className="tier-distribution" heading="Tier distribution" description="Current annual qualification">
-          <div className="tier-bars">
-            {tiers.map((tier) => (
-              <div className="tier-bar-row" key={tier.tier_id}>
-                <div><TierBadge tier={tier.tier_id} /><span>{tier.count}</span></div>
-                <div className="bar-track"><span style={{ width: `${Math.max((tier.count / maximum) * 100, tier.count ? 8 : 0)}%` }} /></div>
-              </div>
-            ))}
-          </div>
-        </Section>
-        <Section className="expiration-panel" heading={unit === "points" ? "Point expiration" : `${unit} policy`} description={unit === "points" ? "Earned-date policy" : "No earned-date expiration"}>
-          <div className="expiration-value"><strong>{snapshot.program.point_expiration?.days ?? "—"}</strong><span>days</span></div>
-          <dl className="compact-definition">
-            <div><dt>Warnings</dt><dd>{snapshot.program.point_expiration?.warning_days.join(", ") ?? "None"} days</dd></div>
-            <div><dt>Scheduled</dt><dd>{formatNumber(snapshot.summary.expiring_primary_balance)} {unit}</dd></div>
-          </dl>
-        </Section>
-      </div> : null}
-      <Section
-        action={<CommandButton icon={<ChevronRight size={15} aria-hidden="true" />} onClick={onViewMembers} variant="text">View members</CommandButton>}
-        description={`${formatNumber(snapshot.summary.ledger_entries)} total entries`}
-        heading="Recent activity"
-      >
-        <LedgerTable entries={snapshot.ledger} members={snapshot.members} limit={6} />
-      </Section>
-    </>
-  );
-}
-
-function MemberDetail({ member, onClose, unit }: {
-  member: AdminMember;
-  onClose: () => void;
-  unit: string;
-}) {
-  const qualifying = metric(member, "tier-qualifying");
-  return (
-    <aside className="member-detail" aria-label="Member details">
-      <div className="detail-heading">
-        <div><p className="eyebrow">Member</p><h3>{memberName(member.member.attributes, member.member.member_id)}</h3><code>{memberSubtitle(member.member)}</code></div>
-        <IconButton label="Close member details" onClick={onClose}><X size={18} /></IconButton>
-      </div>
-      <div className="detail-balance"><span>Available {unit}</span><strong>{formatNumber(member.balance.available)}</strong><TierBadge tier={member.member.tier_id} /></div>
-      {(member.balances?.length ?? 0) > 1 ? (
-        <div className="account-balances">
-          {member.balances!.map((balance) => (
-            <div key={balance.account_id}>
-              <span>{balance.unit}</span>
-              <strong>{formatNumber(balance.available)}</strong>
-              {balance.reserved ? <small>{formatNumber(balance.reserved)} reserved</small> : null}
-            </div>
-          ))}
-        </div>
-      ) : null}
-      <dl className="detail-list">
-        <div><dt>Status</dt><dd>{member.member.status}</dd></div>
-        <div><dt>Joined</dt><dd>{formatDate(member.member.joined_at)}</dd></div>
-        {member.tier_progress ? <div><dt>Qualifying</dt><dd>{formatNumber(qualifying)} {unit}</dd></div> : null}
-        <div><dt>Last activity</dt><dd>{member.last_activity_at ? formatDate(member.last_activity_at, true) : "No activity"}</dd></div>
-        <div><dt>Email</dt><dd>{typeof member.member.attributes?.email === "string" ? member.member.attributes.email : "—"}</dd></div>
-      </dl>
-      {member.tier_progress ? <div className="progress-block">
-        <div><span>Tier progress</span><strong>{member.tier_progress ? percentage(member.tier_progress.progress_bps) : "—"}</strong></div>
-        <div className="progress-track"><span style={{ width: `${(member.tier_progress?.progress_bps ?? 0) / 100}%` }} /></div>
-        <small>{member.tier_progress?.is_top_tier ? "Top tier" : `${formatNumber(member.tier_progress?.remaining_to_next ?? 0)} to ${member.tier_progress?.next_tier_id ?? "next tier"}`}</small>
-      </div> : null}
-      <div className="expiring-list">
-        <h4>Expiring balances</h4>
-        {member.expiring_balances.length ? member.expiring_balances.map((balance) => (
-          <div key={`${balance.unit}:${balance.expires_at}`}><span>{balance.unit} · {formatDate(balance.expires_at)}</span><strong>{formatNumber(balance.amount)}</strong></div>
-        )) : <p>None scheduled</p>}
-      </div>
-    </aside>
-  );
-}
-
-function Members({ members, unit, canImport, onChanged }: {
-  members: AdminMember[];
-  unit: string;
-  canImport: boolean;
-  onChanged: () => Promise<void>;
-}) {
-  const [importNote, setImportNote] = useState("");
-  const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string>();
-  const filtered = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) return members;
-    return members.filter(({ member }) =>
-      member.member_id.toLowerCase().includes(normalized) ||
-      memberName(member.attributes, member.member_id).toLowerCase().includes(normalized) ||
-      (typeof member.attributes?.email === "string" && member.attributes.email.toLowerCase().includes(normalized))
-    );
-  }, [members, query]);
-  const selected = members.find(({ member }) => member.member_id === selectedId);
-
-  return (
-    <>
-      <div className="page-heading"><div><p className="eyebrow">Accounts</p><h2>Members</h2></div><span className="record-count">{formatNumber(filtered.length)} records</span></div>
-      {/* Mixing real guests into the samples would block clearing the samples. */}
-      {canImport ? <details className="guest-import-panel">
-        <summary>Add guests from a CSV file</summary>
-        <GuestImport onImported={async (note) => { await onChanged(); setImportNote(note); }} />
-        {importNote ? <p className="program-notice" role="status">{importNote}</p> : null}
-      </details> : null}
-      <div className={`members-layout ${selected ? "has-detail" : ""}`}>
-        <Section className="member-list-section">
-          <div className="toolbar">
-            <SearchInput
-              aria-label="Search members"
-              icon={<Search size={16} aria-hidden="true" />}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search members"
-              value={query}
-            />
-          </div>
-          <div className="table-scroll">
-            <table className="member-table">
-              <thead><tr><th>Member</th><th>Tier</th><th className="status-column">Status</th><th className="date-column">Last activity</th><th className="numeric">Balance</th></tr></thead>
-              <tbody>
-                {filtered.map((member) => (
-                  <tr className={selectedId === member.member.member_id ? "selected-row" : "clickable-row"} key={member.member.member_id} onClick={() => setSelectedId(member.member.member_id)}>
-                    <td><span className="primary-cell">{memberName(member.member.attributes, member.member.member_id)}</span><code>{memberSubtitle(member.member)}</code></td>
-                    <td><TierBadge tier={member.member.tier_id} /></td>
-                    <td className="status-column"><span className={`status status-${member.member.status}`}>{member.member.status}</span></td>
-                    <td className="date-column">{member.last_activity_at ? formatDate(member.last_activity_at, true) : "—"}</td>
-                    <td className="numeric amount">{formatNumber(member.balance.available)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {filtered.length === 0 ? <EmptyState>No members match “{query}”.</EmptyState> : null}
-        </Section>
-        {selected ? <MemberDetail member={selected} onClose={() => setSelectedId(undefined)} unit={unit} /> : null}
-      </div>
-    </>
   );
 }
 
@@ -830,237 +668,6 @@ function Program({ snapshot, onChanged }: {
           </div>
         </Section>
       ) : null}
-    </>
-  );
-}
-
-function Marketing({ snapshot, onChanged }: {
-  snapshot: AdminSnapshot;
-  onChanged: () => Promise<void>;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [segmentMode, setSegmentMode] = useState<"static" | "dynamic">("dynamic");
-  const [segmentName, setSegmentName] = useState("");
-  const [segmentMembers, setSegmentMembers] = useState("");
-  const [segmentConsent, setSegmentConsent] = useState<"any" | "yes" | "no">("yes");
-  const [segmentEvent, setSegmentEvent] = useState("visit.completed");
-  const [segmentEventCount, setSegmentEventCount] = useState(1);
-  const [segmentEventDays, setSegmentEventDays] = useState(30);
-  const [previews, setPreviews] = useState<Record<string, {
-    estimated_size: number;
-    sample_member_ids: string[];
-  }>>({});
-  const [campaignName, setCampaignName] = useState("");
-  const [campaignSegment, setCampaignSegment] = useState(
-    snapshot.campaigns.segments[0]?.segment_id ?? ""
-  );
-  const [campaignReward, setCampaignReward] = useState(
-    snapshot.program.rewards[0]?.reward_id ?? ""
-  );
-  const [campaignHoldout, setCampaignHoldout] = useState(0);
-  const [campaignWindow, setCampaignWindow] = useState(7);
-  const [campaignStartsAt, setCampaignStartsAt] = useState("");
-
-  useEffect(() => {
-    if (!campaignSegment && snapshot.campaigns.segments[0]) {
-      setCampaignSegment(snapshot.campaigns.segments[0].segment_id);
-    }
-  }, [campaignSegment, snapshot.campaigns.segments]);
-
-  async function runWrite(action: () => Promise<unknown>, success: string) {
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      await action();
-      setNotice(success);
-      await onChanged();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Marketing update failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function createSegment() {
-    const staticIds = segmentMembers.split(/[\n,]/).map((value) => value.trim()).filter(Boolean);
-    const profile = segmentConsent === "any"
-      ? undefined
-      : { marketing_consent: segmentConsent === "yes" };
-    const event = segmentEvent.trim()
-      ? {
-          type: segmentEvent.trim(),
-          minimum_count: Math.max(1, segmentEventCount),
-          within_days: Math.max(1, segmentEventDays)
-        }
-      : undefined;
-    await runWrite(() => adminWrite("/admin/api/v1/segments", "PUT", {
-      name: segmentName,
-      ...(segmentMode === "static"
-        ? { member_ids: staticIds }
-        : { rules: { ...(profile ? { profile } : {}), ...(event ? { event } : {}) } })
-    }), "Segment saved. Preview it before launching a campaign.");
-    setSegmentName("");
-    setSegmentMembers("");
-  }
-
-  async function previewSegment(segmentId: string) {
-    setBusy(true);
-    setError("");
-    try {
-      const preview = await adminWrite(
-        "/admin/api/v1/segments/preview",
-        "POST",
-        { segment_id: segmentId, sample_size: 8 }
-      ) as { estimated_size: number; sample_member_ids: string[] };
-      setPreviews((current) => ({ ...current, [segmentId]: preview }));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Segment preview failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function createCampaign() {
-    await runWrite(() => adminWrite("/admin/api/v1/campaigns", "PUT", {
-      name: campaignName,
-      segment_id: campaignSegment,
-      reward_id: campaignReward,
-      holdout_percent: campaignHoldout,
-      attribution_window_days: campaignWindow,
-      ...(campaignStartsAt
-        ? { starts_at: new Date(campaignStartsAt).toISOString() }
-        : {})
-    }), "Campaign draft saved. Activate it when the audience and reward are ready.");
-    setCampaignName("");
-  }
-
-  async function setCampaignStatus(campaignId: string, status: "active" | "paused") {
-    await runWrite(
-      () => adminWrite("/admin/api/v1/campaigns/status", "POST", {
-        campaign_id: campaignId,
-        status
-      }),
-      status === "active" ? "Campaign activated." : "Campaign paused."
-    );
-  }
-
-  async function runCampaign(campaignId: string, audience: number | undefined) {
-    const size = audience === undefined ? "the resolved audience" : `${audience} resolved members`;
-    if (!window.confirm(`Issue this campaign reward to ${size}? Holdout members will be skipped.`)) return;
-    await runWrite(
-      () => adminWrite("/admin/api/v1/campaigns/run", "POST", { campaign_id: campaignId }),
-      "Campaign run completed."
-    );
-  }
-
-  const campaignEvents = snapshot.customer_data.events.filter(({ campaign_id }) => Boolean(campaign_id));
-  const attributedValue = campaignEvents.reduce(
-    (total, event) => total + (event.value_minor_units ?? 0),
-    0
-  );
-
-  return (
-    <>
-      <div className="page-heading">
-        <div><p className="eyebrow">Audience and activation</p><h2>Marketing</h2></div>
-        <span className="record-count">{formatNumber(snapshot.campaigns.campaigns.length)} campaigns</span>
-      </div>
-      <Section description="Customer profiles and events live in /platform/v1; checkout transactions remain in /lip/v1.">
-        <div className="analytics-grid marketing-summary">
-          <div><span>Profiles</span><strong>{formatNumber(snapshot.customer_data.profiles.length)}</strong></div>
-          <div><span>Consented</span><strong>{formatNumber(snapshot.customer_data.profiles.filter(({ consent }) => consent.marketing).length)}</strong></div>
-          <div><span>Events</span><strong>{formatNumber(snapshot.customer_data.events.length)}</strong></div>
-          <div><span>Attributed value</span><strong>{formatNumber(attributedValue)}</strong><small>minor currency units</small></div>
-        </div>
-      </Section>
-      {error ? <div className="error-banner" role="alert">{error}</div> : null}
-      {notice ? <div className="notice-banner" role="status">{notice}</div> : null}
-      <Section
-        heading="1. Build an audience"
-        description="Use a fixed member list or rules based on consent and first-party events."
-      >
-        <div className="campaign-forms marketing-builder">
-          <div>
-            <label>Segment name<input value={segmentName} onChange={(event) => setSegmentName(event.target.value)} placeholder="Recent opted-in guests" /></label>
-            <label>Audience type<select value={segmentMode} onChange={(event) => setSegmentMode(event.target.value as "static" | "dynamic")}><option value="dynamic">Rules</option><option value="static">Member list</option></select></label>
-            {segmentMode === "static" ? (
-              <label>Member ids<textarea rows={4} value={segmentMembers} onChange={(event) => setSegmentMembers(event.target.value)} placeholder={"member-001\nmember-002"} /></label>
-            ) : (
-              <>
-                <label>Marketing consent<select value={segmentConsent} onChange={(event) => setSegmentConsent(event.target.value as "any" | "yes" | "no")}><option value="yes">Opted in</option><option value="no">Opted out</option><option value="any">Any status</option></select></label>
-                <label>Event type<input value={segmentEvent} onChange={(event) => setSegmentEvent(event.target.value)} placeholder="purchase.completed" /></label>
-                <div className="compact-fields">
-                  <label>At least<input min={1} type="number" value={segmentEventCount} onChange={(event) => setSegmentEventCount(Number(event.target.value))} /></label>
-                  <label>Within days<input min={1} type="number" value={segmentEventDays} onChange={(event) => setSegmentEventDays(Number(event.target.value))} /></label>
-                </div>
-              </>
-            )}
-            <CommandButton
-              disabled={busy || !segmentName || (segmentMode === "static" ? !segmentMembers.trim() : !segmentEvent.trim() && segmentConsent === "any")}
-              onClick={() => void createSegment()}
-            >Save audience</CommandButton>
-          </div>
-          <div className="audience-list">
-            <h4>Saved audiences</h4>
-            {snapshot.campaigns.segments.map((segment) => (
-              <article key={segment.segment_id}>
-                <div><strong>{segment.name}</strong><small>{segment.mode === "dynamic" ? "Rule-based" : `${segment.member_ids.length} fixed members`}</small></div>
-                <CommandButton disabled={busy} variant="text" onClick={() => void previewSegment(segment.segment_id)}>Preview</CommandButton>
-                {previews[segment.segment_id] ? <p><strong>{previews[segment.segment_id]!.estimated_size}</strong> matches · {previews[segment.segment_id]!.sample_member_ids.join(", ") || "No sample"}</p> : null}
-              </article>
-            ))}
-            {snapshot.campaigns.segments.length === 0 ? <EmptyState>No audiences yet.</EmptyState> : null}
-          </div>
-        </div>
-      </Section>
-      <Section
-        heading="2. Configure a campaign"
-        description="Choose an audience and reward, set an optional holdout, then schedule or activate."
-      >
-        <div className="campaign-forms campaign-builder">
-          <div>
-            <label>Campaign name<input value={campaignName} onChange={(event) => setCampaignName(event.target.value)} placeholder="Return visit reward" /></label>
-            <label>Audience<select value={campaignSegment} onChange={(event) => setCampaignSegment(event.target.value)}><option value="">Choose audience</option>{snapshot.campaigns.segments.map((segment) => <option key={segment.segment_id} value={segment.segment_id}>{segment.name}</option>)}</select></label>
-            <label>Reward<select value={campaignReward} onChange={(event) => setCampaignReward(event.target.value)}>{snapshot.program.rewards.map((reward) => <option key={reward.reward_id} value={reward.reward_id}>{reward.name}</option>)}</select></label>
-          </div>
-          <div>
-            <div className="compact-fields">
-              <label>Holdout %<input max={90} min={0} type="number" value={campaignHoldout} onChange={(event) => setCampaignHoldout(Number(event.target.value))} /></label>
-              <label>Attribution days<input max={90} min={1} type="number" value={campaignWindow} onChange={(event) => setCampaignWindow(Number(event.target.value))} /></label>
-            </div>
-            <label>Schedule start<input type="datetime-local" value={campaignStartsAt} onChange={(event) => setCampaignStartsAt(event.target.value)} /></label>
-            <CommandButton disabled={busy || !campaignName || !campaignSegment || !campaignReward} onClick={() => void createCampaign()}>Save campaign draft</CommandButton>
-          </div>
-        </div>
-      </Section>
-      <Section heading="3. Launch and measure" description="Run history and first-party conversion events stay attached to each campaign.">
-        <div className="campaign-list campaign-operations">
-          {snapshot.campaigns.campaigns.map((campaign) => {
-            const segment = snapshot.campaigns.segments.find(({ segment_id }) => segment_id === campaign.segment_id);
-            const preview = previews[campaign.segment_id];
-            const runs = snapshot.campaigns.runs.filter(({ campaign_id }) => campaign_id === campaign.campaign_id);
-            const issued = runs.reduce((total, run) => total + run.issued, 0);
-            const holdout = runs.reduce((total, run) => total + (run.holdout ?? 0), 0);
-            const conversions = campaignEvents.filter(({ campaign_id }) => campaign_id === campaign.campaign_id);
-            return (
-              <article key={campaign.campaign_id}>
-                <div className="campaign-title"><strong>{campaign.name}</strong><Badge>{campaign.status}</Badge></div>
-                <p>{segment?.name ?? campaign.segment_id} · {campaign.reward_id} · {campaign.holdout_percent ?? 0}% holdout · {campaign.attribution_window_days ?? 7}-day attribution</p>
-                <div className="campaign-metrics"><span><strong>{issued}</strong> issued</span><span><strong>{holdout}</strong> holdout</span><span><strong>{conversions.length}</strong> conversions</span></div>
-                <div className="reward-actions">
-                  {campaign.status === "active" || campaign.status === "scheduled" ? <CommandButton disabled={busy} variant="text" onClick={() => void setCampaignStatus(campaign.campaign_id, "paused")}>Pause</CommandButton> : null}
-                  {campaign.status === "draft" || campaign.status === "paused" ? <CommandButton disabled={busy} variant="text" onClick={() => void setCampaignStatus(campaign.campaign_id, "active")}>Activate</CommandButton> : null}
-                  {["active", "scheduled"].includes(campaign.status) ? <CommandButton disabled={busy} onClick={() => void runCampaign(campaign.campaign_id, preview?.estimated_size)}>Run now</CommandButton> : null}
-                </div>
-              </article>
-            );
-          })}
-          {snapshot.campaigns.campaigns.length === 0 ? <EmptyState>No campaigns yet.</EmptyState> : null}
-        </div>
-      </Section>
     </>
   );
 }
@@ -1601,6 +1208,7 @@ export function App() {
   const [bootstrap, setBootstrap] = useState<AdminBootstrap>();
   const [authenticated, setAuthenticated] = useState<boolean>();
   const [view, setView] = useState<View>("overview");
+  const [openedGuest, setOpenedGuest] = useState<string>();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [guideOpen, setGuideOpen] = useState<boolean>();
@@ -1663,6 +1271,16 @@ export function App() {
     };
   }, [refresh]);
 
+  function openGuest(memberId: string) {
+    setOpenedGuest(memberId);
+    setView("members");
+  }
+
+  function openView(next: View) {
+    setOpenedGuest(undefined);
+    setView(next);
+  }
+
   async function logout() {
     await fetch(adminPath("/admin/api/v1/logout"), {
       method: "POST",
@@ -1686,22 +1304,27 @@ export function App() {
     );
   }
 
+  const canImport = Boolean(snapshot.workspace) && snapshot.workspace?.state !== "sample";
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-brand"><div className="brand-mark"><Store size={21} /></div><div><strong>OpenRegulars</strong><span>Loyalty dashboard</span></div></div>
         <nav aria-label="Admin navigation">
-          {navigation.map((item) => {
-            const Icon = item.icon;
-            return <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)} title={item.label}><Icon size={17} /><span>{item.label}</span></button>;
-          })}
+          {navigation.map(({ group, items }) => (
+            <Fragment key={group ?? "home"}>
+              {group ? <p className="nav-group">{group}</p> : null}
+              {items.map(({ id, label, icon: Icon }) => (
+                <button aria-current={view === id ? "page" : undefined} className={view === id ? "active" : ""} key={id} onClick={() => openView(id)} title={label}><Icon size={17} /><span>{label}</span></button>
+              ))}
+            </Fragment>
+          ))}
         </nav>
         {snapshot.workspace?.needs_setup ? <button className="setup-link" onClick={() => setGuideOpen(true)} type="button"><Sparkles size={16} /><span>Set up my restaurant</span></button> : null}
-        <div className="sidebar-footer"><span className="environment-dot" />Local workspace · {snapshot.platform.storage.driver}</div>
+        <div className="sidebar-footer"><span className="environment-dot" />Local workspace</div>
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <div><strong>{displayProgramName(snapshot.program)}</strong><span>{formatNumber(snapshot.summary.active_members)} active members · {snapshot.platform.storage.driver}</span></div>
+          <div><strong>{displayProgramName(snapshot.program)}</strong><span>{formatNumber(snapshot.summary.active_members)} active members</span></div>
           <div className="topbar-actions">
             <span className="updated-at">Updated {formatDate(snapshot.generated_at, true)}</span>
             <IconButton disabled={refreshing} label="Refresh data" onClick={() => void refresh()}><RefreshCw className={refreshing ? "spin" : ""} size={17} /></IconButton>
@@ -1711,11 +1334,24 @@ export function App() {
         {error ? <div className="error-banner" role="alert">{error}</div> : null}
         <main className="main-content">
           <DraftReview key={snapshot.program_management?.draft?.version} onChanged={refresh} snapshot={snapshot} />
-          {view === "overview" ? <Overview snapshot={snapshot} onViewMembers={() => setView("members")} /> : null}
-          {view === "members" ? <Members canImport={Boolean(snapshot.workspace) && snapshot.workspace?.state !== "sample"} onChanged={refresh} members={snapshot.members} unit={snapshot.program.earning.rate.unit} /> : null}
+          {view === "overview" ? <OwnerHome
+            canImport={canImport}
+            onAddGuests={() => openView("members")}
+            onConnect={() => openView("developer")}
+            onOpenGuest={openGuest}
+            onWrite={() => openView("marketing")}
+            restaurant={restaurantName(snapshot.program)}
+            snapshot={snapshot}
+          /> : null}
+          {view === "members" ? <Guests canImport={canImport} initialSelectedId={openedGuest} onChanged={refresh} snapshot={snapshot} /> : null}
           {view === "ledger" ? <Ledger snapshot={snapshot} /> : null}
           {view === "program" ? <Program snapshot={snapshot} onChanged={refresh} /> : null}
-          {view === "marketing" ? <Marketing snapshot={snapshot} onChanged={refresh} /> : null}
+          {view === "marketing" ? <Marketing
+            onChanged={refresh}
+            onOpenGuest={openGuest}
+            restaurant={restaurantName(snapshot.program)}
+            snapshot={snapshot}
+          /> : null}
           {view === "developer" ? <><Section heading="AI assistant" description="Preview and draft changes in plain language"><ConnectAi /></Section><Developer snapshot={snapshot} onChanged={refresh} /></> : null}
         </main>
       </div>

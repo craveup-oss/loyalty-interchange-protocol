@@ -361,12 +361,8 @@ export class EngagementService {
     }
     const purpose = input.purpose ?? "marketing";
     const members = this.campaigns.membersForSegment(input.segment_id);
-    const memberSnapshots = new Map(
-      this.engine.inspectAdmin().members.map(({ member }) => [member.member_id, member])
-    );
     const deliveries: MessageDelivery[] = members.map((memberId) => {
-      const member = memberSnapshots.get(memberId);
-      const consented = member?.attributes?.["marketing_consent"] === true;
+      const consented = agreedToMarketing(this.engine.member(memberId));
       return {
         delivery_id: `message_${randomUUID()}`,
         member_id: memberId,
@@ -411,9 +407,6 @@ export class EngagementService {
     if (!adapter) throw new EngineError("invalid_state", "Message connector adapter is unavailable", 500);
     let workingJob: MessageJob = { ...structuredClone(job), status: "running" };
     await this.saveJob(workingJob);
-    const members = new Map(
-      this.engine.inspectAdmin().members.map(({ member }) => [member.member_id, member])
-    );
     const now = Date.now();
     const deliveryIds = workingJob.deliveries.map(({ delivery_id }) => delivery_id);
     for (const deliveryId of deliveryIds) {
@@ -429,12 +422,22 @@ export class EngagementService {
         delivery.attempts >= 5 ||
         (delivery.next_attempt_at && Date.parse(delivery.next_attempt_at) > now)
       ) continue;
-      const member = members.get(delivery.member_id);
+      // Read now, not when the run began: the guest may have opted out since.
+      const member = this.engine.member(delivery.member_id);
       if (!member) {
         workingJob = withDelivery(workingJob, {
           ...delivery,
           status: "skipped",
           error: "member_not_found"
+        });
+        await this.saveJob(workingJob);
+        continue;
+      }
+      if (workingJob.purpose === "marketing" && !agreedToMarketing(member)) {
+        workingJob = withDelivery(workingJob, {
+          ...delivery,
+          status: "skipped",
+          error: "marketing_consent_required"
         });
         await this.saveJob(workingJob);
         continue;
@@ -586,9 +589,7 @@ export function engagementAnalytics(
     members: {
       total: snapshot.members.length,
       active: snapshot.members.filter(({ member }) => member.status === "active").length,
-      marketing_consented: snapshot.members.filter(
-        ({ member }) => member.attributes?.["marketing_consent"] === true
-      ).length
+      marketing_consented: snapshot.members.filter(({ member }) => agreedToMarketing(member)).length
     },
     balances: [...balances.entries()].map(([unit, values]) => ({ unit, ...values })),
     ledger_by_day: [...days.values()].sort((left, right) =>
@@ -609,6 +610,10 @@ export function engagementAnalytics(
   };
 }
 
+function agreedToMarketing(member: Member | undefined): member is Member {
+  return member !== undefined && member.status !== "closed" && member.attributes?.["marketing_consent"] === true;
+}
+
 function csvCell(value: unknown): string {
   let text = String(value ?? "");
   if (/^[=+\-@]/.test(text)) text = `'${text}`;
@@ -620,9 +625,7 @@ export function memberExport(
   options: { marketingOnly?: boolean; format: "json" | "csv" }
 ): string | unknown[] {
   const rows = engine.inspectAdmin().members
-    .filter(({ member }) =>
-      !options.marketingOnly || member.attributes?.["marketing_consent"] === true
-    )
+    .filter(({ member }) => !options.marketingOnly || agreedToMarketing(member))
     .map(({ member, balances }) => ({
       member_id: member.member_id,
       status: member.status,

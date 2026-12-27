@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Redesign Admin Home, Members, and Marketing around what an owner does next:
+  who is close to a reward, who stopped coming, who agreed to emails, and
+  whether past rewards worked. Marketing drafts the message and sends nothing.
+- Record a guest's marketing yes or no from Members, or with
+  `POST /admin/api/v1/members/consent`.
+- Fix marketing consent changes for existing guests not reaching message
+  connectors and the member export. Records that already disagree are settled at
+  startup, and a no wins. **Some guests who agreed at checkout or opted in later
+  may become a no**, because earlier versions stored an unanswered question as a
+  no. Existing refusals keep their source and date. Marketing messages are also skipped if the guest opts
+  out before their own message goes out, and closed accounts get no marketing.
+- Profiles created without a consent answer now have the source `not_asked`, and
+  no longer write `marketing_consent: false` to the member record.
+- Home no longer shows tier counts or the points-expiring panel, and campaign
+  rows no longer show their holdout percentage or attribution window. Each
+  guest's tier and expiring balances are still in Members.
 - Show the OpenRegulars name in the Admin browser tab, sidebar, setup guide, and
   sign-in screen.
 

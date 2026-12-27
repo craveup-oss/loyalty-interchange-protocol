@@ -19,7 +19,7 @@
 <h3 align="center"><a href="#install"><ins>Install OpenRegulars</ins></a> &nbsp;·&nbsp; <a href="https://craveup-oss.github.io/openregulars/#walkthrough"><ins>Run checkout through refund in your browser →</ins></a></h3>
 
 <p align="center">
-  <img src="docs/images/readme/hero.png" alt="OpenRegulars Admin showing members, points, tiers, and recent activity, with the guest wallet on a phone in front" width="960" />
+  <img src="docs/images/readme/hero.png" alt="OpenRegulars Admin showing which guests are close to a reward or have stopped coming, and visits by week, with the guest wallet on a phone in front" width="960" />
 </p>
 
 <p align="center"><sub>Every image here is the real product with made-up guests.</sub></p>
@@ -53,6 +53,20 @@ Tell Claude Code or Cursor "buy 10 coffees, get one free." It tests the rule and
 </td>
 <td width="50%">
   <img src="docs/images/readme/draft-review.png" alt="A stamp card draft waiting for review, with its rules, reward value, and Publish button" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Know Your Regulars
+
+See who is one visit from a reward, who has stopped coming, and who forgot to use what they earned. Each guest opens on what to do next.
+
+[Docs →](https://loyalty-interchange.mintlify.app/guides/reference-platform)
+
+</td>
+<td width="50%">
+  <img src="docs/images/readme/members.png" alt="The Members page with each guest's stamp progress, and one guest open who is a visit away from a free coffee" width="100%" />
 </td>
 </tr>
 <tr>
@@ -100,15 +114,15 @@ An order sent twice with the same key counts once. A refund takes back the point
 <tr>
 <td width="50%" valign="middle">
 
-### Campaigns
+### Bring Guests Back
 
-Group guests by consent and activity, schedule rewards, and measure the result against guests who did not get the offer.
+Pick a group, start from a ready message, and open it in your own email with only the guests who agreed. Add a free reward if you like, then see who used it. You can also build audiences by rule, schedule rewards, and hold some guests out to compare.
 
 [Docs →](docs/engagement.md)
 
 </td>
 <td width="50%">
-  <img src="docs/images/readme/marketing.png" alt="The Marketing page with guest counts and the audience builder" width="100%" />
+  <img src="docs/images/readme/marketing.png" alt="The Marketing page with two guests who stopped coming, whether each can be emailed, and a message ready to edit" width="100%" />
 </td>
 </tr>
 <tr>

@@ -85,12 +85,12 @@ try {
   await page.getByText("2 guests added.").waitFor();
   await shot("7-done");
   await press("Open dashboard");
-  await heading("Loyalty overview");
+  await heading(/^Good (morning|afternoon|evening)/);
   await page.locator(".sidebar").getByText("OpenRegulars", { exact: true }).waitFor();
   await shot("8-dashboard");
 
   await page.reload();
-  await heading("Loyalty overview");
+  await heading(/^Good (morning|afternoon|evening)/);
   assert.equal(await page.getByRole("button", { name: "Set up my restaurant" }).count(), 0);
 
   await page.getByRole("navigation").getByRole("button", { name: "Configure" }).click();

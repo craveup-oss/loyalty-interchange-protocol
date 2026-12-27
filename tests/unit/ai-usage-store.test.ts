@@ -90,6 +90,25 @@ describe("the AI usage count a server keeps", () => {
     expect((await usage.entries()).map(({ at }) => at)).toEqual(["2025-12-01T00:00:00.000Z", "2026-12-27T10:00:00.000Z"]);
   });
 
+  it("is not emptied, or its limit reopened, by a request dated in the future", async () => {
+    const path = database();
+    const usage = new AiUsageStore({
+      store: new AsyncSqliteStateStore<AiUsageState>({ path, key: "program:ai-usage" }),
+      now: () => new Date("2026-12-27T10:00:00.000Z")
+    });
+    cleanups.push(() => usage.close());
+    const cap = { since: DECEMBER, limit: 2 };
+    await usage.reserve(asked("2026-01-15T09:00:00.000Z"), undefined);
+    await usage.reserve(asked("2026-12-02T09:00:00.000Z"), cap);
+    await usage.reserve(asked("2026-12-03T09:00:00.000Z"), cap);
+
+    await usage.reserve(asked("2031-06-01T00:00:00.000Z"), undefined);
+
+    expect((await usage.entries()).map(({ at }) => at.slice(0, 7))).toEqual(["2026-01", "2026-12", "2026-12", "2031-06"]);
+    expect(await usage.reserve(asked("2026-12-27T10:00:00.000Z"), cap)).toBeUndefined();
+    expect(await usage.reserve(asked("2026-12-27T10:00:00.000Z"), { since: "2027-01-01T00:00:00.000Z", limit: 5 })).toBeTypeOf("string");
+  });
+
   it("starts empty after a reset and holds nothing but counts", async () => {
     const path = database();
     const usage = open(path);

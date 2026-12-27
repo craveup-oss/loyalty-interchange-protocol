@@ -1711,7 +1711,8 @@ export function createReferenceRequestHandler(
       if (adminEnabled && options.admin?.settings && await answerSettingsPublicRoute(
         options.admin.settings,
         { method, path, query: new URL(request.url ?? "/", "http://localhost").searchParams },
-        response
+        response,
+        enforceRateLimit
       )) {
         return;
       }

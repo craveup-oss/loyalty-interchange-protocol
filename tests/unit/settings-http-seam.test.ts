@@ -3,7 +3,7 @@ import { GoogleConnectorError, SettingsError, settingsSection } from "@loyalty-i
 import { AiError } from "../../packages/server/src/ai/errors.js";
 import { API_KEY, json, startSettingsServer, type Cleanups } from "./settings-http-fixtures.js";
 
-const CALLBACK = "/admin/api/v1/google/callback";
+const CALLBACK = "/admin/api/v1/connect/link/callback";
 
 interface LinkSettings {
   client_id?: string;
@@ -32,7 +32,9 @@ const link = settingsSection<LinkSettings>({
     path: CALLBACK,
     async handle({ query, store }) {
       if (query.get("state") !== "signed-state") return { status: 400, html: "<!doctype html><title>Not connected</title><p>This link has expired.</p>" };
-      if (query.get("code") === "explode") throw new Error("unexpected");
+      if (query.get("code") === "explode") throw new Error("unexpected: the database password is hunter-two");
+      if (query.get("code") === "refused") throw new GoogleConnectorError("authorization_denied", "Google was not given permission. Connect again and allow it.");
+      if (query.get("code") === "away") return { redirect: query.get("to") ?? "" };
       await store.change(({ values }) => ({
         values: { ...values, connected: "owner@example.test" },
         secrets: { refresh_token: `token-for-${query.get("code")}` }
@@ -120,9 +122,6 @@ describe("what sections add to the server", () => {
     expect(wrongMethod.status).toBe(405);
     expect(wrongMethod.headers.get("allow")).toBe("GET");
 
-    const broken = await fetch(`${running.url}${CALLBACK}?state=signed-state&code=explode`);
-    expect(broken.status).toBe(500);
-    expect(await broken.text()).not.toContain("unexpected");
   });
 
   it("refuses an internal secret sent through the Settings API", async () => {
@@ -132,5 +131,68 @@ describe("what sections add to the server", () => {
 
     expect(planted.status).toBe(422);
     expect(await planted.json()).toMatchObject({ detail: "That value cannot be saved here." });
+  });
+
+  it("turns whatever a route throws into a plain page with a way back, never an API error", async () => {
+    const { running } = await start();
+    const page = async (code: string) => {
+      const answer = await fetch(`${running.url}${CALLBACK}?state=signed-state&code=${code}`, { redirect: "manual" });
+      return { status: answer.status, type: answer.headers.get("content-type"), csp: answer.headers.get("content-security-policy"), cache: answer.headers.get("cache-control"), text: await answer.text() };
+    };
+
+    const refused = await page("refused");
+    expect(refused).toMatchObject({ status: 409, type: "text/html; charset=utf-8", cache: "no-store" });
+    expect(refused.csp).toContain("default-src 'none'");
+    expect(refused.text).toContain("Google was not given permission. Connect again and allow it.");
+    expect(refused.text).toContain('href="/admin/?section=link"');
+
+    const broken = await page("explode");
+    expect(broken).toMatchObject({ status: 500, type: "text/html; charset=utf-8" });
+    expect(broken.text).toContain("Something went wrong on this server.");
+    expect(broken.text).toContain('href="/admin/?section=link"');
+    expect(broken.text).not.toMatch(/hunter|unexpected|internal_error|signed-state/);
+  });
+
+  it("refuses to send the browser anywhere but a page of this server", async () => {
+    const { running } = await start();
+    const away = (to: string) => fetch(`${running.url}${CALLBACK}?state=signed-state&code=away&to=${encodeURIComponent(to)}`, { redirect: "manual" });
+
+    for (const to of ["/\t/evil.example.test/x", "//evil.example.test", "/\\evil.example.test", "/admin\\evil", "https://evil.example.test/", "/admin/\r\nset-cookie: a=b", "/admin/\u0000", "/admin/\u007f", "admin/", ""]) {
+      const answer = await away(to);
+      expect([to, answer.status]).toEqual([to, 500]);
+      expect(answer.headers.get("location")).toBeNull();
+      expect(await answer.text()).toContain('href="/admin/?section=link"');
+    }
+    const stays = await away("/admin/?section=link&connected=1");
+    expect(stays.status).toBe(303);
+    expect(stays.headers.get("location")).toBe("/admin/?section=link&connected=1");
+  });
+
+  it("limits a section's route like the rest of the API, and logs its path without the query", async () => {
+    const logged: Array<{ path: string; status: number }> = [];
+    const handled: string[] = [];
+    const counted = settingsSection<Record<string, never>>({
+      id: "counted",
+      defaults: () => ({}),
+      validate: (_input, current) => current,
+      facts: () => ({ on: false, main: "Off" }),
+      routes: [{ method: "GET", path: "/admin/api/v1/connect/counted/callback", handle: async ({ query }) => { handled.push(query.get("code") ?? ""); return { redirect: "/admin/" }; } }]
+    });
+    const { running } = await startSettingsServer(cleanups, {
+      more: [counted],
+      server: { rateLimit: { maxRequests: 3, windowMs: 60_000 }, requestLogger: (entry) => { logged.push(entry); } }
+    });
+
+    const answers: number[] = [];
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const answer = await fetch(`${running.url}/admin/api/v1/connect/counted/callback?code=one-time-code-${attempt}`, { redirect: "manual" });
+      answers.push(answer.status);
+      await answer.text();
+    }
+
+    expect(answers).toEqual([303, 303, 303, 429, 429, 429]);
+    expect(handled).toHaveLength(3);
+    expect(logged.map(({ path }) => path)).toEqual(Array.from({ length: 6 }, () => "/admin/api/v1/connect/counted/callback"));
+    expect(JSON.stringify(logged)).not.toContain("one-time-code");
   });
 });

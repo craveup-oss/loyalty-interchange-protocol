@@ -249,4 +249,46 @@ describe("AI destination check", () => {
     expect(aiSettingsChangeClearsKey(saved, { ...saved, address: "nonsense" })).toBe(true);
     expect(aiSettingsChangeClearsKey({ provider: "anthropic" }, { provider: "anthropic", address: "ignored" })).toBe(false);
   });
+
+describe("link-local and metadata addresses in other spellings", () => {
+  const on = { allowPrivateNetworks: true };
+  const hidden = [
+    "fd20:ce::254",
+    "FD20:00CE:0:0:0:0:0:254",
+    "fd00:0ec2:0000::0254",
+    "::169.254.169.254",
+    "::a9fe:a9fe",
+    "64:ff9b::169.254.169.254",
+    "64:ff9b::a9fe:a9fe",
+    "64:ff9b::6464:64c8",
+    "2002:a9fe:a9fe::1",
+    "2002:6464:64c8::",
+    "0:0:0:0:0:ffff:a9fe:a9fe",
+    "fe80::1%eth0"
+  ];
+
+  it.each(hidden)("never allows %s", async (address) => {
+    expect(isNeverAllowedAiAddress(address)).toBe(true);
+    const named = new URL("https://ai.example.test/v1/models");
+    for (const policy of [on, {}]) {
+      await expect(resolveAiDestination("openai-compatible", named, { ...policy, resolver: async () => ["8.8.8.8", address] })).rejects.toMatchObject({ kind: "address_not_allowed" });
+    }
+    if (address.includes("%")) return;
+    for (const policy of [on, {}]) {
+      expect(() => aiBaseAddress({ provider: "openai-compatible", address: `https://[${address}]/v1` }, policy)).toThrowError(expect.objectContaining({ kind: "address_not_allowed" }));
+    }
+  });
+
+  it.each(["64:ff9b::808:808", "2002:808:808::1", "2001:4860:4860::8888", "fd20:ce::253", "::1"])("does not mistake %s for one", (address) => {
+    expect(isNeverAllowedAiAddress(address)).toBe(false);
+  });
+
+  it("refuses a private address hidden inside a public-looking one while private networks are off", async () => {
+    const named = new URL("https://ai.example.test/v1/models");
+    for (const address of ["64:ff9b::10.0.0.5", "2002:c0a8:114::1", "::10.0.0.5"]) {
+      await expect(resolveAiDestination("openai-compatible", named, { resolver: async () => [address] })).rejects.toMatchObject({ kind: "address_not_allowed" });
+    }
+    await expect(resolveAiDestination("openai-compatible", named, { resolver: async () => ["64:ff9b::808:808"] })).resolves.toEqual(["64:ff9b::808:808"]);
+  });
+});
 });

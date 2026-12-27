@@ -98,6 +98,10 @@ operator and reconciliation queries relational.
 
 ## Multi-instance behavior
 
+Start one server and let it finish before adding more on a new database.
+First-time setup can stop the others with a state conflict. If that happens,
+start them again.
+
 Each protocol request:
 
 1. checks out one database client;

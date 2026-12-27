@@ -110,6 +110,10 @@ Every table includes `tenant_id` and `program_id` in its key. JSONB payloads pre
 
 ## Multi-instance behavior
 
+Start one server and let it finish before adding more on a new database.
+First-time setup can stop the others with a state conflict. If that happens,
+start them again.
+
 Each protocol request runs the same transactional sequence:
 
 <Steps>

@@ -78,7 +78,7 @@ export class LocationDirectoryService {
       throw new Error(`Unsupported location directory state version: ${String(state.version)}`);
     }
     const service = new LocationDirectoryService(options, state, loaded?.revision ?? 0);
-    await service.save();
+    if (!loaded) await service.save();
     return service;
   }
 

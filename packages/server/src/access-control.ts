@@ -203,7 +203,7 @@ export class AccessControlService {
       throw new Error("Access-control state is incompatible with this tenant");
     }
     const service = new AccessControlService(options, state, loaded?.revision ?? 0);
-    await service.save();
+    if (!loaded) await service.save();
     return service;
   }
 

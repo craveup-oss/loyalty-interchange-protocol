@@ -43,7 +43,11 @@
   operator enables it and sets an address.
 - Enforce tenant isolation inside Postgres. A failed upgrade now rolls back
   completely and says what the database administrator needs to run.
-- Fix Postgres servers crashing when several start on an empty database at once.
+- Stop each server start from rewriting saved Postgres settings, which made other
+  servers fail to start or save.
+- Fix a Postgres migration error when several servers start on an empty database
+  at once. Let the first server finish starting before adding more, because
+  first-time setup can still conflict.
 - Call Postgres built-in functions by their full name, so another database user
   cannot substitute their own version.
 - Block webhook delivery to private, local, and reserved network addresses.

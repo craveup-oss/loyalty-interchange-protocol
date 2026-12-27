@@ -236,7 +236,7 @@ export class EngagementService {
       throw new EngineError("invalid_state", "Stored engagement state is incompatible", 500);
     }
     const service = new EngagementService(options, state, loaded?.revision ?? 0);
-    await service.save();
+    if (!loaded) await service.save();
     return service;
   }
 

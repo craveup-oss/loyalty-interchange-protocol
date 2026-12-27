@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import { LoyaltyEngine, buildProgramFromSetup } from "@loyalty-interchange/reference";
 import { createDemoProgram, createPostgresProtocolPlatform } from "@loyalty-interchange/server";
+import { withTenantTransaction } from "@loyalty-interchange/storage-postgres";
 import { makeEnroll, makeMembershipProgram } from "../fixtures.js";
 
 const postgresDescribe = process.env["LIP_TEST_POSTGRES_URL"] ? describe : describe.skip;
@@ -65,6 +67,30 @@ postgresDescribe("Postgres protocol platform with admin services", () => {
       ]);
     } finally {
       await second.close();
+    }
+  });
+
+  // Each start used to rewrite this state, which stopped other servers with a revision conflict.
+  it("does not rewrite saved state when a server restarts", async () => {
+    const connectionString = process.env["LIP_TEST_POSTGRES_URL"]!;
+    const tenantId = `test-restart-${randomUUID()}`;
+    const pool = new Pool({ connectionString });
+    const startAndReadRevisions = async () => {
+      await (await createPostgresProtocolPlatform({ connectionString, tenantId, seed: false })).close();
+      const saved = await withTenantTransaction(pool, tenantId, (client) => client.query(
+        // webhook-subscriptions is saved without a revision check, so it cannot conflict.
+        `SELECT state_key, revision FROM lip_platform_state
+         WHERE tenant_id = $1 AND state_key <> 'webhook-subscriptions' ORDER BY state_key`,
+        [tenantId]
+      ));
+      return saved.rows;
+    };
+    try {
+      const first = await startAndReadRevisions();
+      expect(first.length).toBeGreaterThan(0);
+      expect(await startAndReadRevisions()).toEqual(first);
+    } finally {
+      await pool.end();
     }
   });
 

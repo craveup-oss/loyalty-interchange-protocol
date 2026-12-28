@@ -12,7 +12,8 @@ import {
   type ResolveCustomerInput
 } from "./types.js";
 
-export const LIP_CUSTOMER_IDENTITY_ISSUER = "craveup-customer";
+export const LIP_CUSTOMER_IDENTITY_ISSUER = "openregulars-customer";
+export const LEGACY_LIP_CUSTOMER_IDENTITY_ISSUER = "craveup-customer";
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
@@ -291,7 +292,15 @@ export class CustomerLoyaltyResolver {
     );
     if (existing) return { customer, memberLink: existing };
 
-    const response = await this.lip.members.enroll(
+    // Enrollment may have succeeded before a previous resolver saved the link.
+    const legacy = await this.lip.members.lookup({
+      program_id: programId,
+      identity: { type: "external", issuer: LEGACY_LIP_CUSTOMER_IDENTITY_ISSUER, value: customer.customerId }
+    });
+    if (legacy.member && legacy.member.status !== "active") {
+      throw new CustomerIdentityError("member_conflict", "Existing loyalty member is not active");
+    }
+    const member = legacy.member ?? (await this.lip.members.enroll(
       {
         program_id: programId,
         identity: {
@@ -301,15 +310,15 @@ export class CustomerLoyaltyResolver {
         }
       },
       { idempotencyKey: this.memberIdempotencyKey(tenantId, customer.customerId, programId) }
-    );
+    )).member;
     const memberLink = await this.repository.linkMember({
       tenantId,
       customerId: customer.customerId,
       programId,
-      memberId: response.member.member_id,
+      memberId: member.member_id,
       now
     });
-    if (memberLink.memberId !== response.member.member_id) {
+    if (memberLink.memberId !== member.member_id) {
       throw new CustomerIdentityError(
         "member_conflict",
         "Stored member link does not match the loyalty identity"

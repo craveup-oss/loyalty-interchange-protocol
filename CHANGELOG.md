@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Change `LIP_CUSTOMER_IDENTITY_ISSUER` from `"craveup-customer"` to
+  `"openregulars-customer"` (and export `LEGACY_LIP_CUSTOMER_IDENTITY_ISSUER`
+  as `"craveup-customer"`). Existing links and stored identities stay
+  unchanged; when a link is missing, `CustomerLoyaltyResolver` looks up the
+  legacy issuer before enrolling, so it needs read/lookup access as well as
+  enrollment access. Direct callers using `LIP_CUSTOMER_IDENTITY_ISSUER` with
+  `members.lookup` must check both issuers. During rollout, keep
+  `source.system` unchanged so idempotency keys match, and move all writers
+  for a program together because fallback only runs from new to old. See
+  `docs/customer-identity.md`.
 - Add Settings > AI provider: choose where drafts are written (a local model,
   LM Studio, an OpenAI-compatible server, Anthropic or Mistral), pick a model
   from the service's own list, save the API key, test the connection, set how

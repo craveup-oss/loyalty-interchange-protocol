@@ -63,7 +63,7 @@ function lipFixture(memberId = "member-001") {
     lip: {
       members: {
         enroll,
-        lookup: vi.fn()
+        lookup: vi.fn().mockResolvedValue({ member: null })
       }
     } as unknown as Pick<LipClient, "members">
   };
@@ -200,18 +200,34 @@ describe("customer-to-member resolution", () => {
     });
 
     expect(second).toEqual(first);
+    expect(lip.members.lookup).toHaveBeenCalledTimes(1);
     expect(first.memberLink.memberId).toBe("member-001");
     expect(enroll).toHaveBeenCalledTimes(1);
     expect(enroll.mock.calls[0]?.[0]).toEqual({
       program_id: "acme-rewards",
       identity: {
         type: "external",
-        issuer: LIP_CUSTOMER_IDENTITY_ISSUER,
+        issuer: "openregulars-customer",
         value: "customer-001"
       }
     });
     expect(JSON.stringify(enroll.mock.calls[0])).not.toContain("clerk-user");
     expect(JSON.stringify(enroll.mock.calls[0])).not.toContain("@example.com");
+  });
+
+  it("does not enroll when the old identity cannot be checked", async () => {
+    const { lip, enroll } = lipFixture();
+    vi.mocked(lip.members.lookup).mockRejectedValue(new Error("lookup unavailable"));
+    const resolver = new CustomerLoyaltyResolver({
+      repository: new MemoryCustomerDirectoryRepository(),
+      lip
+    });
+    await expect(resolver.resolve({
+      tenantId: "acme",
+      programId: "acme-rewards",
+      principal: principal("first")
+    })).rejects.toThrow("lookup unavailable");
+    expect(enroll).not.toHaveBeenCalled();
   });
 
   it("isolates the same provider subject by tenant", async () => {

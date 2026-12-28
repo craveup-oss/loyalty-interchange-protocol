@@ -67,6 +67,7 @@ import {
 
 const MAX_BODY_BYTES = 1_048_576;
 const DEFAULT_LOCAL_API_KEY = "lip-dev-key";
+const ADMIN_SESSION_SECONDS = 28_800;
 
 /**
  * Static-key hygiene for shared/Postgres deployments: the local development
@@ -257,7 +258,19 @@ function equalSecret(left: string, right: string): boolean {
 
 interface AdminSession {
   csrf: string;
-  principal: TenantPrincipal;
+  expiresAt: number;
+  /** The API key that signed in. Absent for the root key. */
+  keyId?: string;
+}
+
+/** Looks the key up again on every request, so a session never outlives or outranks it. */
+async function sessionPrincipal(
+  session: AdminSession | undefined,
+  options: ServerOptions
+): Promise<TenantPrincipal | undefined> {
+  if (!session || session.expiresAt <= Date.now()) return undefined;
+  if (session.keyId === undefined) return rootPrincipal(options);
+  return options.admin?.access?.principalForApiKey(session.keyId);
 }
 
 function bearerSecret(request: IncomingMessage): string | undefined {
@@ -570,10 +583,12 @@ async function isAdminWriteAuthorized(
   const csrfHeader = request.headers["x-lip-csrf"];
   if (!session || !csrfCookie || typeof csrfHeader !== "string") return false;
   const expected = sessions.get(session);
+  const principal = await sessionPrincipal(expected, options);
   return Boolean(
     expected &&
-    (expected.principal.actor_type === "root" ||
-      options.admin?.access?.hasPermission(expected.principal, permission)) &&
+    principal &&
+    (principal.actor_type === "root" ||
+      options.admin?.access?.hasPermission(principal, permission)) &&
     equalSecret(expected.csrf, csrfCookie) &&
     equalSecret(expected.csrf, csrfHeader)
   );
@@ -585,7 +600,7 @@ async function adminPrincipal(
   sessions: ReadonlyMap<string, AdminSession>
 ): Promise<TenantPrincipal | undefined> {
   return await bearerPrincipal(request, options) ??
-    sessions.get(cookieValue(request, "lip_admin_session") ?? "")?.principal;
+    await sessionPrincipal(sessions.get(cookieValue(request, "lip_admin_session") ?? ""), options);
 }
 
 async function adminActor(
@@ -1594,13 +1609,21 @@ export function createReferenceRequestHandler(
         }
         const session = randomUUID();
         const csrf = randomUUID();
-        adminSessions.set(session, { csrf, principal });
+        const signedInAt = Date.now();
+        for (const [id, { expiresAt }] of adminSessions) {
+          if (expiresAt <= signedInAt) adminSessions.delete(id);
+        }
+        adminSessions.set(session, {
+          csrf,
+          expiresAt: signedInAt + ADMIN_SESSION_SECONDS * 1_000,
+          ...(principal.actor_type === "root" ? {} : { keyId: principal.actor_id })
+        });
         const cookieAttrs = adminCookieAttributes(request);
         const adminCookiePath = mountedPath(options, "/admin");
         response.writeHead(204, {
           "set-cookie": [
-            `lip_admin_session=${encodeURIComponent(session)}; Path=${adminCookiePath}; HttpOnly${cookieAttrs}; Max-Age=28800`,
-            `lip_admin_csrf=${encodeURIComponent(csrf)}; Path=${adminCookiePath}${cookieAttrs}; Max-Age=28800`
+            `lip_admin_session=${encodeURIComponent(session)}; Path=${adminCookiePath}; HttpOnly${cookieAttrs}; Max-Age=${ADMIN_SESSION_SECONDS}`,
+            `lip_admin_csrf=${encodeURIComponent(csrf)}; Path=${adminCookiePath}${cookieAttrs}; Max-Age=${ADMIN_SESSION_SECONDS}`
           ],
           "x-lip-csrf-token": csrf,
           "cache-control": "no-store"

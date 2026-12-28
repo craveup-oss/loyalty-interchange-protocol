@@ -244,6 +244,17 @@ export class AccessControlService {
     );
     if (!key) return undefined;
     this.noteLastUsed(key.key_id);
+    return this.keyPrincipal(key);
+  }
+
+  /** What a key may do right now, or undefined once it is revoked or expired. */
+  public async principalForApiKey(keyId: string): Promise<TenantPrincipal | undefined> {
+    await this.refresh();
+    const key = this.state.api_keys.find((candidate) => candidate.key_id === keyId);
+    return key && isUsable(key) ? this.keyPrincipal(key) : undefined;
+  }
+
+  private keyPrincipal(key: TenantApiKey): TenantPrincipal {
     return {
       tenant_id: key.tenant_id,
       actor_id: key.key_id,

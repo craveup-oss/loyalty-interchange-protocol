@@ -204,15 +204,15 @@ verification, not a protocol guarantee.
 Start Postgres and the Cloud API:
 
 ```bash
-LIP_CLOUD_API_KEY="replace-with-at-least-16-characters" \
+export LIP_CLOUD_API_KEY="$(openssl rand -hex 32)"
 docker compose --profile cloud up --build
 ```
 
 The management API listens on `http://127.0.0.1:3220`. From source:
 
 ```bash
+export LIP_CLOUD_API_KEY="$(openssl rand -hex 32)"
 LIP_CLOUD_DATABASE_URL="postgres://loyalty:password@localhost:5432/loyalty" \
-LIP_CLOUD_API_KEY="replace-with-at-least-16-characters" \
 npm run cloud:dev
 ```
 
@@ -222,8 +222,9 @@ Configuration:
 - `LIP_CLOUD_API_KEY` — **deprecated** shared bootstrap key; see
   the authentication boundary below.
   There is no default: Compose does not start Cloud without it unless OIDC is
-  set up. `lip-cloud-dev-key` works only at a localhost address, and Cloud does
-  not start with it when `LIP_CLOUD_PUBLIC_BASE_URL` is another address.
+  set up. Cloud does not start with a sample key from this documentation unless
+  `LIP_CLOUD_HOST` is a loopback address such as `127.0.0.1` and no public
+  address is set.
 - `LIP_CLOUD_SHARED_KEY_DISABLED=true` — reject the shared key outright once
   operators exist
 - `LIP_CLOUD_OIDC_ISSUER`, `LIP_CLOUD_OIDC_AUDIENCE`, and optional

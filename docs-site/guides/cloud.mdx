@@ -159,15 +159,15 @@ The command exits non-zero on any failure, so it can gate promoting a newly atta
 ## Start locally
 
 ```bash
-LIP_CLOUD_API_KEY="replace-with-at-least-16-characters" \
+export LIP_CLOUD_API_KEY="$(openssl rand -hex 32)"
 docker compose --profile cloud up --build
 ```
 
 The management API listens on `http://127.0.0.1:3220`. From source:
 
 ```bash
+export LIP_CLOUD_API_KEY="$(openssl rand -hex 32)"
 LIP_CLOUD_DATABASE_URL="postgres://loyalty:password@localhost:5432/loyalty" \
-LIP_CLOUD_API_KEY="replace-with-at-least-16-characters" \
 npm run cloud:dev
 ```
 
@@ -176,7 +176,7 @@ npm run cloud:dev
 | Variable | Purpose |
 | --- | --- |
 | `LIP_CLOUD_DATABASE_URL` | Control-plane database (falls back to `LIP_DATABASE_URL`) |
-| `LIP_CLOUD_API_KEY` | Deprecated shared bootstrap key — see the authentication boundary below. There is no default: Compose does not start Cloud without it unless OIDC is set up. `lip-cloud-dev-key` works only at a localhost address, and Cloud does not start with it when `LIP_CLOUD_PUBLIC_BASE_URL` is another address. |
+| `LIP_CLOUD_API_KEY` | Deprecated shared bootstrap key — see the authentication boundary below. There is no default: Compose does not start Cloud without it unless OIDC is set up. Cloud does not start with a sample key from this documentation unless `LIP_CLOUD_HOST` is a loopback address such as `127.0.0.1` and no public address is set. |
 | `LIP_CLOUD_SHARED_KEY_DISABLED` | Reject the shared key outright once operators exist |
 | `LIP_CLOUD_OIDC_ISSUER`, `LIP_CLOUD_OIDC_AUDIENCE` | Direct JWT validation instead of the shared key (optional `LIP_CLOUD_OIDC_JWKS_URI`) |
 | `LIP_CLOUD_HOST`, `LIP_CLOUD_PORT` | Bind address and port |

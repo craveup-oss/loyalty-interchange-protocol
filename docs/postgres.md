@@ -15,9 +15,9 @@ available on port `3211` by default. Set `LIP_POSTGRES_PORT` to change it.
 To use an existing database:
 
 ```bash
+export LIP_API_KEY="$(openssl rand -hex 32)"
 LIP_DATABASE_URL=postgres://user:password@host:5432/loyalty \
 LIP_TENANT_ID=demo-cafe \
-LIP_API_KEY=replace-with-a-secret \
 npm run serve
 ```
 
@@ -56,8 +56,8 @@ GRANT lip_tenant_runtime TO your_database_user;
 GRANT USAGE ON SCHEMA public TO lip_tenant_runtime;
 ```
 
-Postgres mode also refuses pooled URLs, the default `lip-dev-key`, and short
-API keys.
+Postgres mode also refuses pooled URLs, the default and sample keys in this
+documentation, and short API keys.
 
 ### Go back to 0.1.2
 

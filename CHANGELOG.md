@@ -12,16 +12,25 @@
   `source.system` unchanged so idempotency keys match, and move all writers
   for a program together because fallback only runs from new to old. See
   `docs/customer-identity.md`.
-- **A server using a development key from the documentation now answers only at
-  `localhost`, `127.0.0.1` or `[::1]`.** This covers `lip-dev-key` and
-  `lip-local-compose-key-change-me`. Anything that reaches it by another name,
-  such as a LAN address, `host.docker.internal` or a container name, gets `403
-  development_key_local_only`, health checks included. It does not start when
-  `LIP_PUBLIC_URL` is another address. Set `LIP_API_KEY` to a long random
-  value. See [docs/deployment.md](docs/deployment.md).
+- **A default or sample key from the documentation now works only on your own
+  computer.** This covers `lip-dev-key`, `lip-local-compose-key-change-me` and
+  the placeholders in the guides. The server does not start with one when it
+  listens on a network address such as `0.0.0.0`, uses Postgres, or has a
+  public `LIP_PUBLIC_URL`. A Docker setup of your own that uses the Compose
+  sample key on `0.0.0.0` stops starting until you set `LIP_API_KEY` to a long
+  random value.
+- `docker compose up` still works without setup. The Compose file now passes
+  `LIP_PUBLISHED_ON_LOOPBACK=true`, which allows its sample key because the
+  port is published only on `127.0.0.1`. If you keep your own copy of the file,
+  set your own key. See [docs/deployment.md](docs/deployment.md).
+- While a default or sample key is in use, a request to any address but
+  `localhost`, `127.0.0.1` or `[::1]`, or through a proxy, gets `403
+  development_key_local_only`, health checks included. This includes
+  `host.docker.internal` and container names.
 - **Compose no longer gives Cloud a default `LIP_CLOUD_API_KEY`.** Set your own
-  before `docker compose --profile cloud up`. `lip-cloud-dev-key` works only at
-  a localhost address.
+  before `docker compose --profile cloud up`. Cloud does not start with a
+  sample key unless `LIP_CLOUD_HOST` is a loopback address and no public
+  address is set.
 - **Users and API keys limited to certain locations are now refused on every
   Admin route that covers all locations, on `/metrics` and on all of
   `/lip/v1`.** Use a key without a location limit for a till or an ordering

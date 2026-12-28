@@ -49,7 +49,7 @@ in the named `lip-data` volume. Configure
 runtime values with environment variables:
 
 ```bash
-LIP_API_KEY="replace-with-a-long-local-key"
+export LIP_API_KEY="$(openssl rand -hex 32)"
 LIP_PORT=3210
 LIP_SEED_DEMO=true
 LIP_RATE_LIMIT_REQUESTS=120

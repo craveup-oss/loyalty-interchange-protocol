@@ -96,8 +96,8 @@ Usage keeps counts only, never what was sent or written.
 
 The API key has its own Save button; Enter in the field does the same. Nothing
 else saves it: not leaving the field, not the list of models, not "Test
-connection". While a key is typed and not saved, those two do not run and say
-"Save the API key first."
+connection", not "Try it". While a key is typed and not saved, those three do
+not run and say "Save the API key first."
 
 An API key is saved for one service at one whole address. Changing either,
 even to another path on the same server, removes the key unless a new one

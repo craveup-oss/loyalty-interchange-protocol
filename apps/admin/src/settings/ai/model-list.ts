@@ -1,4 +1,5 @@
 import { messageOf } from "../../admin-api.js";
+import { noLongerTrue } from "./saves.js";
 
 export interface ListedModel {
   id: string;
@@ -82,7 +83,8 @@ export function createModelList({ settle, fetch, show }: ModelListDeps): ModelLi
 }
 
 /** What may be shown: a list only beside the service, address and key it was fetched for. */
-export function shownList(state: Listed, listFor: string): ShownList {
+export function shownList(state: Listed, listFor: string, keyHeld: boolean): ShownList {
+  if (state.phase === "failed" && noLongerTrue(state.message, keyHeld)) return { phase: "idle" };
   if (state.phase !== "loaded") return state;
   return state.listFor === listFor ? { phase: "loaded", models: state.models } : { phase: "failed", message: STALE };
 }

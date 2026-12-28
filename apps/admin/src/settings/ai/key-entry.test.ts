@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createKeyEntry, type KeyEntryState } from "./key-entry.js";
-import type { Destination } from "./saves.js";
+import { keyIsHeld } from "./ai.js";
+import { heldText } from "../page-save.js";
+import { createKeyEntry, emptyKeyEntry, keyInputProps, keyInputShown, wireKeyEntry, type KeyEntryState } from "./key-entry.js";
+import { createSaveQueue, unsavedKeyField, type Destination, type Destinations } from "./saves.js";
 
 const A: Destination = { provider: "openai-compatible", address: "https://a.example.test/v1" };
 const B: Destination = { provider: "openai-compatible", address: "https://b.example.test/v1" };
@@ -14,8 +16,11 @@ function harness() {
     /** How the next save ends. Left unset, it succeeds at once. */
     answer: undefined as (() => Promise<unknown>) | undefined,
     state: undefined as KeyEntryState | undefined,
-    notes: [] as string[]
+    notes: [] as string[],
+    /** What the page was told about its "Not everything is saved" label. */
+    label: [] as string[]
   };
+  const say = heldText((step) => { world.label.push(step); });
   const entry = createKeyEntry({
     onScreen: () => world.screen,
     save: (value, enteredFor) => {
@@ -23,7 +28,8 @@ function harness() {
       return world.answer ? world.answer() : Promise.resolve();
     },
     show: (state) => { world.state = state; },
-    note: (text) => { world.notes.push(text); }
+    note: (text) => { world.notes.push(text); },
+    held: say
   });
   return { world, entry };
 }
@@ -154,5 +160,112 @@ describe("the API key field", () => {
     entry.screenChanged();
     entry.type("k");
     expect(world.notes.at(-1)).toBe("");
+  });
+
+  it("stays on screen, counts as unsaved and can be saved or cancelled while there is text, whatever key is saved underneath", async () => {
+    const { world, entry } = harness();
+    const guard = unsavedKeyField(entry.text);
+    entry.type(KEY);
+    // Another session saved a key for this address meanwhile: the saved state changed under the text.
+    for (const mode of ["enter", "saved", "look", "none"] as const) {
+      expect(keyInputShown(mode, world.state!), mode).toBe(true);
+    }
+    expect(keyIsHeld(world.state!.text)).toBe(true);
+    expect(guard.blocked()).toBe("Save the API key first.");
+
+    entry.cancel();
+    expect(keyInputShown("saved", world.state!)).toBe(false);
+    expect(keyInputShown("enter", world.state!)).toBe(true);
+    expect(keyIsHeld(world.state!.text)).toBe(false);
+    expect(guard.blocked()).toBeUndefined();
+
+    entry.type(KEY);
+    await entry.submit();
+    expect(world.sent).toEqual([{ value: KEY, for: A }]);
+    expect(keyInputShown("saved", world.state!)).toBe(false);
+    expect(guard.blocked()).toBeUndefined();
+  });
+
+  it("says the answer did not arrive, never that saving failed, when nobody knows whether the key was saved", async () => {
+    const { world, entry } = harness();
+    world.answer = () => Promise.reject(new TypeError("Failed to fetch"));
+    entry.type(KEY);
+    await entry.submit();
+    expect(world.state).toMatchObject({ text: KEY, saving: false, failure: "", unsure: "saved", saved: false });
+    world.answer = undefined;
+    await entry.submit();
+    expect(world.sent).toHaveLength(2);
+    expect(world.state).toMatchObject({ text: "", unsure: "", saved: true });
+
+    world.answer = () => Promise.reject(new TypeError("Failed to fetch"));
+    entry.type(KEY);
+    await entry.submit();
+    entry.cancel();
+    expect(world.state).toMatchObject({ text: "", unsure: "" });
+
+    await entry.remove();
+    expect(world.state).toMatchObject({ failure: "", unsure: "removed", saved: false });
+    world.answer = undefined;
+    await entry.remove();
+    expect(world.state).toMatchObject({ unsure: "", saved: true });
+  });
+
+  it("tells the page while it holds unsaved text, and lets go when that ends, however it ends", async () => {
+    const { world, entry } = harness();
+    entry.type("k");
+    entry.type(KEY);
+    expect(world.label).toEqual(["held"]);
+    entry.cancel();
+    expect(world.label).toEqual(["held", "released"]);
+    entry.type(KEY);
+    await entry.submit();
+    expect(world.label).toEqual(["held", "released", "held", "released"]);
+    entry.type(KEY);
+    world.screen = B;
+    entry.screenChanged();
+    entry.type(KEY);
+    entry.gone();
+    expect(world.label).toEqual(["held", "released", "held", "released", "held", "released", "held", "released"]);
+  });
+
+  it("on the page: follows the screen, holds back the list and the test, and leaves nothing behind", async () => {
+    const { world, entry } = harness();
+    const queue = createSaveQueue();
+    const listeners = new Set<() => void>();
+    const destinations: Destinations = {
+      onScreen: () => world.screen,
+      saved: () => world.screen,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      }
+    };
+    const leave = wireKeyEntry(entry, queue, destinations);
+    entry.type(KEY);
+    expect(await queue.settle()).toBe("Save the API key first.");
+
+    world.screen = B;
+    for (const listener of listeners) listener();
+    expect(world.state).toMatchObject({ text: "" });
+    expect(world.notes.at(-1)).toBe(ADDRESS_NOTE);
+    expect(await queue.settle()).toBeUndefined();
+
+    entry.type(KEY);
+    leave();
+    expect(listeners.size).toBe(0);
+    expect(await queue.settle()).toBeUndefined();
+    expect(world.label.at(-1)).toBe("released");
+    expect(world.notes.at(-1)).toBe("The service changed, so the key you typed was cleared.");
+  });
+
+  it("gives its input a way to type and nothing that saves on leaving, and locks it while its save runs", () => {
+    const { entry, world } = harness();
+    const props = keyInputProps(entry, { ...emptyKeyEntry, text: KEY });
+    expect(Object.keys(props).sort()).toEqual(["onChange", "readOnly", "value"]);
+    expect(props).toMatchObject({ readOnly: false, value: KEY });
+    props.onChange({ target: { value: "k" } });
+    expect(world.state).toMatchObject({ text: "k" });
+    expect(world.sent).toEqual([]);
+    expect(keyInputProps(entry, { ...emptyKeyEntry, text: KEY, saving: true }).readOnly).toBe(true);
   });
 });

@@ -1,15 +1,15 @@
 import { createContext } from "react";
 import type { SectionChange } from "../types.js";
-import type { AiProviderKind } from "./ai.js";
+import { keyIsHeld, type AiProviderKind } from "./ai.js";
 
 /** Something on the screen that may hold text the server does not have yet. */
 export interface SaveField {
-  /** Hand over what is typed now, by starting its save. */
-  flush(): void;
+  /** Hand over what is typed now, by starting its save. Left out by a field nothing else may save. */
+  flush?(): void;
   /** Why this field shows something that is not saved and will not be, or undefined. */
   blocked(): string | undefined;
-  /** Asked after every other field has been saved, and left out of a key's own save: the API key. */
-  late?: boolean;
+  /** True for the API key field, which is left out of its own save. */
+  key?: boolean;
 }
 
 export interface SaveQueue {
@@ -18,12 +18,12 @@ export interface SaveQueue {
   /** Returns how to leave. */
   register(field: SaveField): () => void;
   /**
-   * Hands over everything typed, the key last, and waits for every save. Resolves to
+   * Has every field save what is typed in it and waits for every save. Resolves to
    * undefined when the server now has what the owner sees, otherwise to the reason it
-   * does not: a save failed meanwhile, or a field holds text it cannot save.
+   * does not: a save failed meanwhile, or a field holds text that is not saved.
    */
   settle(): Promise<string | undefined>;
-  /** The same, without the key. */
+  /** The same, without asking the key field. */
   settleFields(): Promise<string | undefined>;
   /** The same, handing nothing over: for requests nobody clicked for. */
   quiet(): Promise<string | undefined>;
@@ -36,13 +36,15 @@ export function createSaveQueue(): SaveQueue {
   const idle = async (): Promise<void> => {
     while (running.size > 0) await Promise.all(running);
   };
-  const round = async (from: number, late: boolean, flush: boolean): Promise<string | undefined> => {
-    const mine = [...fields].filter((field) => (field.late === true) === late);
-    if (flush) for (const field of mine) field.flush();
+  const round = async (flush: boolean, withKey: boolean): Promise<string | undefined> => {
+    const from = failures.length;
+    if (flush) for (const field of fields) field.flush?.();
     await idle();
     const failed = failures[from];
     if (failed !== undefined) return `A change could not be saved. ${failed}`;
-    return mine.map((field) => field.blocked()).find((why) => why !== undefined);
+    // The unsaved key is said last: what another field holds comes first.
+    const asked = [...fields].filter((field) => withKey || !field.key).sort((a, b) => Number(a.key === true) - Number(b.key === true));
+    return asked.map((field) => field.blocked()).find((why) => why !== undefined);
   };
   return {
     track(save) {
@@ -56,15 +58,9 @@ export function createSaveQueue(): SaveQueue {
       fields.add(field);
       return () => { fields.delete(field); };
     },
-    async settle() {
-      const from = failures.length;
-      return await round(from, false, true) ?? await round(from, true, true);
-    },
-    settleFields: () => round(failures.length, false, true),
-    async quiet() {
-      const from = failures.length;
-      return await round(from, false, false) ?? await round(from, true, false);
-    }
+    settle: () => round(true, true),
+    settleFields: () => round(true, false),
+    quiet: () => round(false, true)
   };
 }
 
@@ -83,7 +79,14 @@ export function sameDestination(a: Destination, b: Destination): boolean {
  * its own Save button. While one is typed and not saved, they do not run.
  */
 export function unsavedKeyField(typed: () => string): SaveField {
-  return { late: true, flush: () => undefined, blocked: () => (typed().trim() === "" ? undefined : "Save the API key first.") };
+  return { key: true, blocked: () => (keyIsHeld(typed()) ? SAVE_KEY_FIRST : undefined) };
+}
+
+const SAVE_KEY_FIRST = "Save the API key first.";
+
+/** Whether a message that began by saying the key is unsaved should go: no key is typed any more. */
+export function noLongerTrue(message: string, keyHeld: boolean): boolean {
+  return !keyHeld && message.startsWith(SAVE_KEY_FIRST);
 }
 
 const CHANGED_WHILE_WAITING = "The service or address on this screen changed while this was waiting.";
@@ -120,7 +123,9 @@ export async function saveKeyFor(
 ): Promise<unknown> {
   if (value === null) return save({ secrets: { api_key: null } });
   const why = await settledFor(queue, entered, saved, "fields");
-  if (why) throw new Error(`${why}${why === CHANGED_WHILE_WAITING ? " Check them, then save the key again." : ""} The key was not saved and is still in the field.`);
+  if (why === CHANGED_WHILE_WAITING) throw new Error(`${why} Check them, then save the key again. The key was not saved and is still in the field.`);
+  // Typed text is cleared when the service or address on screen changes, so "still in the field" would not hold for long.
+  if (why) throw new Error(`${why} The key was not saved. If you change the service or address to put this right, enter the key again.`);
   try {
     return await save({ values: { key_for: { provider: entered.provider, address: entered.address.trim() } }, secrets: { api_key: value } });
   } catch (refused) {
@@ -140,9 +145,9 @@ export type KeyStep =
 
 /**
  * What to do with the text in the key field, asked on Save or Enter and whenever the screen
- * changes. Typed text belongs to the service and
- * address on screen when typing began, `typedFor`. Once the screen shows another, the text
- * is cleared: it is never sent for anything else.
+ * changes. Typed text belongs to the service and address on screen when typing began,
+ * `typedFor`. Once the screen shows another, the text is cleared: it is never sent for
+ * anything else.
  */
 export function keyStep(typedFor: Destination | undefined, text: string, now: Destination): KeyStep {
   const value = text.trim();
@@ -180,6 +185,9 @@ export const pendingProvider = createPendingChoice<AiProviderKind>();
 
 export const AiSaves = createContext<SaveQueue>(createSaveQueue());
 
+/** True while a key is typed and not saved. */
+export const AiKeyHeld = createContext(false);
+
 /** What the screen shows now and what the server has, read at the moment of asking. */
 export interface Destinations {
   onScreen(): Destination;
@@ -189,23 +197,34 @@ export interface Destinations {
 }
 
 /**
- * What the server has. A save's answer arrives before the screen is drawn again with it,
- * so the answer counts until the screen shows something new.
+ * What the server has. A save's answer arrives before the screen is drawn again, so the
+ * answer counts until the next redraw and no longer: the page knows which answer is the
+ * newest. The answer to a save that began before one already answered is ignored, so a
+ * slow answer never replaces a newer one for whoever was waiting for it.
  */
 export interface Latest<T> {
   get(): T;
-  answered(value: T): void;
+  /** Call when a save begins, and pass the result on with its answer. */
+  started(): number;
+  answered(value: T, started: number): void;
   shown(value: T): void;
 }
 
 export function createLatest<T>(first: T): Latest<T> {
   let onScreen = first;
   let answer: { value: T } | undefined;
+  let begun = 0;
+  let newestAnswered = 0;
   return {
     get: () => (answer ? answer.value : onScreen),
-    answered(value) { answer = { value }; },
+    started: () => ++begun,
+    answered(value, started) {
+      if (started < newestAnswered) return;
+      newestAnswered = started;
+      answer = { value };
+    },
     shown(value) {
-      if (value !== onScreen) answer = undefined;
+      answer = undefined;
       onScreen = value;
     }
   };

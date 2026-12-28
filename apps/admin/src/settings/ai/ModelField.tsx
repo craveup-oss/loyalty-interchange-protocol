@@ -7,7 +7,7 @@ import { Field } from "../controls.js";
 import type { SectionProps } from "../types.js";
 import { modelOptions } from "./ai.js";
 import { createModelList, modelListHelper, shownList, type Listed, type ListedModel } from "./model-list.js";
-import { AiDestinations, AiSaves, settledFor } from "./saves.js";
+import { AiDestinations, AiKeyHeld, AiSaves, settledFor } from "./saves.js";
 
 const OTHER = "\u0000other";
 
@@ -47,7 +47,7 @@ export function ModelField({ model, auto, canEdit, listFor, run, onSave }: {
     list.changed(listFor, auto);
   }, [auto, listFor, list]);
 
-  const listed = shownList(state, listFor);
+  const listed = shownList(state, listFor, useContext(AiKeyHeld));
   const saved = choice.draft.model || undefined;
   const options = modelOptions(listed.phase === "loaded" ? listed.models : undefined, saved);
   const helper = modelListHelper(listed.phase, canEdit);

@@ -233,11 +233,9 @@ describe("text that stays on screen unsaved", () => {
   });
 
   it("is any key in the field that is not saved, from its first character, typed or filled in by the browser", () => {
-    expect(keyIsHeld({ text: "a", entering: true })).toBe(true);
-    expect(keyIsHeld({ text: "a-key-the-browser-filled-in", entering: true })).toBe(true);
-    expect(keyIsHeld({ text: "", entering: true })).toBe(false);
-    expect(keyIsHeld({ text: "  ", entering: true })).toBe(false);
-    // Saved or cancelled: the field is gone.
-    expect(keyIsHeld({ text: "a-key", entering: false })).toBe(false);
+    expect(keyIsHeld("a")).toBe(true);
+    expect(keyIsHeld("a-key-the-browser-filled-in")).toBe(true);
+    expect(keyIsHeld("")).toBe(false);
+    expect(keyIsHeld("  ")).toBe(false);
   });
 });

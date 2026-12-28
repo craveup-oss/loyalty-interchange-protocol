@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLatest, createPendingChoice, createSaveQueue, keyStep, unsavedKeyField, sameDestination, saveKeyFor, settledFor, type Destination, type SaveField } from "./saves.js";
+import { createLatest, createPendingChoice, createSaveQueue, keyStep, noLongerTrue, unsavedKeyField, sameDestination, saveKeyFor, settledFor, type Destination, type SaveField } from "./saves.js";
 
 const later = <T>(ms: number, value: T, log?: string[], name = ""): Promise<T> =>
   new Promise((resolve) => setTimeout(() => { log?.push(name); resolve(value); }, ms));
@@ -42,20 +42,15 @@ describe("saves still on their way", () => {
     expect(await queue.settle()).toBeUndefined();
   });
 
-  it("hand over the key last, and not at all when a field before it could not be saved", async () => {
-    const order: string[] = [];
+  it("say what another field holds before saying the key is unsaved, and leave the key out when asked to", async () => {
     const queue = createSaveQueue();
-    queue.register(field({ late: true, flush: () => { order.push("key"); } }));
-    queue.register(field({ flush: () => { order.push("address"); void queue.track(later(5, undefined, order, "address saved")); } }));
-    expect(await queue.settle()).toBeUndefined();
-    expect(order).toEqual(["address", "address saved", "key"]);
-
-    const stuck = createSaveQueue();
-    let keyFlushed = false;
-    stuck.register(field({ late: true, flush: () => { keyFlushed = true; } }));
-    stuck.register(field({ flush: () => { stuck.track(failing(2, "That address cannot be used.")).catch(() => undefined); } }));
-    expect(await stuck.settle()).toBe("A change could not be saved. That address cannot be used.");
-    expect(keyFlushed).toBe(false);
+    const key = unsavedKeyField(() => KEY);
+    expect(key.flush).toBeUndefined();
+    queue.register(key);
+    expect(await queue.settle()).toBe("Save the API key first.");
+    expect(await queue.settleFields()).toBeUndefined();
+    queue.register(field({ blocked: () => "The server address on this screen is not saved. Correct it first." }));
+    expect(await queue.settle()).toBe("The server address on this screen is not saved. Correct it first.");
   });
 
   it("wait without handing anything over when nobody clicked", async () => {
@@ -114,8 +109,8 @@ describe("saving a key", () => {
     let sent = 0;
     const save = async () => { sent += 1; };
 
-    await expect(saveKeyFor(failed, HOSTED, () => HOSTED, save, KEY)).rejects.toThrowError("A change could not be saved. That address cannot be used. The key was not saved and is still in the field.");
-    await expect(saveKeyFor(invalid, HOSTED, () => HOSTED, save, KEY)).rejects.toThrowError("The server address on this screen is not saved. Correct it first. The key was not saved and is still in the field.");
+    await expect(saveKeyFor(failed, HOSTED, () => HOSTED, save, KEY)).rejects.toThrowError("A change could not be saved. That address cannot be used. The key was not saved. If you change the service or address to put this right, enter the key again.");
+    await expect(saveKeyFor(invalid, HOSTED, () => HOSTED, save, KEY)).rejects.toThrowError("The server address on this screen is not saved. Correct it first. The key was not saved. If you change the service or address to put this right, enter the key again.");
     expect(sent).toBe(0);
   });
 
@@ -187,6 +182,16 @@ describe("a key that is typed and not saved", () => {
   });
 });
 
+describe("“Save the API key first.”", () => {
+  it("is no longer true once no key is typed, and nothing else said goes away with it", () => {
+    const said = "Save the API key first. The test was not run, so that it does not test other settings than the ones you see.";
+    expect(noLongerTrue(said, true)).toBe(false);
+    expect(noLongerTrue(said, false)).toBe(true);
+    expect(noLongerTrue("A change could not be saved. Try again. The test was not run.", false)).toBe(false);
+    expect(noLongerTrue("", false)).toBe(false);
+  });
+});
+
 describe("a test, a sample or the model list", () => {
   const LOCAL = { provider: "local" as const, address: "http://localhost:11434" };
 
@@ -226,12 +231,27 @@ describe("what the server has, right after a save", () => {
   it("is the save's own answer before the screen has caught up, then the screen again", () => {
     const latest = createLatest("old");
     expect(latest.get()).toBe("old");
-    latest.answered("new");
-    latest.shown("old");
+    latest.answered("new", latest.started());
     expect(latest.get()).toBe("new");
     latest.shown("new");
     expect(latest.get()).toBe("new");
     latest.shown("newer");
     expect(latest.get()).toBe("newer");
+  });
+
+  it("ignores the answer to a save that began before one already answered, and forgets any answer at the next redraw", () => {
+    const latest = createLatest("A");
+    const keyForA = latest.started();
+    const addressB = latest.started();
+    latest.answered("B", addressB);
+    // The slow answer to the older save arrives last, and something waiting for it reads on before the redraw.
+    latest.answered("A", keyForA);
+    expect(latest.get()).toBe("B");
+    latest.shown("B");
+    expect(latest.get()).toBe("B");
+
+    latest.answered("C", latest.started());
+    latest.shown("B");
+    expect(latest.get()).toBe("B");
   });
 });

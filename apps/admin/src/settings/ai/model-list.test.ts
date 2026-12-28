@@ -28,7 +28,7 @@ function harness(start = "A") {
     },
     show: (state) => { world.state = state; }
   });
-  return { world, list, shown: () => shownList(world.state, world.saved) };
+  return { world, list, shown: () => shownList(world.state, world.saved, true) };
 }
 
 describe("the list of models", () => {
@@ -127,5 +127,13 @@ describe("the line under the model", () => {
     expect(modelListHelper("idle", false)).toBe("OpenRegulars picks no model for you.");
     expect(modelListHelper("loaded", true)).toBe("OpenRegulars picks no model for you. The list is what your service offers right now.");
     expect(modelListHelper("failed", true)).toBe("OpenRegulars picks no model for you.");
+  });
+
+  it("stops saying “Save the API key first.” once no key is typed", () => {
+    const blocked: Listed = { phase: "failed", message: "Save the API key first. The list was not fetched." };
+    expect(shownList(blocked, "one", true)).toEqual(blocked);
+    expect(shownList(blocked, "one", false)).toEqual({ phase: "idle" });
+    const other: Listed = { phase: "failed", message: "Could not list the models. Try again." };
+    expect(shownList(other, "one", false)).toEqual(other);
   });
 });

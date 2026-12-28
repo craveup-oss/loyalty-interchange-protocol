@@ -274,9 +274,9 @@ export function addressIsHeld({ text, saved, problem, typing }: { text: string; 
   return !typing && problem !== "" && text.trim() !== saved.trim();
 }
 
-/** Whether the key field holds a key that is not saved: any text at all, typed or filled in by the browser. */
-export function keyIsHeld({ text, entering }: { text: string; entering: boolean }): boolean {
-  return entering && text.trim() !== "";
+/** Whether a key is in the field and not saved: any text at all, typed or filled in by the browser. */
+export function keyIsHeld(text: string): boolean {
+  return text.trim() !== "";
 }
 
 /** The first line of "Where your data goes". Off never means nothing is sent: the list and the test still ask the service. */

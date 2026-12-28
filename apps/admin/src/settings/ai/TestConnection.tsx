@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, PlugZap } from "lucide-react";
 import { messageOf } from "../../admin-api.js";
 import type { SectionProps } from "../types.js";
 import { testLine, type AiInfo, type TestLine } from "./ai.js";
-import { AiDestinations, AiSaves, settledFor } from "./saves.js";
+import { AiDestinations, AiKeyHeld, AiSaves, noLongerTrue, settledFor } from "./saves.js";
 
 interface Answer {
   /** Which settings were tested. */
@@ -29,7 +29,8 @@ export function TestConnection({ info, canEdit, run }: { info: AiInfo; canEdit: 
   const destinations = useContext(AiDestinations);
   const [running, setRunning] = useState(false);
   const [answer, setAnswer] = useState<Answer>();
-  const [error, setError] = useState("");
+  const [said, setError] = useState("");
+  const error = noLongerTrue(said, useContext(AiKeyHeld)) ? "" : said;
   useEffect(() => setError(""), [info.stamp]);
   // An answer about other settings than the ones saved now is never shown as the current result.
   const unkept = answer && answer.stamp === info.stamp && !answer.kept ? unkeptLine(answer) : undefined;

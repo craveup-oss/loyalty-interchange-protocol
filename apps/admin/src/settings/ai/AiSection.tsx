@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type MutableRefObject } from "react";
 import { SaveNote } from "../SaveNote.js";
 import { TextField } from "../TextField.js";
 import { useAutosave } from "../autosave.js";
@@ -26,7 +26,7 @@ import {
   type AiValues
 } from "./ai.js";
 import "./ai.css";
-import { AiDestinations, AiSaves, createLatest, createSaveQueue, pendingProvider, saveKeyFor, type Destination, type Destinations } from "./saves.js";
+import { AiDestinations, AiKeyHeld, AiSaves, createLatest, createSaveQueue, pendingProvider, saveKeyFor, type Destination, type Destinations } from "./saves.js";
 
 const CREATIVITY: Array<Choice<AiCreativity>> = [
   { value: "precise", name: "Close to the facts", kind: "Plain", sentence: "Short, direct sentences and nothing decorative." },
@@ -37,7 +37,7 @@ const DOCKER_HINT = "If OpenRegulars runs in Docker, “localhost” means the c
 
 type Save = (change: SectionChange) => Promise<unknown>;
 
-function ConnectionCard({ values, info, provider, section, canEdit, secretStorage, run, save, saveKey, addressOnScreen, onAddressOnScreen, keyDropped, keyNote, onKeyNote }: Pick<SectionProps, "section" | "canEdit" | "secretStorage" | "run"> & {
+function ConnectionCard({ values, info, provider, section, canEdit, secretStorage, run, save, saveKey, addressOnScreen, onAddressOnScreen, keyDropped, keyNote, onKeyNote, onKeyHeld }: Pick<SectionProps, "section" | "canEdit" | "secretStorage" | "run"> & {
   values: AiValues;
   info: AiInfo;
   /** The card shown as chosen, which may be a click the server has not confirmed yet. */
@@ -52,6 +52,7 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
   /** Why a typed key was cleared. Kept above the key field, which is replaced with the service. */
   keyNote: string;
   onKeyNote: (note: string) => void;
+  onKeyHeld: (holding: boolean) => void;
 }) {
   const card = info.cards[provider];
   const key = section.secrets["api_key"] ?? { set: false };
@@ -89,7 +90,7 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
         onSave={saveValue("model")}
         run={run}
       />
-      <KeyField key={`key-${provider}`} note={keyNote} onNote={onKeyNote} onSave={saveKey} state={keyState(card, key, secretStorage, canEdit)} />
+      <KeyField key={`key-${provider}`} note={keyNote} onHeld={onKeyHeld} onNote={onKeyNote} onSave={saveKey} state={keyState(card, key, secretStorage, canEdit)} />
       {keyDropped && card.key !== "none" ? <p className="ai-dropped" role="status">{KEY_DROPPED_NOTE}</p> : null}
       {card.thinking ? (
         <>
@@ -170,22 +171,27 @@ export function AiSection(props: SectionProps) {
   const queue = useMemo(createSaveQueue, []);
   const [keyDropped, setKeyDropped] = useState(false);
   const latest = useMemo(() => createLatest(section), []);
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
   latest.shown(section);
   const upstream = props.save;
 
   // Every save of this section passes here: it is waited for before a test, and a key it drops is said at once.
   const save = useCallback((change: SectionChange) => queue.track((async () => {
     const before = latest.get();
+    const started = latest.started();
     const after = await upstream(change);
-    latest.answered(after);
+    // Counts only until the redraw asked for here, which shows what the page holds as newest.
+    latest.answered(after, started);
+    redraw();
     if (keyWasDropped(before, after, change)) setKeyDropped(true);
     else if (change.secrets?.["api_key"]) setKeyDropped(false);
     return after;
-  })()), [queue, upstream, latest]);
+  })()), [queue, upstream, latest, redraw]);
 
   const providerOnScreen = useRef(values.provider);
   const addressOnScreen = useRef(values.address ?? "");
   const [keyNote, setKeyNote] = useState("");
+  const [keyHeld, setKeyHeld] = useState(false);
   const watching = useMemo(() => new Set<() => void>(), []);
   const screenChanged = useCallback(() => { for (const listener of [...watching]) listener(); }, [watching]);
   const destinations = useMemo<Destinations>(() => ({
@@ -225,6 +231,7 @@ export function AiSection(props: SectionProps) {
   return (
     <AiSaves.Provider value={queue}>
       <AiDestinations.Provider value={destinations}>
+      <AiKeyHeld.Provider value={keyHeld}>
       <SettingsCard>
         <SwitchRow
           checked={enabled.draft.enabled}
@@ -245,10 +252,11 @@ export function AiSection(props: SectionProps) {
         <p className="ai-lead">Choosing another service starts again from its own address, with no model chosen and no saved key.</p>
         <SaveNote state={chosen.state} />
       </SettingsCard>
-      <ConnectionCard addressOnScreen={addressOnScreen} keyNote={keyNote} onAddressOnScreen={screenChanged} onKeyNote={setKeyNote} canEdit={canEdit} info={info} keyDropped={keyDropped} provider={provider} run={run} save={save} saveKey={saveKey} secretStorage={secretStorage} section={section} values={values} />
+      <ConnectionCard addressOnScreen={addressOnScreen} keyNote={keyNote} onAddressOnScreen={screenChanged} onKeyHeld={setKeyHeld} onKeyNote={setKeyNote} canEdit={canEdit} info={info} keyDropped={keyDropped} provider={provider} run={run} save={save} saveKey={saveKey} secretStorage={secretStorage} section={section} values={values} />
       <WritingCard info={info} save={save} values={values} />
       <TryIt canEdit={canEdit} enabled={values.enabled} info={info} run={run} />
       <UsageCard usage={info.usage} />
+      </AiKeyHeld.Provider>
       </AiDestinations.Provider>
     </AiSaves.Provider>
   );

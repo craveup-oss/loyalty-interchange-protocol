@@ -4,7 +4,7 @@ import { messageOf } from "../../admin-api.js";
 import { SettingsCard } from "../controls.js";
 import type { SectionProps } from "../types.js";
 import { mentionsLine, sampleIsCurrent, type AiInfo, type AiSample } from "./ai.js";
-import { AiDestinations, AiSaves, settledFor } from "./saves.js";
+import { AiDestinations, AiKeyHeld, AiSaves, noLongerTrue, settledFor } from "./saves.js";
 
 /** One sample message for a made-up guest, through the real service with the saved settings. */
 export function TryIt({ info, enabled, canEdit, run }: { info: AiInfo; enabled: boolean; canEdit: boolean; run: SectionProps["run"] }) {
@@ -12,7 +12,8 @@ export function TryIt({ info, enabled, canEdit, run }: { info: AiInfo; enabled: 
   const destinations = useContext(AiDestinations);
   const [writing, setWriting] = useState(false);
   const [sample, setSample] = useState<AiSample>();
-  const [error, setError] = useState("");
+  const [said, setError] = useState("");
+  const error = noLongerTrue(said, useContext(AiKeyHeld)) ? "" : said;
 
   async function write() {
     const clicked = destinations.onScreen();

@@ -6,6 +6,7 @@
 .ai-why { background: var(--radish-soft); border-radius: 10px; color: #4a3704; font-size: 13px; margin: 12px 0 0; padding: 10px 14px; }
 
 .ai-model { display: grid; gap: 6px; justify-items: start; }
+.ai-model > .settings-field { width: 100%; }
 .ai-list-state { display: grid; gap: 4px; justify-items: start; }
 .ai-list-state .home-link { align-items: center; display: inline-flex; font-size: 13px; gap: 6px; margin: 0; padding: 4px 0; }
 .ai-dropped { background: var(--radish-soft); border-radius: 10px; color: #4a3704; font-size: 13px; margin: 0; padding: 10px 14px; }

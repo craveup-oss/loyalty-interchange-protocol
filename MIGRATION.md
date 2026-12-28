@@ -88,11 +88,12 @@ restore into a disposable or explicitly replaced target.
    The command verifies the checksum, program fingerprint, complete engine
    state, and target emptiness before saving.
 6. **Verify before routing traffic.** Compare archive counts, inspect several
-   known member accounts and ledger histories, and run:
+   known member accounts and ledger histories, set `LIP_API_KEY` to the new
+   host's key in your terminal, and run:
 
    ```bash
-   npm run lip -- doctor https://new-loyalty-host --api-key "$LIP_API_KEY"
-   npm run lip -- test https://new-loyalty-host --api-key "$LIP_API_KEY"
+   npm run lip -- doctor https://new-loyalty-host
+   npm run lip -- test https://new-loyalty-host
    ```
 
 7. **Repoint the BFF.** Change `LIP_HOST` and `LIP_PORT` (or `LIP_URL`) together

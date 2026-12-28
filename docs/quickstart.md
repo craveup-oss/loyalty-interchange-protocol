@@ -31,9 +31,10 @@ default server is `http://127.0.0.1:3210`, and the default development key is
 `.lip/reference.db`, seeds six synthetic members, and preserves all subsequent
 activity across restarts.
 
-The startup screen prints the key only when it is `lip-dev-key`. If you start
-with your own key, for example `npm start -- --api-key "$LIP_API_KEY"`, it says
-where the key came from and shows none of it. OpenRegulars does not save that
+The startup screen prints the key only when it is `lip-dev-key`. To use your own
+key, set `LIP_API_KEY` in the terminal before `npm start`. The screen then says
+where the key came from and shows none of it. Do not pass your own key with
+`--api-key` through npm, which prints the whole command. OpenRegulars does not save that
 key anywhere, so keep it in a password manager. If you lose it, stop the server
 and start it with a new one. Your data stays.
 

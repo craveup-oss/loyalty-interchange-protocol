@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { resolve } from "node:path";
-import { Command, InvalidArgumentError } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 import { settingsOptionsFromEnv } from "@loyalty-interchange/server";
 import {
   runBackupList,
@@ -56,6 +56,10 @@ const program = new Command()
   .name("lip")
   .description("Build, validate, and test OpenRegulars integrations")
   .version("0.4.0")
+  .configureOutput({
+    // The text after "=" can be a key behind a mistyped option name.
+    outputError: (message, write) => write(message.replace(/(unknown option '[^'=]*)=[\s\S]*'/, "$1'"))
+  })
   .showSuggestionAfterError();
 
 program
@@ -105,7 +109,9 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
     .description(description)
     .option("--host <host>", "listen host", "127.0.0.1")
     .option("-p, --port <port>", "listen port", positiveInteger, 3210)
-    .option("-k, --api-key <key>", "Admin/API key for dashboard sign-in and Bearer auth", "lip-dev-key")
+    .addOption(new Option("-k, --api-key <key>", "Admin/API key for dashboard sign-in and Bearer auth")
+      .env("LIP_API_KEY")
+      .default("lip-dev-key"))
     .option("-d, --database <path>", "SQLite state path", process.env.LIP_DATABASE_PATH ?? ".lip/reference.db")
     .option("--reset", "clear persisted state before starting")
     .option("--no-seed", "start without synthetic members and activity")
@@ -150,6 +156,7 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
         port,
         open,
         apiKey: options.apiKey,
+        apiKeySource: command.getOptionValueSource("apiKey") === "env" ? "LIP_API_KEY" : "--api-key",
         databasePath: resolve(options.database),
         ...(options.reset ? { reset: true } : {}),
         seed: options.seed,

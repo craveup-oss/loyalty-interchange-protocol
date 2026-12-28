@@ -7,12 +7,14 @@ import {
 } from "@loyalty-interchange/server";
 import type { ProgramDefinition } from "@loyalty-interchange/reference";
 import { openBrowser, recordServer } from "./launch.js";
-import { formatServerReady, printableApiKey } from "./presentation.js";
+import { formatServerReady, isLocalDefaultKey, type ApiKeySource } from "./presentation.js";
 
 export interface MockOptions {
   host: string;
   port: number;
   apiKey: string;
+  /** Named at startup when the key itself is not shown. */
+  apiKeySource?: ApiKeySource;
   databasePath?: string;
   reset?: boolean;
   seed?: boolean;
@@ -107,11 +109,12 @@ export async function runMockServer(
   const port = new URL(running.url).port;
   const apiBaseUrl = `http://${displayHost}:${port}`;
   const commandPrefix = process.env.npm_lifecycle_event ? "npm run lip --" : "lip";
-  const connectionArgs = `${shellToken(apiBaseUrl)} --api-key "${printableApiKey(options.apiKey)}"`;
+  const connectionArgs = shellToken(apiBaseUrl) + (isLocalDefaultKey(options.apiKey) ? ` --api-key ${options.apiKey}` : "");
   output(formatServerReady({
     adminUrl: `${apiBaseUrl}/admin/`,
     apiBaseUrl,
     apiKey: options.apiKey,
+    ...(options.apiKeySource ? { apiKeySource: options.apiKeySource } : {}),
     databasePath: options.databasePath ?? ":memory:",
     discoveryUrl: `${apiBaseUrl}/.well-known/lip`,
     doctorCommand: `${commandPrefix} doctor ${connectionArgs}`,

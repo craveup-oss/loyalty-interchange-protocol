@@ -278,13 +278,14 @@ Confirm with `GET /admin/api/v1/webhooks/health` (`subscription_count` >= 1).
 ### 4e. Verify before routing traffic
 
 ```bash
-npm run lip -- doctor "$LIP_URL" --api-key "$LIP_API_KEY"
+npm run lip -- doctor "$LIP_URL"
 npm run lip -- cloud-verify "$LIP_URL" \
-  --api-key "$LIP_API_KEY" --program-id demo-rewards
+  --program-id demo-rewards
 ```
 
 `LIP_URL` is the environment's returned path-scoped public HTTPS URL. Run this
-from an approved operator environment and never print the key.
+from an approved operator environment with `LIP_API_KEY` exported, and never
+print the key.
 
 ### 4f. Migrating an existing brand's state in
 

@@ -446,7 +446,7 @@ async function adminBootstrapDocument(
       default_local_key: usesDefaultLocalKey,
       credential_hint: usesDefaultLocalKey
         ? "The local development key is prefilled. Startup logs also print it as Admin/API key."
-        : "Copy the Admin/API key from the terminal that started this server. Docker users can run docker compose logs lip."
+        : "Use the key you set with LIP_API_KEY or --api-key. With Docker, the default is in compose.yaml."
     },
     session: {
       authenticated: await isAdminAuthorized(request, options, sessions)

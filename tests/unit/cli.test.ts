@@ -363,7 +363,7 @@ describe("lip terminal presentation", () => {
   const cliSource = fileURLToPath(new URL("../../packages/cli/src/cli.ts", import.meta.url));
   const serverSource = fileURLToPath(new URL("../../packages/server/src/cli.ts", import.meta.url));
 
-  async function startupOutput(args: string[], environment: Record<string, string>): Promise<string> {
+  async function startupOutput(args: string[], environment: Record<string, string>, whileRunning?: () => Promise<void>): Promise<string> {
     const directory = await temporaryDirectory();
     const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), ...args], {
       cwd: directory,
@@ -378,8 +378,9 @@ describe("lip terminal presentation", () => {
         };
         child.stdout.on("data", read);
         child.stderr.on("data", read);
-        child.once("exit", () => fail(new Error(output)));
+        child.once("close", () => fail(new Error(output)));
       });
+      await whileRunning?.();
       return output;
     } finally {
       if (child.exitCode === null) {
@@ -393,7 +394,37 @@ describe("lip terminal presentation", () => {
     const port = String(await nextFreePort("127.0.0.1", 45_310));
     const output = await startupOutput([cliSource, "serve", "--port", port, "--api-key", "synthetic-owner-key"], {});
     expect(output).not.toMatch(/synthetic|owner-key/);
-    expect(output).toContain(`lip doctor http://127.0.0.1:${port} --api-key "$LIP_API_KEY"`);
+    expect(output).toContain("set with --api-key (not shown)");
+    expect(output).toMatch(new RegExp(`lip doctor http://127\\.0\\.0\\.1:${port}\\n`));
+  }, 30_000);
+
+  it.each([
+    ["serve", []], ["mock", []], ["quickstart", ["--no-open"]]
+  ])("takes the key for `lip %s` from LIP_API_KEY when --api-key is absent", async (name, extra) => {
+    const port = String(await nextFreePort("127.0.0.1", 45_330));
+    const output = await startupOutput([cliSource, name, "--port", port, ...extra], { LIP_API_KEY: "synthetic-owner-key" }, async () => {
+      const read = (key: string) => fetch(`http://127.0.0.1:${port}/lip/v1/capabilities`, { headers: { authorization: `Bearer ${key}` } });
+      expect((await read("synthetic-owner-key")).status).toBe(200);
+      expect((await read("lip-dev-key")).status).toBe(401);
+    });
+    expect(output).not.toMatch(/synthetic|owner-key|lip-dev-key/);
+    expect(output).toContain("set with LIP_API_KEY (not shown)");
+    expect(output).not.toContain("--api-key");
+  }, 30_000);
+
+  it("prefers --api-key to LIP_API_KEY", async () => {
+    const port = String(await nextFreePort("127.0.0.1", 45_350));
+    const output = await startupOutput([cliSource, "serve", "--port", port, "--api-key", "lip-dev-key"], { LIP_API_KEY: "synthetic-owner-key" });
+    expect(output).toMatch(/Key\s+lip-dev-key/);
+  }, 30_000);
+
+  it.each([
+    [["serve", "--api-kye=synthetic-owner-key"], "--api-kye"],
+    [["doctor", "--api_key=synthetic=owner'key\nowner-key"], "--api_key"]
+  ])("does not repeat the value of an option it does not know", async (args, option) => {
+    const failure = await startupOutput([cliSource, ...args], {}).then(() => undefined, (error: Error) => error.message);
+    expect(failure).toContain(`unknown option '${option}'`);
+    expect(failure).not.toMatch(/synthetic|owner/);
   }, 30_000);
 
   it("prints the server's key only when it is the local default", async () => {

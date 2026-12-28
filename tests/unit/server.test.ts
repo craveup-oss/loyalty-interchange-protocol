@@ -444,7 +444,7 @@ describe("reference HTTP server", () => {
           mode: "api_key",
           requires_login: true,
           default_local_key: false,
-          credential_hint: "Copy the Admin/API key from the terminal that started this server. Docker users can run docker compose logs lip."
+          credential_hint: "Use the key you set with LIP_API_KEY or --api-key. With Docker, the default is in compose.yaml."
         },
         session: { authenticated: false },
         platform: {

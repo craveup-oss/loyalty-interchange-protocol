@@ -14,7 +14,6 @@ export LIP_AI_PRIVATE_ADDRESSES="${LIP_AI_PRIVATE_ADDRESSES:-false}"
 exec node packages/cli/dist/cli.js serve \
   --host "${HOST:-0.0.0.0}" \
   --port "${PORT:-3210}" \
-  --api-key "${LIP_API_KEY}" \
   --database "${LIP_DATABASE_PATH:-/data/reference.db}" \
   --program /config/acme-program.json \
   --no-seed

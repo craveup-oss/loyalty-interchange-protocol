@@ -34,10 +34,10 @@ The public protocol contract lives in the repository's `spec/` directory. When g
 
 ## Conformance
 
-Black-box HTTP conformance checks run against any implementation:
+Black-box HTTP conformance checks run against any implementation. Set `LIP_API_KEY` to its key first:
 
 ```bash
-npm run lip -- test https://your-implementation.example --api-key YOUR_KEY
+npm run lip -- test https://your-implementation.example
 ```
 
 The suite checks discovery, health, authenticated capabilities, unauthenticated mutation rejection, and RFC 9457 validation error shapes. It exits nonzero on failure, so it can gate CI.

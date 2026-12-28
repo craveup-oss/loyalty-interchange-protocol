@@ -47,7 +47,7 @@ Admin/API key: lip-dev-key
 
 The same key is used for dashboard sign-in and Bearer API requests. Quickstart creates `.lip/reference.db`, seeds six synthetic members, and preserves all activity across restarts.
 
-If you start with your own key, for example `npm start -- --api-key "$LIP_API_KEY"`, the startup screen says where the key came from and shows none of it. OpenRegulars does not save that key anywhere, so keep it in a password manager. If you lose it, stop the server and start it with a new one. Your data stays.
+To use your own key, set `LIP_API_KEY` in the terminal before `npm start`. The startup screen then says where the key came from and shows none of it. Do not pass your own key with `--api-key` through npm, which prints the whole command. OpenRegulars does not save that key anywhere, so keep it in a password manager. If you lose it, stop the server and start it with a new one. Your data stays.
 
 <Note>
 `lip-dev-key` is the source-runtime default. The loopback-only Compose evaluation

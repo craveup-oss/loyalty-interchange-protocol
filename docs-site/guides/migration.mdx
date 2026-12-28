@@ -96,11 +96,11 @@ Run `lip state import` while the target is empty and frozen. The command verifie
 </Step>
 
 <Step title="Verify before routing traffic">
-Compare archive counts, inspect several known member accounts and ledger histories, and run:
+Compare archive counts, inspect several known member accounts and ledger histories, set `LIP_API_KEY` to the new host's key in your terminal, and run:
 
 ```bash
-npm run lip -- doctor https://new-loyalty-host --api-key "$LIP_API_KEY"
-npm run lip -- test https://new-loyalty-host --api-key "$LIP_API_KEY"
+npm run lip -- doctor https://new-loyalty-host
+npm run lip -- test https://new-loyalty-host
 ```
 </Step>
 

@@ -35,7 +35,7 @@ Errors use RFC 9457 problem details with `application/problem+json`. Branch on H
 
 ## 4. The Admin dashboard is your debugger
 
-Open `http://127.0.0.1:3210/admin/` and sign in with the printed key. You can inspect account balances, tier progress, expiring point lots, immutable ledger history, program configuration, and storage status. Every mutation you make through the API is visible here immediately.
+Open `http://127.0.0.1:3210/admin/` and sign in with the key you set with `LIP_API_KEY` or `--api-key`. If you set none, it is `lip-dev-key`, or with Docker the default in `compose.yaml`. You can inspect account balances, tier progress, expiring point lots, immutable ledger history, program configuration, and storage status. Every mutation you make through the API is visible here immediately.
 
 ## 5. The CLI covers validation and diagnostics
 

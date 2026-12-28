@@ -79,8 +79,8 @@ records from the existing database.
 ## Admin boundary
 
 Open `http://127.0.0.1:3210/admin/` and sign in with the configured Admin/API
-key: the `--api-key` value for `npm start` and `npm run lip -- serve`, or
-`LIP_API_KEY` for `npm run dev` and the container. The startup output shows the
+key, `LIP_API_KEY`. For `npm start` and `npm run lip -- serve`, `--api-key` comes
+before it. The startup output shows the
 key only when it is the local default, `lip-dev-key`. For any other key it says
 where the key came from.
 The same secret is used as the Bearer token for protocol API requests. The

@@ -1,9 +1,12 @@
 const DEFAULT_LOCAL_API_KEY = "lip-dev-key";
 
+export type ApiKeySource = "--api-key" | "LIP_API_KEY";
+
 interface ServerReadyDetails {
   adminUrl: string;
   apiBaseUrl: string;
   apiKey: string;
+  apiKeySource?: ApiKeySource;
   databasePath: string;
   discoveryUrl: string;
   doctorCommand?: string;
@@ -40,9 +43,9 @@ function row(label: string, value: string, color: boolean): string {
   return `  ${paint(label.padEnd(10), "dim", color)} ${value}`;
 }
 
-/** The key as a double-quoted shell argument may show it: only the public local default is ever printed. */
-export function printableApiKey(apiKey: string): string {
-  return apiKey === DEFAULT_LOCAL_API_KEY ? apiKey : "$LIP_API_KEY";
+/** Only the public local default is ever printed. */
+export function isLocalDefaultKey(apiKey: string): boolean {
+  return apiKey === DEFAULT_LOCAL_API_KEY;
 }
 
 export function formatServerReady(details: ServerReadyDetails, options: FormatOptions = {}): string {
@@ -51,8 +54,8 @@ export function formatServerReady(details: ServerReadyDetails, options: FormatOp
   const title = `${paint("OpenRegulars", "bold", color)} ${paint("local sandbox", "dim", color)}`;
   const ready = paint("[ready]", "green", color);
   const next = paint("Next steps", "bold", color);
-  const isDefaultKey = details.apiKey === DEFAULT_LOCAL_API_KEY;
-  const key = paint(isDefaultKey ? details.apiKey : "set with --api-key (not shown)", "yellow", color);
+  const isDefaultKey = isLocalDefaultKey(details.apiKey);
+  const key = paint(isDefaultKey ? details.apiKey : `set with ${details.apiKeySource ?? "--api-key"} (not shown)`, "yellow", color);
   const doctorCommand = details.doctorCommand ?? "lip doctor";
   const testCommand = details.testCommand ?? "lip test";
 
@@ -80,7 +83,7 @@ export function formatServerReady(details: ServerReadyDetails, options: FormatOp
     "",
     "Bearer example",
     `  curl ${details.apiBaseUrl}/lip/v1/capabilities \\`,
-    `    -H "Authorization: Bearer ${printableApiKey(details.apiKey)}"`,
+    `    -H "Authorization: Bearer ${isDefaultKey ? details.apiKey : "$LIP_API_KEY"}"`,
     "",
     paint("Press Ctrl+C to stop the local server.", "dim", color),
     divider,

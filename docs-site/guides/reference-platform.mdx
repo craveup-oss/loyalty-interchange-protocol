@@ -60,7 +60,7 @@ server, or choose another file with `--database`.
 
 ## Admin boundary
 
-Open `http://127.0.0.1:3210/admin/` and sign in with the configured Admin/API key: the `--api-key` value for `npm start` and `npm run lip -- serve`, or `LIP_API_KEY` for `npm run dev` and the container. The startup output shows the key only when it is the local default, `lip-dev-key`. For any other key it says where the key came from. The server exchanges it for an eight-hour, HttpOnly, `SameSite=Strict` session cookie. Admin data is served from `/admin/api/v1/snapshot`; protocol clients do not need or use this route.
+Open `http://127.0.0.1:3210/admin/` and sign in with the configured Admin/API key, `LIP_API_KEY`. For `npm start` and `npm run lip -- serve`, `--api-key` comes before it. The startup output shows the key only when it is the local default, `lip-dev-key`. For any other key it says where the key came from. The server exchanges it for an eight-hour, HttpOnly, `SameSite=Strict` session cookie. Admin data is served from `/admin/api/v1/snapshot`; protocol clients do not need or use this route.
 
 The Configure view supports versioned points-program drafts, validation, optimistic publish, retained revision history, and rollback. Compatible changes to earn rates, tiers, expiration, eligibility, and rewards take effect live without replacing member balances or immutable ledger history. Program ids cannot change. The currency and the points or stamps unit can change only before any guest has activity, or when publishing also removes the sample guests and any test orders made with them. Publishing refuses that as soon as one real guest exists. Writes use a double-submit CSRF token tied to the local Admin session; Bearer-authenticated automation is also supported.
 

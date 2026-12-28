@@ -3,7 +3,7 @@
 import { resolve } from "node:path";
 import { assertSessionLeaseCompatibleUrl } from "@loyalty-interchange/storage-postgres";
 import { createDemoPlatform, createPostgresProtocolPlatform } from "./platform.js";
-import { assertStrongApiKey, startReferenceServer } from "./server.js";
+import { assertStrongApiKey, isLoopbackBind, startReferenceServer } from "./server.js";
 import { assertPublishedKeyIsLocal } from "./published-keys.js";
 import { settingsOptionsFromEnv } from "./settings-context.js";
 
@@ -32,8 +32,9 @@ const allowPrivateWebhookNetworks = process.env.LIP_ALLOW_PRIVATE_WEBHOOK_NETWOR
 const settingsOptions = settingsOptionsFromEnv(process.env, { privateAiByDefault: !databaseUrl });
 if (databaseUrl) {
   assertSessionLeaseCompatibleUrl(databaseUrl, "LIP_DATABASE_URL");
-  assertStrongApiKey(apiKey);
 }
+const publishedOnLoopback = process.env.LIP_PUBLISHED_ON_LOOPBACK === "true";
+if (databaseUrl || !isLoopbackBind(host)) assertStrongApiKey(apiKey, { publishedOnLoopback });
 assertPublishedKeyIsLocal(apiKey, settingsOptions.publicUrl, "LIP_API_KEY");
 const platform = databaseUrl
   ? await createPostgresProtocolPlatform({
@@ -119,6 +120,7 @@ const running = await startReferenceServer(platform.engine, {
   apiKey,
   host,
   port,
+  publishedOnLoopback,
   reservationTtlSeconds: 120,
   rateLimit: {
     maxRequests: rateLimit,

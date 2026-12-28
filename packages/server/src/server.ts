@@ -59,7 +59,12 @@ import {
 import { locationReport } from "./location-reports.js";
 import type { LocationDirectoryService } from "./locations.js";
 import { SettingsError, type SettingsService } from "./settings.js";
-import { publishedKeyMayAnswer } from "./published-keys.js";
+import {
+  COMPOSE_SAMPLE_KEY,
+  isPublishedKey,
+  publishedKeyMayAnswer,
+  publishedKeyMessage
+} from "./published-keys.js";
 import { createRateLimiter, type RateLimitResult } from "./rate-limit.js";
 import {
   answerSettingsPublicRoute,
@@ -73,15 +78,18 @@ const DEFAULT_LOCAL_API_KEY = "lip-dev-key";
 const ADMIN_SESSION_SECONDS = 28_800;
 
 /**
- * Static-key hygiene for shared/Postgres deployments: the local development
- * default and short keys are fine for a laptop SQLite runtime but must never
- * reach a multi-tenant or network-exposed host. Call at boot before serving.
+ * Static-key hygiene for shared/Postgres deployments: published and short keys
+ * are fine for a laptop SQLite runtime but must never reach a multi-tenant or
+ * network-exposed host. Call at boot before serving. `publishedOnLoopback`
+ * states that a container's port is published only on 127.0.0.1. It allows the
+ * Compose sample key and nothing else.
  */
-export function assertStrongApiKey(apiKey: string): void {
-  if (apiKey === DEFAULT_LOCAL_API_KEY) {
-    throw new Error(
-      "The default local API key (lip-dev-key) is not allowed for shared deployments; set a strong LIP_API_KEY"
-    );
+export function assertStrongApiKey(
+  apiKey: string,
+  { publishedOnLoopback = false }: { publishedOnLoopback?: boolean } = {}
+): void {
+  if (isPublishedKey(apiKey) && !(publishedOnLoopback && apiKey === COMPOSE_SAMPLE_KEY)) {
+    throw new Error(publishedKeyMessage("LIP_API_KEY"));
   }
   if (apiKey.length < 16) {
     throw new Error("Shared-deployment API keys must contain at least 16 characters");
@@ -93,7 +101,7 @@ export function assertStrongApiKey(apiKey: string): void {
  * other binding is network-exposed and must enforce `assertStrongApiKey`
  * regardless of the storage backend behind the runtime.
  */
-function isLoopbackHost(host: string): boolean {
+export function isLoopbackBind(host: string): boolean {
   const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
   return normalized === "localhost" ||
     normalized === "::1" ||
@@ -1115,7 +1123,7 @@ export function createReferenceRequestHandler(
       return;
     }
 
-    if (!publishedKeyMayAnswer(options.apiKey, request.headers.host)) {
+    if (!publishedKeyMayAnswer(options.apiKey, request.headers)) {
       sendJson(
         response,
         403,
@@ -1123,7 +1131,7 @@ export function createReferenceRequestHandler(
           403,
           "Forbidden",
           "development_key_local_only",
-          "This server uses a development key from the documentation, so it only answers at localhost, 127.0.0.1 or [::1]. " +
+          "This server uses a development key from the documentation, so it only answers at localhost, 127.0.0.1 or [::1], and not through a proxy. " +
           "To use another address, set LIP_API_KEY to a long random value and restart."
         ),
         "application/problem+json"
@@ -2942,12 +2950,12 @@ export function createReferenceServer(engine: LoyaltyEngine, options: ServerOpti
 
 export async function startReferenceServer(
   engine: LoyaltyEngine,
-  options: ServerOptions & { host?: string; port?: number }
+  options: ServerOptions & { host?: string; port?: number; publishedOnLoopback?: boolean }
 ): Promise<RunningServer> {
   const host = options.host ?? "127.0.0.1";
-  // A non-loopback binding accepts traffic from the network: the local
-  // development default key must be rejected even for demo/SQLite runtimes.
-  if (!isLoopbackHost(host)) assertStrongApiKey(options.apiKey);
+  // A non-loopback binding accepts traffic from the network: published keys
+  // must be rejected even for demo/SQLite runtimes.
+  if (!isLoopbackBind(host)) assertStrongApiKey(options.apiKey, options);
   const server = createReferenceServer(engine, options);
   const port = options.port ?? 0;
   await new Promise<void>((resolve, reject) => {

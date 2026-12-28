@@ -5,6 +5,9 @@ services:
       HOST: 0.0.0.0
       PORT: 3210
       LIP_API_KEY: ${LIP_API_KEY:-lip-local-compose-key-change-me}
+      # Lets the sample key above work, because "ports" below publishes only on
+      # 127.0.0.1. Set LIP_API_KEY to your own key before you change "ports".
+      LIP_PUBLISHED_ON_LOOPBACK: "true"
       LIP_DATABASE_PATH: /data/reference.db
       LIP_SEED_DEMO: ${LIP_SEED_DEMO:-true}
       LIP_RATE_LIMIT_REQUESTS: ${LIP_RATE_LIMIT_REQUESTS:-120}
@@ -69,6 +72,9 @@ services:
       HOST: 0.0.0.0
       PORT: 3210
       LIP_API_KEY: ${LIP_API_KEY:-lip-local-compose-key-change-me}
+      # Lets the sample key above work, because "ports" below publishes only on
+      # 127.0.0.1. Set LIP_API_KEY to your own key before you change "ports".
+      LIP_PUBLISHED_ON_LOOPBACK: "true"
       LIP_DATABASE_URL: postgres://loyalty:${LIP_POSTGRES_PASSWORD:-lip-local-password}@postgres:5432/loyalty
       LIP_TENANT_ID: ${LIP_TENANT_ID:-demo-foodservice}
       LIP_SEED_DEMO: ${LIP_SEED_DEMO:-true}

@@ -335,11 +335,11 @@ describe("Cloud server operator auth", () => {
 
   it("accepts a published development key only at this computer's own address", async () => {
     const { running, cloud, operators } = await httpFixture({ apiKey: "lip-cloud-dev-key" });
-    const ask = (host: string, path: string, key: string) => new Promise<{ status: number; text: string }>((resolve, reject) => {
+    const ask = (host: string, path: string, key: string, extra: Record<string, string> = {}) => new Promise<{ status: number; text: string }>((resolve, reject) => {
       const { hostname, port } = new URL(running.url);
       const sent = request({
         hostname, port, path, method: path === "/health" ? "GET" : "POST",
-        headers: { host, authorization: `Bearer ${key}`, "content-type": "application/json" }
+        headers: { host, authorization: `Bearer ${key}`, "content-type": "application/json", ...extra }
       }, (response) => {
         let text = "";
         response.on("data", (chunk) => { text += chunk; });
@@ -352,6 +352,8 @@ describe("Cloud server operator auth", () => {
       const refused = await ask("cloud.example.test", "/cloud/v1/operators", "lip-cloud-dev-key");
       expect(refused.status).toBe(403);
       expect(refused.text).toContain("development_key_local_only");
+      const proxied = await ask("localhost:3220", "/cloud/v1/operators", "lip-cloud-dev-key", { "x-forwarded-for": "203.0.113.7" });
+      expect(proxied.status).toBe(403);
       expect(await operators.countOperators()).toBe(0);
       expect((await ask("cloud:3220", "/health", "none")).status).toBe(200);
 

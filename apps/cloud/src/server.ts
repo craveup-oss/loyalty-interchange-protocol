@@ -257,12 +257,12 @@ async function principal(
       "operator while none exist. Authenticate with an operator API key (lip_ok_...)."
     );
   }
-  if (!publishedKeyMayAnswer(options.apiKey, request.headers.host)) {
+  if (!publishedKeyMayAnswer(options.apiKey, request.headers)) {
     throw new CloudError(
       403,
       "development_key_local_only",
       "This Cloud API key is a development key from the documentation, so it only works at localhost, " +
-      "127.0.0.1 or [::1]. Set LIP_CLOUD_API_KEY to a long random value and restart."
+      "127.0.0.1 or [::1], and not through a proxy. Set LIP_CLOUD_API_KEY to a long random value and restart."
     );
   }
   return {

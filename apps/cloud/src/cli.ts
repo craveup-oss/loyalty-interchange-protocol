@@ -11,7 +11,12 @@ import {
   assertTenantIsolationEnforced,
   createPostgresPool
 } from "@loyalty-interchange/storage-postgres";
-import { assertPublishedKeyIsLocal } from "@loyalty-interchange/server";
+import {
+  assertPublishedKeyIsLocal,
+  isLoopbackBind,
+  isPublishedKey,
+  publishedKeyMessage
+} from "@loyalty-interchange/server";
 import { LipClient } from "@loyalty-interchange/sdk";
 import { PostgresCustomerRepository } from "./customer-postgres-repository.js";
 import { OidcCustomerIdentityProvider } from "./customer-provider.js";
@@ -43,6 +48,7 @@ const apiKey = process.env["LIP_CLOUD_API_KEY"];
 const sharedKeyDisabled = ["true", "1"].includes(
   (process.env["LIP_CLOUD_SHARED_KEY_DISABLED"] ?? "").toLowerCase()
 );
+const host = process.env["LIP_CLOUD_HOST"] ?? "0.0.0.0";
 const oidcIssuer = process.env["LIP_CLOUD_OIDC_ISSUER"];
 const oidcAudience = process.env["LIP_CLOUD_OIDC_AUDIENCE"];
 if (Boolean(oidcIssuer) !== Boolean(oidcAudience)) {
@@ -64,6 +70,9 @@ if (!oidcIssuer && !sharedKeyDisabled && (!apiKey || apiKey.length < 16)) {
   );
 }
 if (apiKey && !sharedKeyDisabled) {
+  if (isPublishedKey(apiKey) && !isLoopbackBind(host)) {
+    throw new Error(publishedKeyMessage("LIP_CLOUD_API_KEY"));
+  }
   assertPublishedKeyIsLocal(apiKey, process.env["LIP_CLOUD_PUBLIC_BASE_URL"], "LIP_CLOUD_API_KEY");
   console.warn(JSON.stringify({
     event: "cloud_shared_key_deprecated",
@@ -502,7 +511,7 @@ const running = await startCloudServer(controlPlane, {
         }
       }
     : {}),
-  host: process.env["LIP_CLOUD_HOST"] ?? "0.0.0.0",
+  host,
   port: Number.parseInt(process.env["LIP_CLOUD_PORT"] ?? "3220", 10),
   ...(process.env["LIP_CLOUD_ALLOWED_ORIGINS"]
     ? {

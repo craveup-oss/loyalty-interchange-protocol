@@ -228,6 +228,42 @@ describe("the API key field", () => {
     expect(world.label).toEqual(["held", "released", "held", "released", "held", "released", "held", "released"]);
   });
 
+  it("taken away while its save runs: lets go of the label for good, whether that save then fails or works", async () => {
+    for (const ending of ["fails", "works"] as const) {
+      const { world, entry } = harness();
+      let end: { resolve(): void; reject(cause: unknown): void } | undefined;
+      world.answer = () => new Promise<void>((resolve, reject) => { end = { resolve, reject }; });
+      entry.type(KEY);
+      const saving = entry.submit();
+      entry.gone();
+      expect(world.notes.at(-1), ending).toBe("The service changed, so the key you typed was cleared.");
+      expect(world.label, ending).toEqual(["held", "released"]);
+      if (ending === "fails") end!.reject(new Error("Something went wrong on the server."));
+      else end!.resolve();
+      await saving;
+      expect(world.label, ending).toEqual(["held", "released"]);
+      expect(entry.text(), ending).toBe("");
+      expect(world.state, ending).toMatchObject({ text: "", failure: "", unsure: "" });
+      await entry.submit();
+      expect(world.sent, ending).toHaveLength(1);
+    }
+  });
+
+  it("drops an old failure, and “may already be removed”, when the owner starts replacing the key", async () => {
+    const { world, entry } = harness();
+    world.answer = () => Promise.reject(new TypeError("Failed to fetch"));
+    await entry.remove();
+    expect(world.state).toMatchObject({ unsure: "removed" });
+    entry.replace();
+    expect(world.state).toMatchObject({ replacing: true, failure: "", unsure: "" });
+
+    world.answer = () => Promise.reject(new Error("Something went wrong on the server."));
+    await entry.remove();
+    expect(world.state!.failure).not.toBe("");
+    entry.replace();
+    expect(world.state).toMatchObject({ replacing: true, failure: "", unsure: "" });
+  });
+
   it("on the page: follows the screen, holds back the list and the test, and leaves nothing behind", async () => {
     const { world, entry } = harness();
     const queue = createSaveQueue();

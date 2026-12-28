@@ -108,7 +108,7 @@ export function createKeyEntry({ onScreen, save, show, note, held }: KeyEntryDep
       }
       set({ text, failure: "", unsure: "", saved: false });
     },
-    replace: () => set({ replacing: true, saved: false }),
+    replace: () => set({ replacing: true, failure: "", unsure: "", saved: false }),
     cancel() {
       if (state.saving) return;
       typedFor = undefined;
@@ -125,7 +125,9 @@ export function createKeyEntry({ onScreen, save, show, note, held }: KeyEntryDep
     screenChanged: () => { current(); },
     gone() {
       if (keyIsHeld(state.text)) note(KEY_CLEARED_BY_SERVICE);
-      held(false);
+      // The text goes too, so a save still running cannot report it as held when it ends.
+      typedFor = undefined;
+      set({ text: "", failure: "", unsure: "" });
     },
     text: () => state.text
   };

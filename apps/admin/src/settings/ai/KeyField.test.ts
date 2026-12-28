@@ -63,14 +63,22 @@ function render() {
 }
 
 describe("the API key field, drawn", () => {
-  it("has an input that only types, with no way to save by leaving it", () => {
+  it("has an input that only types: leaving it, the form or anything else in the field sends nothing", () => {
     const { world, props } = render();
     const handlers = (type: string) => Object.keys(props(type)).filter((name) => name.startsWith("on")).sort();
     expect(handlers("input")).toEqual(["onChange"]);
     expect(props("input")["readOnly"]).toBe(false);
-    // The form's own onBlur only notes where focus went: see "moves nothing" below.
     expect(handlers("form")).toEqual(["onBlur", "onSubmit"]);
-    (props("form")["onBlur"] as (event: unknown) => void)({ target: { isConnected: true }, currentTarget: { contains: () => false }, relatedTarget: null });
+
+    (props("input")["onChange"] as (event: unknown) => void)({ target: { value: KEY } });
+    const leaving = { target: { isConnected: true, value: KEY }, currentTarget: { contains: () => false }, relatedTarget: null };
+    const onLeave = world.elements.flatMap((element) => {
+      const all = element.props as Props;
+      return ["onBlur", "onBlurCapture", "onFocusOut", "onMouseLeave", "onPointerLeave"].flatMap((name) => (typeof all[name] === "function" ? [all[name] as (event: unknown) => void] : []));
+    });
+    // The form's own onBlur, which only notes where focus went.
+    expect(onLeave).toHaveLength(1);
+    for (const leave of onLeave) leave(leaving);
     expect(world.sent).toEqual([]);
   });
 

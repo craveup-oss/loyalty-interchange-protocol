@@ -151,6 +151,14 @@ revoked on one server is seen by the others within about two seconds, or up to
 checked against the latest saved list, so a caller who has since lost access
 cannot make it.
 
+A change to users or keys that the database does not confirm within five
+seconds gets `503 access_change_unconfirmed`. It may or may not have been
+saved, so check the list and try again. This matters most when you revoke a
+key.
+
+When Postgres drops a connection, for example during a restart, the server
+keeps running, logs `postgres_connection_lost` and connects again.
+
 `GET /admin/api/v1/reports/locations` is served from a **lock-free read
 path**: the platform loads the last committed engine state and hydrates a
 throwaway engine (`readEngineSnapshot`), so report polling never takes the

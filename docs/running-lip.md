@@ -50,12 +50,12 @@ runtime values with environment variables:
 
 ```bash
 export LIP_API_KEY="$(openssl rand -hex 32)"
-LIP_PORT=3210
-LIP_SEED_DEMO=true
-LIP_RATE_LIMIT_REQUESTS=120
-LIP_RATE_LIMIT_WINDOW_MS=60000
-LIP_STRUCTURED_LOGS=true
-LIP_TELEMETRY_ENABLED=false
+export LIP_PORT=3210
+export LIP_SEED_DEMO=true
+export LIP_RATE_LIMIT_REQUESTS=120
+export LIP_RATE_LIMIT_WINDOW_MS=60000
+export LIP_STRUCTURED_LOGS=true
+export LIP_TELEMETRY_ENABLED=false
 docker compose up --build
 ```
 

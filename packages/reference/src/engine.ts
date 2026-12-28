@@ -671,7 +671,9 @@ export class LoyaltyEngine {
       }
 
       const multiplierBps = this.earningMultiplierBps(request.member_id);
-      const entries = this.accrualAmounts(request.order, multiplierBps).map(({ unit, amount }) => {
+      const amounts = this.accrualAmounts(request.order, multiplierBps);
+      for (const { unit, amount } of amounts) this.assertBalanceInRange(request.member_id, unit, amount);
+      const entries = amounts.map(({ unit, amount }) => {
         const expiration = this.expirationPolicy(unit);
         return this.addLedger({
           member_id: request.member_id,
@@ -946,6 +948,7 @@ export class LoyaltyEngine {
         const unit = reservation.cost.unit;
         this.assertAccountUnit(unit);
         if (reservation.cost.amount > 0) {
+          this.assertBalanceInRange(reservation.member_id, unit, reservation.cost.amount, 0n);
           this.restorePointLots(reservation.reservation_id);
           this.addLedger({
             member_id: reservation.member_id,
@@ -1017,7 +1020,7 @@ export class LoyaltyEngine {
       const originalEntries = (originalAccrual?.entryIds ?? (originalAccrual ? [originalAccrual.entryId] : []))
         .map((entryId) => this.ledger.get(entryId))
         .filter((entry): entry is LedgerEntry => Boolean(entry));
-      const entries = this.accountUnits().map((unit) => {
+      const amounts = this.accountUnits().map((unit) => {
         const originalEntry = originalEntries.find((candidate) => candidate.unit === unit);
         let amount = unit === "points" || unit === "credits"
           ? originalAccrual && !originalEntry
@@ -1036,6 +1039,15 @@ export class LoyaltyEngine {
             .reduce((sum, candidate) => sum + candidate.amount, 0);
           amount = Math.max(amount, -Math.max(0, (originalEntry?.amount ?? 0) + priorAdjustments));
         }
+        if (amount < 0) {
+          // A refund is never refused for lack of room: it takes back what fits.
+          const current = this.points.get(this.balanceKey(request.member_id, unit)) ?? 0;
+          amount = Math.max(amount, -Math.max(0, Number.MAX_SAFE_INTEGER + current));
+        }
+        this.assertBalanceInRange(request.member_id, unit, amount);
+        return { unit, amount };
+      });
+      const entries = amounts.map(({ unit, amount }) => {
         if (amount < 0) this.consumePointLots(request.member_id, unit, -amount);
         const expiration = this.expirationPolicy(unit);
         return this.addLedger({
@@ -1101,6 +1113,7 @@ export class LoyaltyEngine {
         return this.ledgerResponse(request.context, existing);
       }
 
+      this.assertBalanceInRange(request.member_id, unit, request.amount);
       if (request.amount < 0) this.consumePointLots(request.member_id, unit, -request.amount);
       const expiresAt = request.amount > 0
         ? request.expires_at ?? (this.expirationPolicy(unit) ? this.pointExpirationIso(unit) : undefined)
@@ -2101,6 +2114,37 @@ export class LoyaltyEngine {
       share_bps: share.share_bps,
       amount: { amount: Number(allocations[index]!.amount), currency: value.currency }
     }));
+  }
+
+  /**
+   * Call before changing anything. A credit also has to leave room for the
+   * member's captured redemptions, so that each can still be reversed.
+   */
+  private assertBalanceInRange(
+    memberId: string,
+    unit: ReferenceAccountUnit,
+    amount: number,
+    room = this.capturedCost(memberId, unit)
+  ): void {
+    const limit = BigInt(Number.MAX_SAFE_INTEGER);
+    const current = BigInt(this.points.get(this.balanceKey(memberId, unit)) ?? 0);
+    if (
+      !Number.isSafeInteger(amount) ||
+      (amount > 0 && current + BigInt(amount) + room > limit) ||
+      (amount < 0 && current + BigInt(amount) < -limit)
+    ) {
+      throw new EngineError("invalid_state", `Resulting ${unit} balance exceeds the safe integer range`, 422);
+    }
+  }
+
+  private capturedCost(memberId: string, unit: ReferenceAccountUnit): bigint {
+    return [...this.reservations.values()]
+      .filter((reservation) =>
+        reservation.member_id === memberId &&
+        reservation.status === "captured" &&
+        reservation.cost.unit === unit
+      )
+      .reduce((sum, reservation) => sum + BigInt(reservation.cost.amount), 0n);
   }
 
   private addLedger(input: {

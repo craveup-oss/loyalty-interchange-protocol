@@ -5,7 +5,7 @@ import { LoyaltyEngine, buildProgramFromSetup } from "@loyalty-interchange/refer
 import { createDemoProgram, createPostgresProtocolPlatform } from "@loyalty-interchange/server";
 import { withTenantTransaction } from "@loyalty-interchange/storage-postgres";
 import { expectGuestForgotten, openGuestMessages, personal } from "../erased-guest-messages.js";
-import { makeEnroll, makeMembershipProgram } from "../fixtures.js";
+import { makeContext, makeEnroll, makeMembershipProgram } from "../fixtures.js";
 
 const postgresDescribe = process.env["LIP_TEST_POSTGRES_URL"] ? describe : describe.skip;
 
@@ -184,6 +184,37 @@ postgresDescribe("Postgres protocol platform with admin services", () => {
         await pool.end();
       }
     });
+  });
+
+  it("refuses a balance it could not read back, and keeps serving and restarting", async () => {
+    const connectionString = process.env["LIP_TEST_POSTGRES_URL"]!;
+    const options = { connectionString, tenantId: `test-range-${randomUUID()}`, seed: false, program: makeMembershipProgram() };
+    const adjustment = (id: string, amount: number) => ({
+      context: makeContext(`range-${id}`), member_id: "member-001", program_id: "demo-foodservice", adjustment_id: id,
+      amount, classification: "correction" as const, reason: "Synthetic", qualifies_for_tier: false
+    });
+    const first = await createPostgresProtocolPlatform(options);
+    try {
+      await first.executeEngineOperation(() => first.engine.enroll(makeEnroll("range-enroll")));
+      await first.executeEngineOperation(() => first.engine.postManualAdjustment(adjustment("start", 50)));
+      await expect(first.executeEngineOperation(() =>
+        first.engine.postManualAdjustment(adjustment("over", Number.MAX_SAFE_INTEGER))
+      )).rejects.toMatchObject({ code: "invalid_state", status: 422 });
+      expect((await first.executeEngineOperation(() => first.engine.inspectAdmin())).members[0]!.balance.amount).toBe(50);
+
+      const stored = (await first.store.load())!;
+      const unsafe = structuredClone(stored.state);
+      unsafe.points[0]![1] = Number.MAX_SAFE_INTEGER + 1;
+      await expect(first.store.save(unsafe, stored.revision)).rejects.toThrow(/safe integer range/);
+    } finally {
+      await first.close();
+    }
+    const second = await createPostgresProtocolPlatform(options);
+    try {
+      expect(await second.readEngineSnapshot((engine) => engine.inspectAdmin().members[0]!.balance.amount)).toBe(50);
+    } finally {
+      await second.close();
+    }
   });
 
   // Each start used to rewrite this state, which stopped other servers with a revision conflict.

@@ -59,6 +59,12 @@
   while the request was still arriving.
 - A request with an address the server cannot read now gets a 400 answer, in
   the server, Cloud and the guest wallet.
+- Keep every balance inside the range that can be stored and read back exactly,
+  up to 9,007,199,254,740,991 either way. An adjustment, accrual or order
+  correction past it is answered with 422 and changes nothing. Credits also
+  leave room for redeemed points, so a redemption can always be reversed. A
+  refund is still accepted at the lowest balance and takes back what fits.
+  `lip state import` and `lip state export` refuse amounts outside the range.
 - Add Settings > AI provider: choose where drafts are written (a local model,
   LM Studio, an OpenAI-compatible server, Anthropic or Mistral), pick a model
   from the service's own list, save the API key, test the connection, set how

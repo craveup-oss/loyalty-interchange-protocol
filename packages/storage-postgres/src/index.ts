@@ -754,7 +754,7 @@ export class PostgresEngineRepository {
       await client.query(`
         INSERT INTO lip_engine_balances (tenant_id, program_id, balance_key, amount)
         VALUES ($1, $2, $3, $4)
-      `, [...scope, balanceKey, String(amount)]);
+      `, [...scope, balanceKey, String(safeInteger(amount, `Balance ${balanceKey}`))]);
     }
     for (const [reservationId, reservation] of state.reservations) {
       await client.query(`
@@ -785,7 +785,7 @@ export class PostgresEngineRepository {
         entry.account_id,
         entry.operation,
         entry.unit,
-        String(entry.amount),
+        String(safeInteger(entry.amount, `Ledger entry ${entryId}`)),
         entry.occurred_at,
         entry.order_id ?? null,
         json(entry)
@@ -805,7 +805,7 @@ export class PostgresEngineRepository {
         entryId,
         lot.memberId,
         unit,
-        String(lot.remaining),
+        String(safeInteger(lot.remaining, `Expiring balance ${entryId}`)),
         lot.expiresAt,
         json(lot)
       ]);

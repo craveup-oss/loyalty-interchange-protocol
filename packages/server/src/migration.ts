@@ -115,6 +115,13 @@ function validateState(program: ProgramDefinition, state: LoyaltyEngineState): v
     throw new Error("Migration program fingerprint does not match the engine state");
   }
   new LoyaltyEngine(program, { state });
+  const amounts: Array<[string, number]> = [
+    ...state.points.map(([key, amount]): [string, number] => [`Balance ${key}`, amount]),
+    ...state.ledger.map(([id, { amount }]): [string, number] => [`Ledger entry ${id}`, amount]),
+    ...state.point_lots.map(([id, { remaining }]): [string, number] => [`Expiring balance ${id}`, remaining])
+  ];
+  const unsafe = amounts.find(([, amount]) => !Number.isSafeInteger(amount));
+  if (unsafe) throw new Error(`${unsafe[0]} is outside the safe integer range`);
 }
 
 export function parseMigrationArchive(

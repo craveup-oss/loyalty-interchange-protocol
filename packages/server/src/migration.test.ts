@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -158,4 +160,28 @@ describe("OpenRegulars migration archive", () => {
       format_version: 1
     });
   });
+
+  it.each(["balance", "ledger entry", "expiring lot"])(
+    "refuses a %s outside the safe integer range before writing it anywhere",
+    async (place) => {
+      const directory = await temporaryDirectory();
+      const source = resolve(directory, "source.db");
+      const target = resolve(directory, "target.db");
+      const program = makeProgram();
+      const state = sourceState().engine.exportState();
+      saveState(source, state);
+      const unsafe = structuredClone(exportSqliteMigration({ databasePath: source, program }));
+      if (place === "balance") unsafe.state.points[0]![1] = Number.MAX_SAFE_INTEGER + 1;
+      if (place === "ledger entry") unsafe.state.ledger[0]![1].amount = -Number.MAX_SAFE_INTEGER - 1;
+      if (place === "expiring lot") unsafe.state.point_lots[0]![1].remaining = 0.5;
+      unsafe.checksum.value = createHash("sha256")
+        .update(JSON.stringify({ program: unsafe.program, state: unsafe.state }))
+        .digest("hex");
+
+      expect(() => importSqliteMigration({ archive: unsafe, databasePath: target, program })).toThrow(/safe integer range/);
+      expect(existsSync(target)).toBe(false);
+      saveState(source, unsafe.state);
+      expect(() => exportSqliteMigration({ databasePath: source, program })).toThrow(/safe integer range/);
+    }
+  );
 });

@@ -809,7 +809,7 @@ export class AccessControlService {
     const remaining = () => Math.max(0, deadline - performance.now());
     let expired = false;
     const run = this.queue.then(async () => {
-      if (expired || remaining() <= 0) return undefined as T;
+      if (expired || remaining() <= 0) throw new AccessChangeUnconfirmedError();
       if (this.saveUnconfirmed) {
         const reloadedAt = performance.now();
         this.adopt(await within(remaining(), this.load(), () => new AccessChangeUnconfirmedError()), reloadedAt);

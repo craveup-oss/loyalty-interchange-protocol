@@ -162,10 +162,34 @@ describe("access control on a shared database", () => {
     await Promise.all(expectations);
     row.hold = undefined;
     slow.open();
-    await Promise.resolve();
-    await Promise.resolve();
+    await service.close();
     expect(row.current!.state.api_keys[0]).toMatchObject({ active: true });
+    expect(row.current!.state.audit.map((entry) => entry.action)).not.toContain("test.2");
     expect(row.saves).toBe(savesBefore + 1);
+  });
+
+  it("rejects a queued change if the clock passes its deadline before its outer timer fires", async () => {
+    const row = new SharedRow();
+    const service = await server(row);
+    const { api_key } = await keyOn(service);
+    const savesBefore = row.saves;
+    const slow = gate();
+    row.hold = slow.closed;
+    const first = service.recordAudit(service.rootPrincipal(), "test.slow", "test");
+    const second = service.revokeApiKey(api_key.key_id, service.rootPrincipal());
+    await vi.waitFor(() => expect(row.saves).toBe(savesBefore + 1));
+    const nowSpy = vi.spyOn(performance, "now");
+    const base = performance.now();
+    nowSpy.mockReturnValue(base + 6_000);
+    try {
+      row.hold = undefined;
+      slow.open();
+      await expect(second).rejects.toMatchObject({ status: 503, code: "access_change_unconfirmed" });
+      await first;
+    } finally {
+      nowSpy.mockRestore();
+    }
+    expect(row.current!.state.api_keys[0]).toMatchObject({ active: true });
   });
 
   it("does not wait for ever on a database that stops answering", async () => {

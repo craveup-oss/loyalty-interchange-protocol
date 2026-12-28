@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { assertSessionLeaseCompatibleUrl } from "@loyalty-interchange/storage-postgres";
 import { createDemoPlatform, createPostgresProtocolPlatform } from "./platform.js";
 import { assertStrongApiKey, startReferenceServer } from "./server.js";
+import { assertPublishedKeyIsLocal } from "./published-keys.js";
 import { settingsOptionsFromEnv } from "./settings-context.js";
 
 function positiveIntegerEnvironment(name: string, fallback: number): number {
@@ -33,6 +34,7 @@ if (databaseUrl) {
   assertSessionLeaseCompatibleUrl(databaseUrl, "LIP_DATABASE_URL");
   assertStrongApiKey(apiKey);
 }
+assertPublishedKeyIsLocal(apiKey, settingsOptions.publicUrl, "LIP_API_KEY");
 const platform = databaseUrl
   ? await createPostgresProtocolPlatform({
       connectionString: databaseUrl,

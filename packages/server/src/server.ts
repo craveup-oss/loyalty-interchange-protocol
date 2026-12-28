@@ -59,6 +59,7 @@ import {
 import { locationReport } from "./location-reports.js";
 import type { LocationDirectoryService } from "./locations.js";
 import { SettingsError, type SettingsService } from "./settings.js";
+import { publishedKeyMayAnswer } from "./published-keys.js";
 import { createRateLimiter, type RateLimitResult } from "./rate-limit.js";
 import {
   answerSettingsPublicRoute,
@@ -1109,6 +1110,22 @@ export function createReferenceRequestHandler(
         response,
         400,
         problem(400, "Bad Request", "invalid_request_target", "The request address is not a valid URL"),
+        "application/problem+json"
+      );
+      return;
+    }
+
+    if (!publishedKeyMayAnswer(options.apiKey, request.headers.host)) {
+      sendJson(
+        response,
+        403,
+        problem(
+          403,
+          "Forbidden",
+          "development_key_local_only",
+          "This server uses a development key from the documentation, so it only answers at localhost, 127.0.0.1 or [::1]. " +
+          "To use another address, set LIP_API_KEY to a long random value and restart."
+        ),
         "application/problem+json"
       );
       return;

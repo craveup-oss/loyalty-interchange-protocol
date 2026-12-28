@@ -94,7 +94,7 @@ services:
         condition: service_healthy
     environment:
       LIP_CLOUD_DATABASE_URL: postgres://loyalty:${LIP_POSTGRES_PASSWORD:-lip-local-password}@postgres:5432/loyalty
-      LIP_CLOUD_API_KEY: ${LIP_CLOUD_API_KEY:-lip-cloud-dev-key}
+      LIP_CLOUD_API_KEY: ${LIP_CLOUD_API_KEY:-}
       LIP_CLOUD_OIDC_ISSUER: ${LIP_CLOUD_OIDC_ISSUER:-}
       LIP_CLOUD_OIDC_AUDIENCE: ${LIP_CLOUD_OIDC_AUDIENCE:-}
       LIP_CLOUD_OIDC_JWKS_URI: ${LIP_CLOUD_OIDC_JWKS_URI:-}

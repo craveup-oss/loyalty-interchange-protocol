@@ -6,6 +6,7 @@ import {
   type ServerResponse
 } from "node:http";
 import type { AddressInfo } from "node:net";
+import { publishedKeyMayAnswer } from "@loyalty-interchange/server";
 import type { CloudAuthenticator } from "./auth.js";
 import { assertIdempotencyKey } from "./credential-operations.js";
 import { CustomerPlatformError } from "./customer-errors.js";
@@ -254,6 +255,14 @@ async function principal(
       "shared_key_retired",
       "The shared Cloud API key is retired; it only bootstraps the first " +
       "operator while none exist. Authenticate with an operator API key (lip_ok_...)."
+    );
+  }
+  if (!publishedKeyMayAnswer(options.apiKey, request.headers.host)) {
+    throw new CloudError(
+      403,
+      "development_key_local_only",
+      "This Cloud API key is a development key from the documentation, so it only works at localhost, " +
+      "127.0.0.1 or [::1]. Set LIP_CLOUD_API_KEY to a long random value and restart."
     );
   }
   return {

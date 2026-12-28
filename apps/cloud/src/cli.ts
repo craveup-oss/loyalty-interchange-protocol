@@ -11,6 +11,7 @@ import {
   assertTenantIsolationEnforced,
   createPostgresPool
 } from "@loyalty-interchange/storage-postgres";
+import { assertPublishedKeyIsLocal } from "@loyalty-interchange/server";
 import { LipClient } from "@loyalty-interchange/sdk";
 import { PostgresCustomerRepository } from "./customer-postgres-repository.js";
 import { OidcCustomerIdentityProvider } from "./customer-provider.js";
@@ -63,6 +64,7 @@ if (!oidcIssuer && !sharedKeyDisabled && (!apiKey || apiKey.length < 16)) {
   );
 }
 if (apiKey && !sharedKeyDisabled) {
+  assertPublishedKeyIsLocal(apiKey, process.env["LIP_CLOUD_PUBLIC_BASE_URL"], "LIP_CLOUD_API_KEY");
   console.warn(JSON.stringify({
     event: "cloud_shared_key_deprecated",
     message:

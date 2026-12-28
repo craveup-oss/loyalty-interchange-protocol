@@ -10,7 +10,7 @@ import {
 } from "@loyalty-interchange/server";
 import { FakeGoogle, MemorySecretStore, MemorySettingsStore } from "./google-fakes.js";
 
-const REDIRECT = "http://127.0.0.1:8080/admin/api/v1/google/callback";
+const REDIRECT = "http://127.0.0.1:8080/admin/api/v1/connect/google/callback";
 const SESSION = "admin-session-1";
 
 describe("connecting a Google account", () => {
@@ -40,7 +40,7 @@ describe("connecting a Google account", () => {
     google.redirectUris = [REDIRECT];
     endpoints = await google.start();
     secrets = new MemorySecretStore();
-    settings = new MemorySettingsStore();
+    settings = new MemorySettingsStore({}, secrets);
     clock = Date.parse("2026-12-01T10:00:00.000Z");
     connection = makeConnection();
     await connection.saveClient({ client_id: google.clientId, client_secret: google.clientSecret });
@@ -168,7 +168,7 @@ describe("connecting a Google account", () => {
   });
 
   it("refuses to start with an address Google would reject, and says what to fix", async () => {
-    const error = await failure(connection.begin({ redirect_uri: "http://192.168.1.20:3000/admin/api/v1/google/callback", binding: SESSION }));
+    const error = await failure(connection.begin({ redirect_uri: "http://192.168.1.20:3000/admin/api/v1/connect/google/callback", binding: SESSION }));
     expect(error.code).toBe("redirect_address");
     expect(error.message).toMatch(/domain name/);
     expect(google.requests.authorization).toBe(0);

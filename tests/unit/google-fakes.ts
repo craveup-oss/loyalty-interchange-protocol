@@ -30,7 +30,10 @@ export class MemorySecretStore implements GoogleSecretStore {
 export class MemorySettingsStore implements GmailSettingsStore {
   public current: GmailSettings;
 
-  public constructor(initial: GmailSettings = {}) {
+  private readonly secrets: MemorySecretStore;
+
+  public constructor(initial: GmailSettings = {}, secrets = new MemorySecretStore()) {
+    this.secrets = secrets;
     this.current = structuredClone(initial);
   }
 
@@ -38,8 +41,10 @@ export class MemorySettingsStore implements GmailSettingsStore {
     return structuredClone(this.current);
   }
 
-  public async update(change: (current: GmailSettings) => GmailSettings): Promise<GmailSettings> {
+  public async update(change: (current: GmailSettings) => GmailSettings, refreshToken?: string | null): Promise<GmailSettings> {
     this.current = structuredClone(change(structuredClone(this.current)));
+    if (refreshToken === null) this.secrets.values.delete("google.refresh_token");
+    else if (refreshToken !== undefined) this.secrets.values.set("google.refresh_token", refreshToken);
     return structuredClone(this.current);
   }
 

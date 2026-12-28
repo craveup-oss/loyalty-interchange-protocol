@@ -46,12 +46,17 @@
   `LIP_SECRET_KEY`, or a `.secret-key` file created beside a SQLite database.
   Postgres servers need `LIP_SECRET_KEY`. Back the key up: without it, saved
   connections must be entered again.
+- Add Settings > Google: the steps to register with Google, connect and
+  disconnect the restaurant's own Gmail address, and send a test email from it
+  to itself. Emailing guests from it is not available yet. Away from your own
+  computer it needs `LIP_PUBLIC_URL`.
 - Add a server library for sending email through the owner's own Gmail account
   (`packages/server/src/google/`): connect with Google, send one plain-text
   email per guest on the existing connector path so the consent checks are
   reused, an unsubscribe link, a daily limit, and a guard against sending the
-  same message twice. Nothing uses it yet: its Settings section and routes come
-  next, and no request goes to Google until an owner connects an account.
+  same message twice. Settings > Google uses it only for connecting and for a
+  test email; it is not registered as a way to email guests. No request goes to
+  Google until an owner connects an account.
   Messaging adapters can now declare `requiresSecret: false`.
 - Messaging adapters now receive `recheck()`, `recipients`, and `queued_at`, so
   one that waits before sending can stop when the guest opts out, is erased, or

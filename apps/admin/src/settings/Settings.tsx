@@ -82,7 +82,7 @@ function SettingsHeader({ current, canEdit, saveLabel, open }: {
         </p>
       </div>
       {saveLabel ? (
-        <p className={`settings-page-save${saveLabel === "Could not save" ? " failed" : ""}`} role="status">{saveLabel}</p>
+        <p className={`settings-page-save${saveLabel === "Could not save" ? " failed" : saveLabel === "Not everything is saved" ? " held" : ""}`} role="status">{saveLabel}</p>
       ) : null}
     </header>
   );

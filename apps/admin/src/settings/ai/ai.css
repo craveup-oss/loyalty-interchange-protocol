@@ -1,0 +1,57 @@
+/* AI provider section. Shared shapes come from settings.css; only what is this section's own is here. */
+.ai-lead { color: var(--ink-soft); font-size: 13px; margin: 0; max-width: 68ch; }
+.ai-providers .ai-unavailable { background: var(--page); cursor: not-allowed; }
+.ai-providers .ai-unavailable:hover { border-color: var(--line); }
+.ai-providers .ai-off-here small { color: #7a3315; }
+.ai-why { background: var(--radish-soft); border-radius: 10px; color: #4a3704; font-size: 13px; margin: 12px 0 0; padding: 10px 14px; }
+
+.ai-model { display: grid; gap: 6px; justify-items: start; }
+.ai-model > .settings-field { width: 100%; }
+.ai-list-state { display: grid; gap: 4px; justify-items: start; }
+.ai-list-state .home-link { align-items: center; display: inline-flex; font-size: 13px; gap: 6px; margin: 0; padding: 4px 0; }
+.ai-dropped { background: var(--radish-soft); border-radius: 10px; color: #4a3704; font-size: 13px; margin: 0; padding: 10px 14px; }
+
+.ai-test { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px 16px; justify-content: space-between; padding-top: 14px; }
+.ai-test-line { align-items: start; color: var(--ink-soft); display: flex; flex: 1 1 260px; font-size: 14px; gap: 8px; margin: 0; }
+.ai-test-line svg { flex-shrink: 0; margin-top: 1px; }
+.ai-test-line.good { color: var(--seaweed); font-weight: 500; }
+.ai-test-line.bad { color: #7a3315; font-weight: 500; }
+.ai-test .home-secondary { min-height: 38px; }
+.ai-test .settings-save { flex-basis: 100%; }
+
+.settings-field textarea { min-height: 104px; resize: vertical; width: min(100%, 560px); }
+.ai-rules { background: var(--page); border-radius: 10px; color: var(--ink-soft); display: grid; font-size: 13px; gap: 6px; padding: 12px 14px; }
+.ai-rules p { color: var(--ink); font-weight: 500; margin: 0; }
+.settings .ai-rules ul { display: grid; gap: 4px; list-style: disc outside; margin: 0; padding-left: 18px; }
+.settings .ai-rules li, .settings .settings-side-card li { display: list-item; list-style: disc outside; }
+.ai-key .settings-secret-entry { width: 100%; }
+.ai-key .settings-secret-entry input { flex: 0 1 360px; min-width: 0; }
+
+.ai-try-action { border-top: 0; padding-top: 0; }
+.ai-sample { background: var(--page); border-radius: 12px; display: grid; gap: 10px; margin: 6px 0 10px; padding: 16px 18px; }
+.ai-sample p { margin: 0; }
+.ai-sample-subject { font-weight: 600; }
+.ai-sample-subject span { color: var(--ink-soft); display: block; font-size: 12px; font-weight: 500; }
+.ai-sample-body { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ai-notice { background: var(--radish-soft); border-radius: 10px; color: #4a3704; font-size: 13px; font-weight: 500; margin: 0 0 8px; padding: 10px 14px; }
+
+.ai-usage { overflow-x: auto; }
+.ai-usage table { border-collapse: collapse; font-size: 14px; min-width: 0; width: 100%; }
+.ai-usage th, .ai-usage td { border-top: 1px solid var(--line); font-size: 14px; padding: 9px 12px 9px 0; text-align: left; vertical-align: top; white-space: normal; }
+.ai-usage th:last-child, .ai-usage td:last-child { padding-right: 0; }
+.ai-usage thead th { background: none; height: auto; border-top: 0; color: var(--ink-soft); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.ai-usage tbody th { background: none; height: auto; color: inherit; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.ai-usage small { color: var(--ink-soft); display: block; font-size: 12px; }
+
+.settings-side-card h4 { font-size: 13px; font-weight: 600; margin: 6px 0 0; }
+.settings .settings-side-card ul { display: grid; gap: 6px; list-style: disc outside; margin: 0; padding-left: 18px; }
+.ai-side-where { font-weight: 600; }
+
+@media (max-width: 620px) {
+  .ai-usage thead { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; width: 1px; }
+  .ai-usage tr { border-top: 1px solid var(--line); display: grid; gap: 2px; padding: 10px 0; }
+  .ai-usage th, .ai-usage td { border: 0; height: auto; padding: 0; white-space: normal; }
+  .ai-usage small { display: inline; margin-left: 6px; }
+  .ai-usage td::before { color: var(--ink-soft); content: attr(data-label) ": "; font-size: 12px; }
+  .ai-test .home-secondary, .ai-try-action .home-primary { justify-content: center; width: 100%; }
+}

@@ -27,7 +27,7 @@ export interface AiServiceDeps {
 /** What the owner has typed in Settings but not saved yet, for "Test connection" and the model list. */
 export interface AiConnectionCandidate {
   settings?: AiConnectionSettings;
-  /** A key typed just now. When absent, the saved key for the same provider and host is used. */
+  /** A key typed just now. When absent, the saved key for the same provider and address is used. */
   apiKey?: string;
 }
 
@@ -51,7 +51,11 @@ export interface DailyNote {
 
 export type AiTestOutcome = AiResult<AiConnectionTest> & { toSave?: AiSavedTest };
 
-const ADDRESS_REFUSED: ReadonlySet<AiErrorKind> = new Set(["address_not_allowed", "local_off", "no_address"]);
+/**
+ * Refusals that are no test result. A refused address is never stored, in any form: it may be
+ * a typing mistake holding a password or a key. At the monthly limit nothing was asked.
+ */
+const NOT_A_TEST_RESULT: ReadonlySet<AiErrorKind> = new Set(["address_not_allowed", "local_off", "no_address", "monthly_limit"]);
 
 export const AI_MODEL_LIST_FAILED = "Could not list the models.";
 
@@ -61,6 +65,11 @@ export interface AiService {
    * promise switch and creativity come from Settings, not from the caller.
    */
   draftGuestMessage(input: GuestDraftRequest, options?: AiCallOptions): Promise<AiResult<GuestMessageDraft>>;
+  /**
+   * "Try it" in Settings: the same draft, for a made-up guest. It counts as a test in usage,
+   * never as a guest message.
+   */
+  sampleGuestMessage(input: GuestDraftRequest, options?: AiCallOptions): Promise<AiResult<GuestMessageDraft>>;
   /**
    * The short note on Home. It never fails: it returns the built-in sentence unless the
    * owner switched the AI note on and a checked note came back. Only totals are sent.
@@ -95,19 +104,22 @@ export function createAiService({ settings: source, keys, usage, allowPrivateNet
     return settings;
   };
 
+  const guestMessage = async (input: GuestDraftRequest, options: AiCallOptions, task: "guest_draft" | "connection_test"): Promise<AiResult<GuestMessageDraft>> => {
+    try {
+      const settings = await source.read();
+      if (settings?.enabled !== true) throw new AiError("off");
+      const provider = counted(await providerFor(settings), task, settings.monthlyRequestLimit);
+      const { restaurantName, tone, reason, facts, otherRewardNames } = input;
+      const { guidanceOverride, onlyPromiseFromFacts, creativity } = settings;
+      return { ok: true, value: await draftGuestMessage(provider, { restaurantName, tone, reason, facts, otherRewardNames, guidanceOverride, onlyPromiseFromFacts, creativity }, options) };
+    } catch (error) {
+      return aiFailure(error);
+    }
+  };
+
   return {
-    async draftGuestMessage(input, options = {}) {
-      try {
-        const settings = await source.read();
-        if (settings?.enabled !== true) throw new AiError("off");
-        const provider = counted(await providerFor(settings), "guest_draft", settings.monthlyRequestLimit);
-        const { restaurantName, tone, reason, facts, otherRewardNames } = input;
-        const { guidanceOverride, onlyPromiseFromFacts, creativity } = settings;
-        return { ok: true, value: await draftGuestMessage(provider, { restaurantName, tone, reason, facts, otherRewardNames, guidanceOverride, onlyPromiseFromFacts, creativity }, options) };
-      } catch (error) {
-        return aiFailure(error);
-      }
-    },
+    draftGuestMessage: (input, options = {}) => guestMessage(input, options, "guest_draft"),
+    sampleGuestMessage: (input, options = {}) => guestMessage(input, options, "connection_test"),
     async dailyNote({ numbers, builtIn }, options = {}) {
       try {
         const settings = await source.read();
@@ -133,8 +145,7 @@ export function createAiService({ settings: source, keys, usage, allowPrivateNet
       } catch (error) {
         result = aiFailure(error);
       }
-      // A refused address is never stored, in any form: it may be a typing mistake holding a password or a key.
-      return !result.ok && ADDRESS_REFUSED.has(result.reason) ? result : { ...result, toSave: aiTestToSave(settings, result, started) };
+      return !result.ok && NOT_A_TEST_RESULT.has(result.reason) ? result : { ...result, toSave: aiTestToSave(settings, result, started) };
     },
     async listModels(candidate = {}, options = {}) {
       try {

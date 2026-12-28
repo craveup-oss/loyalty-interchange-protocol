@@ -138,6 +138,25 @@ const rows: Row[] = [
   ["es", "draft_link", "", "Hola Dana, reserva en evil.example/x."],
   ["es", "draft_link", "", "Hola Dana, escribe a hola@example.test."],
 
+  // A run of digits is a date or a range as often as a phone number: each part may be given on its own.
+  ["en", "ok", "Closed 24 to 26 December 2026", "Hi Dana, we are closed Dec 24-26 2026."],
+  ["en", "ok", "Closed Dec 24-26 2026", "Hi Dana, we are closed from 24 to 26 December 2026."],
+  ["en", "ok", "Open 10-22 daily, call 555-0100", "Hi Dana, we are open 10-22. 555-0100 is our number."],
+  ["en", "draft_number", "Closed Dec 24-26 2026", "Hi Dana, we are closed Dec 24-27 2026."],
+  // Only reading the run as one phone number lets this pass: its groups are not in the note.
+  ["en", "ok", "Call us on 5550100 to book", "Hi Dana, call us on 555-0100 to book."],
+  ["en", "draft_number", "Call us on 555-0100", "Hi Dana, call us on 555-0199."],
+  ["en", "draft_number", "Call us on 555-0100", "Hi Dana, enjoy 555% off, or $100 off."],
+
+  // One sign or unit for several numbers: "9 or 10% off" is two percentages.
+  ["en", "ok", "Give them 9 or 10% off", "Hi Dana, enjoy 9% or 10% off."],
+  ["en", "ok", "Give them 9 or 10% off", "Hi Dana, enjoy 9 or 10% off."],
+  ["en", "ok", "Give them 10% off", "Hi Dana, 9 visits and 10% off for you."],
+  ["en", "draft_number", "Give them 10% off", "Hi Dana, enjoy 9 or 10% off."],
+  ["en", "draft_number", "Give them 10% off", "Hi Dana, enjoy 1, 9 or 10% off."],
+  ["en", "draft_number", "Give them $5 off", "Hi Dana, take $5 or 9 off."],
+  ["es", "draft_number", "Dales 10% de descuento", "Hola Dana, 9 o 10% de descuento."],
+
   // Blanks and other rewards.
   ["en", "draft_blank", "", "Hi [First Name], come back soon."],
   ["en", "draft_blank", "", "Hi {{first_name}}, come back soon."],
@@ -155,6 +174,16 @@ describe("guest drafts, one table", () => {
   it("has at least 60 drafts in three languages", () => {
     expect(rows.length).toBeGreaterThanOrEqual(60);
     expect(new Set(rows.map(([language]) => language))).toEqual(new Set(["en", "ko", "es"]));
+  });
+
+  it("tells a guest's reward from another reward whose name is part of it", () => {
+    const refill: typeof facts = { ...facts, reward: { name: "Free Coffee Refill", remaining: 1, unit: "visits" } };
+    const check = (draft: string, reward = refill, others = ["Free Coffee"]) =>
+      findGuestDraftProblem(body(draft), { restaurantName: HOUSE, facts: reward, ownerNote: "", otherRewardNames: others })?.kind ?? "ok";
+    expect(check("Hi Dana, your Free Coffee Refill is 1 visit away.")).toBe("ok");
+    expect(check("Hi Dana, your Free Coffee Refill is close. So is a Free Coffee.")).toBe("draft_other_reward");
+    expect(check("Hi Dana, your Free Coffee Refill is 1 visit away.", facts, ["Free Coffee Refill"])).toBe("draft_other_reward");
+    expect(check("Hi Dana, your Free Coffee is 1 visit away.", facts, ["Free Coffee Refill"])).toBe("ok");
   });
 
   it.each(rows)("%s %s | note: %s | %s", (_language, verdict, ownerNote, draft, restaurantName = HOUSE) => {

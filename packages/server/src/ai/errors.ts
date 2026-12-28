@@ -17,7 +17,7 @@ export const AI_ERROR_MESSAGES = {
   not_trusted: "The AI service's security certificate could not be checked, so nothing was sent. Check the address in Settings.",
   wrong_key: "The AI service did not accept the API key. Check the key in Settings.",
   not_allowed: "The AI service account is not allowed to do this. Check billing and permissions with the service.",
-  not_found: "The AI service did not recognise the model or the address. Check both in Settings.",
+  not_found: "The AI service did not recognise the model or the address. Check both.",
   no_models: "The AI service answered but has no models to offer. Load or download a model there, then try again.",
   rate_limited: "The AI service says you have reached a limit. Wait a minute and try again.",
   busy: "The AI service is overloaded right now. Try again in a few minutes.",

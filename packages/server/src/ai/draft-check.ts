@@ -65,14 +65,20 @@ export function findGuestDraftProblem(draft: { subject: string; body: string }, 
 
   const noted = numbersIn(note);
   const counts = new Set([facts.visitCount, facts.daysSinceLastVisit, facts.reward?.remaining]);
-  const allowed = (number: NumberFound): boolean => (number.kind === "plain" && counts.has(number.value)) || givenBy(number, noted) || within(number, names);
+  const given = (number: NumberFound): boolean => (number.kind === "plain" && counts.has(number.value)) || givenBy(number, noted) || within(number, names);
+  // A long run of digits passes as the one number it spells, or when each of its groups was given.
+  const allowed = (number: NumberFound): boolean => given(number) || number.parts?.every((value) => given({ start: number.start, end: number.end, kind: "plain", value })) === true;
   if (!numbersIn(text).every(allowed)) {
     return refused("draft_number", "It used a number, a time, a price or a percentage that is not in the facts or the owner's note. Use only the ones given.");
   }
 
   // A one-word reward such as "Coffee" is an ordinary word too, so only names of two words or more are looked for.
   const others = context.otherRewardNames.map((name) => oneSpace(comparable(name)).trim()).filter((name) => name.includes(" "));
-  if (others.some((name) => wholeName(name).test(oneSpace(text)) && !wholeName(name).test(oneSpace(note)))) {
+  // The guest's own reward may hold another reward's name, as "Free Coffee Refill" holds "Free Coffee".
+  const flat = oneSpace(text);
+  const own = nameSpans(flat, [oneSpace(comparable(facts.reward?.name ?? "")).trim()]);
+  const named = (name: string): boolean => [...flat.matchAll(wholeName(name))].some(({ 0: found, index }) => !within({ start: index, end: index + found.length }, own));
+  if (others.some((name) => named(name) && !wholeName(name).test(oneSpace(note)))) {
     return refused("draft_other_reward", "It named a reward that the facts do not show for this guest. Name only the reward in the facts.");
   }
   return undefined;

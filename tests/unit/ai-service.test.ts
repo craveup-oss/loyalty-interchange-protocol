@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { aiKeyScope } from "../../packages/server/src/ai/address.js";
 import { describeAiDataFlow } from "../../packages/server/src/ai/data-flow.js";
 import { AI_GUEST_DRAFT_NOTICE } from "../../packages/server/src/ai/draft-check.js";
 import { AI_ERROR_MESSAGES } from "../../packages/server/src/ai/errors.js";
@@ -9,6 +10,7 @@ import { aiMonthStart, type AiUsageSink } from "../../packages/server/src/ai/usa
 import { RememberingUsage, hostedTransport, noNetwork, startFakeAi, type FakeAi, type FakeAiReply } from "./ai-fake-provider.js";
 
 const HOSTED = "https://ai.example.test";
+const HOSTED_SCOPE = aiKeyScope({ provider: "openai-compatible", address: `${HOSTED}/v1` });
 const KEY = "test-key-for-fake-server";
 const open: FakeAi[] = [];
 afterEach(async () => {
@@ -56,7 +58,7 @@ async function setup(reply: (index: number) => FakeAiReply, initial: Partial<AiS
   const server = await startFakeAi((_request, index) => reply(index));
   open.push(server);
   const usage = new RememberingUsage();
-  const keys = keyFor("openai-compatible|https://ai.example.test");
+  const keys = keyFor(HOSTED_SCOPE);
   let settings: AiSettings | undefined = { enabled: true, provider: "openai-compatible", address: `${HOSTED}/v1`, model: "house-model-1", ...initial };
   const clock = { now: new Date("2026-12-26T18:30:00.000Z") };
   const service = createAiService({
@@ -172,7 +174,7 @@ describe("AI service", () => {
     const { service, server, keys } = await setup(() => chat(draftText), { guidanceOverride: "We call everyone friend." });
     const result = await service.draftGuestMessage(guest);
     expect(result).toMatchObject({ ok: true, value: { subject: draftText.subject } });
-    expect(keys.asked).toEqual(["openai-compatible|https://ai.example.test"]);
+    expect(keys.asked).toEqual([HOSTED_SCOPE]);
     expect(server.requests[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
     expect(server.requests[0]?.body).toContain("We call everyone friend.");
   });
@@ -326,7 +328,7 @@ describe("AI service", () => {
   function withUsage(usage: AiUsageSink, server: FakeAi, onUsageError?: () => void): AiService {
     return createAiService({
       settings: { read: async () => ({ enabled: true, provider: "openai-compatible", address: `${HOSTED}/v1`, model: "house-model-1" }) },
-      keys: keyFor("openai-compatible|https://ai.example.test"),
+      keys: keyFor(HOSTED_SCOPE),
       usage,
       transport: hostedTransport(HOSTED, server),
       ...(onUsageError ? { onUsageError } : {})
@@ -455,7 +457,7 @@ describe("AI service", () => {
     });
     expect(await service.listModels({ settings: { provider: "local" } })).toMatchObject({ ok: false, reason: "local_off" });
     expect(await service.listModels({ settings: { provider: "openai-compatible", address: "http://192.168.1.20/v1" } })).toMatchObject({ ok: false, reason: "local_off" });
-    expect(keys.asked).toEqual(["openai-compatible|https://ai.example.test", "anthropic|https://api.anthropic.com"]);
+    expect(keys.asked).toEqual([HOSTED_SCOPE, aiKeyScope({ provider: "anthropic" })]);
     expect(server.requests).toHaveLength(1);
   });
 

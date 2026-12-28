@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add Settings > AI provider: choose where drafts are written (a local model,
+  LM Studio, an OpenAI-compatible server, Anthropic or Mistral), pick a model
+  from the service's own list, save the API key, test the connection, set how
+  it writes, cap requests each month and see usage by month. "Try it" writes
+  one sample for a made-up guest. A side card says where data goes for the
+  choice on screen. AI stays off until it is switched on. See
+  `docs/ai-drafting.md`.
+- Fix the draft check mistaking dates and opening hours for phone numbers, "9 or 10%
+  off" for an unknown amount, and a reward whose name contains another
+  reward's name.
 - Add Settings to Admin, at the bottom of the sidebar. It shows a card per
   section, lists anything that needs fixing with the one thing to do about it,
   and opens on a section from a link such as `/admin/?section=about`. Every

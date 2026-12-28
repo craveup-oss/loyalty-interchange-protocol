@@ -94,10 +94,17 @@ The server calls the AI service from this screen in three cases only:
 Tests and samples count as requests in Usage and against the monthly limit.
 Usage keeps counts only, never what was sent or written.
 
+The API key has its own Save button; Enter in the field does the same. Nothing
+else saves it: not leaving the field, not the list of models, not "Test
+connection". While a key is typed and not saved, those two do not run and say
+"Save the API key first."
+
 An API key is saved for one service at one whole address. Changing either,
 even to another path on the same server, removes the key unless a new one
 arrives in the same save. A slash added at the end is not a change. A key typed
-for one service or address is refused if another is saved by then. A saved test is forgotten when the key
+for one service or address is refused if another is saved by then, and typed
+text is cleared, with the reason, as soon as the screen shows another service
+or address. A saved test is forgotten when the key
 or anything it tested changes.
 
 On a server other people share, set `LIP_AI_PRIVATE_ADDRESSES=false`. The two

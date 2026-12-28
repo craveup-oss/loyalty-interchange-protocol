@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLatest, createPendingChoice, createSaveQueue, keyStep, sameDestination, saveKeyFor, settledFor, type Destination, type SaveField } from "./saves.js";
+import { createLatest, createPendingChoice, createSaveQueue, keyStep, unsavedKeyField, sameDestination, saveKeyFor, settledFor, type Destination, type SaveField } from "./saves.js";
 
 const later = <T>(ms: number, value: T, log?: string[], name = ""): Promise<T> =>
   new Promise((resolve) => setTimeout(() => { log?.push(name); resolve(value); }, ms));
@@ -161,6 +161,29 @@ describe("a typed key belongs to the service and address on screen when typing b
     expect(keyStep(HOSTED, KEY, { provider: "mistral", address: "" }))
       .toEqual({ do: "clear", note: "The service changed, so the key you typed was cleared." });
     expect(keyStep(undefined, KEY, HOSTED)).toMatchObject({ do: "clear" });
+  });
+});
+
+describe("a key that is typed and not saved", () => {
+  it("stops a test, a sample and the model list, which never save it", async () => {
+    const queue = createSaveQueue();
+    let text = KEY;
+    queue.register(unsavedKeyField(() => text));
+    expect(await settledFor(queue, HOSTED, () => HOSTED)).toBe("Save the API key first.");
+    expect(await queue.quiet()).toBe("Save the API key first.");
+    text = "  ";
+    expect(await settledFor(queue, HOSTED, () => HOSTED)).toBeUndefined();
+  });
+
+  it("does not stop its own save, and an address typed just before a click is still saved first", async () => {
+    const queue = createSaveQueue();
+    queue.register(unsavedKeyField(() => KEY));
+    const done: string[] = [];
+    queue.register(field({ flush: () => { void queue.track(later(5, undefined, done, "address")); } }));
+    const sent: unknown[] = [];
+    await saveKeyFor(queue, HOSTED, () => HOSTED, async (change) => { sent.push(change); }, KEY);
+    expect(done).toEqual(["address"]);
+    expect(sent).toHaveLength(1);
   });
 });
 

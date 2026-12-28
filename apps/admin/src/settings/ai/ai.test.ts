@@ -232,12 +232,12 @@ describe("text that stays on screen unsaved", () => {
     expect(addressIsHeld({ text: "", saved: "", problem: "", typing: false })).toBe(false);
   });
 
-  it("is a typed key that was refused, until it is saved or cleared", () => {
-    expect(keyIsHeld({ text: "a-key", entering: true, phase: "failed" })).toBe(true);
-    expect(keyIsHeld({ text: "a-key", entering: true, phase: "idle" })).toBe(false);
-    expect(keyIsHeld({ text: "a-key", entering: true, phase: "saving" })).toBe(false);
-    expect(keyIsHeld({ text: "", entering: true, phase: "failed" })).toBe(false);
-    expect(keyIsHeld({ text: "  ", entering: true, phase: "failed" })).toBe(false);
-    expect(keyIsHeld({ text: "a-key", entering: false, phase: "failed" })).toBe(false);
+  it("is any key in the field that is not saved, from its first character, typed or filled in by the browser", () => {
+    expect(keyIsHeld({ text: "a", entering: true })).toBe(true);
+    expect(keyIsHeld({ text: "a-key-the-browser-filled-in", entering: true })).toBe(true);
+    expect(keyIsHeld({ text: "", entering: true })).toBe(false);
+    expect(keyIsHeld({ text: "  ", entering: true })).toBe(false);
+    // Saved or cancelled: the field is gone.
+    expect(keyIsHeld({ text: "a-key", entering: false })).toBe(false);
   });
 });

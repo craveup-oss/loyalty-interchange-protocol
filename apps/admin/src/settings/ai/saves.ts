@@ -8,7 +8,7 @@ export interface SaveField {
   flush(): void;
   /** Why this field shows something that is not saved and will not be, or undefined. */
   blocked(): string | undefined;
-  /** Handed over after every other field has been saved: the API key, which belongs to the saved address. */
+  /** Asked after every other field has been saved, and left out of a key's own save: the API key. */
   late?: boolean;
 }
 
@@ -78,6 +78,14 @@ export function sameDestination(a: Destination, b: Destination): boolean {
   return a.provider === b.provider && a.address.trim() === b.address.trim();
 }
 
+/**
+ * The key field's say in a test, a sample or the model list. They never save a key: it has
+ * its own Save button. While one is typed and not saved, they do not run.
+ */
+export function unsavedKeyField(typed: () => string): SaveField {
+  return { late: true, flush: () => undefined, blocked: () => (typed().trim() === "" ? undefined : "Save the API key first.") };
+}
+
 const CHANGED_WHILE_WAITING = "The service or address on this screen changed while this was waiting.";
 
 /**
@@ -131,8 +139,8 @@ export type KeyStep =
   | { do: "clear"; note: string };
 
 /**
- * What to do with the text in the key field, asked on Enter, on leaving the field, before any
- * button's request and whenever the screen changes. Typed text belongs to the service and
+ * What to do with the text in the key field, asked on Save or Enter and whenever the screen
+ * changes. Typed text belongs to the service and
  * address on screen when typing began, `typedFor`. Once the screen shows another, the text
  * is cleared: it is never sent for anything else.
  */

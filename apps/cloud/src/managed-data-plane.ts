@@ -232,7 +232,7 @@ export class ManagedPostgresDataPlaneManager implements CloudProvisioner {
     return [...this.started.values()].map((runtime) => ({ ...runtime.descriptor }));
   }
 
-  /** Enrolls a Crave customer through the same transactional tenant runtime as HTTP traffic. */
+  /** Enrolls a customer through the same transactional tenant runtime as HTTP traffic. */
   public async enrollCustomer(input: {
     tenantId: string;
     programId: string;

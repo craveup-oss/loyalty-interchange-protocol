@@ -93,10 +93,19 @@ The OpenRegulars member identity contains only the stable internal customer id:
 ```json
 {
   "type": "external",
-  "issuer": "craveup-customer",
+  "issuer": "openregulars-customer",
   "value": "customer_..."
 }
 ```
+
+Existing links and stored identities stay unchanged. When a link is missing,
+the resolver first looks up the previous issuer (`craveup-customer`) with the
+same program and customer ID. It reuses an active member and only enrolls
+under `openregulars-customer` after a successful lookup finds no match.
+The resolver needs both member lookup and enrollment access. Keep
+`source.system` unchanged during rollout so shared idempotency keys prevent
+duplicate enrollments, and move all writers for a program together because
+fallback lookup only checks `craveup-customer` from the new resolver.
 
 Provider subjects, raw JWTs, email addresses, and phone numbers do not cross the
 OpenRegulars transaction boundary. Linking a new Clerk/Auth0 identity therefore does not

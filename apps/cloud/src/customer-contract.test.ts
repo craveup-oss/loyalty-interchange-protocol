@@ -29,7 +29,7 @@ import type {
 } from "./customer-types.js";
 
 const issuer = "https://identity.example.com";
-const audience = "craveup-customer";
+const audience = "openregulars-customer";
 const tenantId = "tenant_acme";
 let privateKey: CryptoKey;
 let key: JWTVerifyGetKey;

@@ -805,20 +805,25 @@ export class AccessControlService {
   private commit<T>(
     change: (state: AccessControlState) => { state: AccessControlState; result: T }
   ): Promise<T> {
+    const deadline = performance.now() + STORE_TIMEOUT_MS;
+    const remaining = () => Math.max(0, deadline - performance.now());
+    let expired = false;
     const run = this.queue.then(async () => {
+      if (expired || remaining() <= 0) return undefined as T;
       if (this.saveUnconfirmed) {
         const reloadedAt = performance.now();
-        this.adopt(await this.load(), reloadedAt);
+        this.adopt(await within(remaining(), this.load(), () => new AccessChangeUnconfirmedError()), reloadedAt);
         this.saveUnconfirmed = false;
       }
-      await this.refresh();
+      await within(remaining(), this.refresh(), () => new AccessChangeUnconfirmedError());
       for (let attempt = 1; ; attempt += 1) {
+        if (expired || remaining() <= 0) throw new AccessChangeUnconfirmedError();
         const next = change(this.state);
         if (next.state === this.state) return next.result;
         const startedAt = performance.now();
         try {
           const revision = await within(
-            STORE_TIMEOUT_MS,
+            remaining(),
             this.store.save(next.state, this.revision),
             () => new AccessChangeUnconfirmedError()
           );
@@ -832,15 +837,21 @@ export class AccessControlService {
           }
           if (!(error instanceof Error) || error.name !== "StateRevisionConflictError") throw error;
           const reloadedAt = performance.now();
-          this.adopt(await this.load(), reloadedAt);
+          this.adopt(await within(remaining(), this.load(), () => new AccessChangeUnconfirmedError()), reloadedAt);
           if (attempt === SAVE_ATTEMPTS) {
             throw new EngineError("conflict", "Users and keys were changed somewhere else. Try again.", 409);
           }
-          await new Promise((resolve) => setTimeout(resolve, Math.random() * SAVE_RETRY_WAIT_MS));
+          const wait = Math.min(remaining(), Math.random() * SAVE_RETRY_WAIT_MS);
+          if (wait <= 0) throw new AccessChangeUnconfirmedError();
+          await new Promise((resolve) => setTimeout(resolve, wait));
         }
       }
     });
+    const bounded = within(STORE_TIMEOUT_MS, run, () => {
+      expired = true;
+      return new AccessChangeUnconfirmedError();
+    });
     this.queue = run.catch(() => undefined);
-    return run;
+    return bounded;
   }
 }

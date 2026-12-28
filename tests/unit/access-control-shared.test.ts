@@ -143,6 +143,31 @@ describe("access control on a shared database", () => {
     await service.close();
   });
 
+  it("times out queued changes on one five-second deadline without running expired ones later", async () => {
+    vi.useFakeTimers({ toFake: [...CLOCKS, "setTimeout", "clearTimeout"] });
+    const row = new SharedRow();
+    const service = await server(row);
+    const { api_key } = await keyOn(service);
+    const savesBefore = row.saves;
+    const slow = gate();
+    row.hold = slow.closed;
+    const first = service.recordAudit(service.rootPrincipal(), "test.1", "test");
+    const second = service.recordAudit(service.rootPrincipal(), "test.2", "test");
+    const third = service.revokeApiKey(api_key.key_id, service.rootPrincipal());
+    const expectations = [first, second, third].map((p) =>
+      expect(p).rejects.toMatchObject({ status: 503, code: "access_change_unconfirmed" })
+    );
+    await vi.waitFor(() => expect(row.saves).toBe(savesBefore + 1));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await Promise.all(expectations);
+    row.hold = undefined;
+    slow.open();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(row.current!.state.api_keys[0]).toMatchObject({ active: true });
+    expect(row.saves).toBe(savesBefore + 1);
+  });
+
   it("does not wait for ever on a database that stops answering", async () => {
     vi.useFakeTimers({ toFake: [...CLOCKS, "setTimeout", "clearTimeout"] });
     const row = new SharedRow();
@@ -171,10 +196,9 @@ describe("access control on a shared database", () => {
     row.hold = new Promise(() => {});
     expect(await service.authenticate(secret)).toBeDefined();
     await vi.waitFor(() => expect(row.saves).toBe(saves + 1));
-    row.hold = undefined;
-    const revoked = service.revokeApiKey(api_key.key_id, service.rootPrincipal());
     await vi.advanceTimersByTimeAsync(5_000);
-    await revoked;
+    row.hold = undefined;
+    await service.revokeApiKey(api_key.key_id, service.rootPrincipal());
     expect(row.current!.state.api_keys[0]).toMatchObject({ active: false });
     expect(await service.authenticate(secret)).toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);

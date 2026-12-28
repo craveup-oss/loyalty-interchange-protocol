@@ -64,19 +64,30 @@
   correction past it is answered with 422 and changes nothing. Credits also
   leave room for redeemed points, so a redemption can always be reversed. A
   refund is still accepted at the lowest balance and takes back what fits.
-  `lip state import` and `lip state export` refuse amounts outside the range.
+  `lip state import` and `lip state export` refuse amounts outside the range,
+  now or once points expire, and expiring balances below zero.
 - A visit or stamp card issues at most 100 rewards for one order. Anything
   earned beyond that is kept and issued on the guest's next order.
 - Fix stamps credited with an expiry date being taken off the balance a second
-  time when they expired after a reward had already used them.
+  time when they expired after a reward had already used them. This applies to
+  rewards issued after the upgrade. Balances that were already reduced this way
+  are not corrected.
 - **Messaging connectors now follow the webhook destination rules:** public
   HTTPS only, no redirects, checked on save and before each delivery. A saved
   connector on `http://` or a private address stays listed, but its deliveries
   fail with a message saying why. For a receiver on your own computer, set
   `LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS=true`. Use that only for local work.
 - Changing a messaging connector's URL needs a new secret.
+- A messaging connector whose URL is no longer allowed can be switched off as it
+  is. Messages queued for a switched-off connector wait until it is on again and
+  no longer hold up other jobs.
 - Webhooks and messaging connectors connect only to the addresses that were
-  checked.
+  checked. Looking the name up counts towards the delivery timeout, requests
+  name OpenRegulars as the user agent, and IPv6 addresses that carry a private
+  IPv4 address are refused.
+- `lip serve`, `lip mock`, `lip quickstart` and `npm start` read `LIP_API_KEY` when
+  `--api-key` is not given. Prefer it for a key of your own: npm prints the
+  command it runs, options included.
 - The startup output shows the Admin/API key only when it is the local default,
   `lip-dev-key`. For any other key it says whether it came from `--api-key` or
   `LIP_API_KEY`. With Docker, `docker compose logs lip` no longer shows the key.

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { TSchema } from "@sinclair/typebox";
 import {
   AccrualPostRequestSchema,
@@ -43,11 +44,12 @@ import {
   memberExport,
   type EngagementService
 } from "./engagement.js";
-import type {
-  AccessControlService,
-  TenantPermission,
-  TenantPrincipal,
-  TenantRole
+import {
+  AccessUnavailableError,
+  type AccessControlService,
+  type TenantPermission,
+  type TenantPrincipal,
+  type TenantRole
 } from "./access-control.js";
 import {
   isDemoProgram,
@@ -264,13 +266,17 @@ interface AdminSession {
 }
 
 /** Looks the key up again on every request, so a session never outlives or outranks it. */
-async function sessionPrincipal(
-  session: AdminSession | undefined,
-  options: ServerOptions
+function sessionPrincipal(
+  request: IncomingMessage,
+  options: ServerOptions,
+  sessions: ReadonlyMap<string, AdminSession>
 ): Promise<TenantPrincipal | undefined> {
-  if (!session || session.expiresAt <= Date.now()) return undefined;
-  if (session.keyId === undefined) return rootPrincipal(options);
-  return options.admin?.access?.principalForApiKey(session.keyId);
+  return principalOnce(sessionCallers, request, async () => {
+    const session = sessions.get(cookieValue(request, "lip_admin_session") ?? "");
+    if (!session || session.expiresAt <= Date.now()) return undefined;
+    if (session.keyId === undefined) return rootPrincipal(options);
+    return options.admin?.access?.principalForApiKey(session.keyId);
+  });
 }
 
 function bearerSecret(request: IncomingMessage): string | undefined {
@@ -292,16 +298,51 @@ function rootPrincipal(options: ServerOptions): TenantPrincipal {
   };
 }
 
-async function bearerPrincipal(
+interface Caller {
+  principal: Promise<TenantPrincipal | undefined>;
+  resolve: () => Promise<TenantPrincipal | undefined>;
+}
+const bearerCallers = new WeakMap<IncomingMessage, Caller>();
+const sessionCallers = new WeakMap<IncomingMessage, Caller>();
+
+/** Settled once per request, so its permission, scope, actor and audit entry always agree. */
+function principalOnce(
+  callers: WeakMap<IncomingMessage, Caller>,
+  request: IncomingMessage,
+  resolve: Caller["resolve"]
+): Caller["principal"] {
+  const known = callers.get(request);
+  if (known) return known.principal;
+  const principal = resolve();
+  callers.set(request, { principal, resolve });
+  return principal;
+}
+
+/** Refuses a request whose key or session changed after it was let in. */
+async function assertCallerUnchanged(request: IncomingMessage): Promise<void> {
+  for (const callers of [bearerCallers, sessionCallers]) {
+    const caller = callers.get(request);
+    const principal = await caller?.principal;
+    if (caller && principal && !isDeepStrictEqual(await caller.resolve(), principal)) throw unauthorized();
+  }
+}
+
+function unauthorized(): TransportError {
+  return new TransportError(401, "unauthorized", "Unauthorized", "The key or session is no longer valid");
+}
+
+function bearerPrincipal(
   request: IncomingMessage,
   options: ServerOptions
 ): Promise<TenantPrincipal | undefined> {
-  const secret = bearerSecret(request);
-  if (!secret) return undefined;
-  if (equalSecret(secret, options.apiKey)) {
-    return rootPrincipal(options);
-  }
-  return options.admin?.access?.authenticate(secret);
+  return principalOnce(bearerCallers, request, async () => {
+    const secret = bearerSecret(request);
+    if (!secret) return undefined;
+    if (equalSecret(secret, options.apiKey)) {
+      return rootPrincipal(options);
+    }
+    return options.admin?.access?.authenticate(secret);
+  });
 }
 
 async function protocolAuthorized(
@@ -583,7 +624,7 @@ async function isAdminWriteAuthorized(
   const csrfHeader = request.headers["x-lip-csrf"];
   if (!session || !csrfCookie || typeof csrfHeader !== "string") return false;
   const expected = sessions.get(session);
-  const principal = await sessionPrincipal(expected, options);
+  const principal = await sessionPrincipal(request, options, sessions);
   return Boolean(
     expected &&
     principal &&
@@ -600,7 +641,17 @@ async function adminPrincipal(
   sessions: ReadonlyMap<string, AdminSession>
 ): Promise<TenantPrincipal | undefined> {
   return await bearerPrincipal(request, options) ??
-    await sessionPrincipal(sessions.get(cookieValue(request, "lip_admin_session") ?? ""), options);
+    await sessionPrincipal(request, options, sessions);
+}
+
+async function requiredAdminPrincipal(
+  request: IncomingMessage,
+  options: ServerOptions,
+  sessions: ReadonlyMap<string, AdminSession>
+): Promise<TenantPrincipal> {
+  const principal = await adminPrincipal(request, options, sessions);
+  if (!principal) throw unauthorized();
+  return principal;
 }
 
 async function adminActor(
@@ -608,7 +659,7 @@ async function adminActor(
   options: ServerOptions,
   sessions: ReadonlyMap<string, AdminSession>
 ): Promise<string> {
-  return (await adminPrincipal(request, options, sessions))?.actor_id ?? "unknown-admin";
+  return (await requiredAdminPrincipal(request, options, sessions)).actor_id;
 }
 
 const contentTypes: Record<string, string> = {
@@ -736,6 +787,7 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
     }
     chunks.push(chunk);
   }
+  await assertCallerUnchanged(request);
 
   try {
     return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
@@ -1758,12 +1810,10 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
-        const principal = await adminPrincipal(request, options, adminSessions);
-        const administers = principal !== undefined && (
-          principal.actor_type === "root" ||
+        const principal = await requiredAdminPrincipal(request, options, adminSessions);
+        const administers = principal.actor_type === "root" ||
           (options.admin?.access?.hasPermission(principal, "access:manage") === true &&
-            !options.admin.access.locationScopeFor(principal))
-        );
+            !options.admin.access.locationScopeFor(principal));
         if (settingsRoute.write) {
           if (!administers) {
             sendJson(
@@ -1937,7 +1987,7 @@ export function createReferenceRequestHandler(
           );
           return;
         }
-        const principal = (await adminPrincipal(request, options, adminSessions))!;
+        const principal = await requiredAdminPrincipal(request, options, adminSessions);
         const body = await readBody(request);
         const values = body && typeof body === "object" && !Array.isArray(body)
           ? body as Record<string, unknown>
@@ -2110,10 +2160,8 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
-        const principal = await adminPrincipal(request, options, adminSessions);
-        const scope = principal && options.admin?.access
-          ? options.admin.access.locationScopeFor(principal)
-          : undefined;
+        const principal = await requiredAdminPrincipal(request, options, adminSessions);
+        const scope = options.admin?.access?.locationScopeFor(principal);
         if (method === "GET" && path === "/admin/api/v1/locations") {
           const locations = locationDirectory.listLocations().filter((location) =>
             !scope || scope.includes(location.location_id)
@@ -2469,8 +2517,7 @@ export function createReferenceRequestHandler(
           );
         }
         setWriteFrozen(values["write_frozen"]);
-        const principal = await bearerPrincipal(request, options) ??
-          await adminPrincipal(request, options, adminSessions);
+        const principal = await adminPrincipal(request, options, adminSessions);
         if (principal) {
           try {
             await options.admin?.access?.recordAudit(
@@ -2591,10 +2638,10 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
-        const principal = await adminPrincipal(request, options, adminSessions);
+        const principal = await requiredAdminPrincipal(request, options, adminSessions);
         if (
           !(await isAdminWriteAuthorized(request, options, adminSessions, "admin:write")) ||
-          (principal && options.admin?.access?.locationScopeFor(principal))
+          options.admin?.access?.locationScopeFor(principal)
         ) {
           sendJson(
             response,
@@ -2645,8 +2692,8 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
-        const programPrincipal = await adminPrincipal(request, options, adminSessions);
-        if (programPrincipal && options.admin?.access?.locationScopeFor(programPrincipal)) {
+        const programPrincipal = await requiredAdminPrincipal(request, options, adminSessions);
+        if (options.admin?.access?.locationScopeFor(programPrincipal)) {
           sendJson(
             response,
             403,
@@ -2839,6 +2886,16 @@ export function createReferenceRequestHandler(
           response,
           error.status,
           problem(error.status, "Loyalty operation failed", error.code, error.message),
+          "application/problem+json"
+        );
+        return;
+      }
+      if (error instanceof AccessUnavailableError) {
+        response.setHeader("retry-after", "2");
+        sendJson(
+          response,
+          error.status,
+          problem(error.status, "Service Unavailable", "access_unavailable", error.message),
           "application/problem+json"
         );
         return;

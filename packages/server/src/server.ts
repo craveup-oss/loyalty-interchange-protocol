@@ -929,7 +929,11 @@ export function createReferenceRequestHandler(
   return (request: IncomingMessage, response: ServerResponse) => {
     const startedAt = performance.now();
     const method = request.method ?? "GET";
-    const path = new URL(request.url ?? "/", "http://localhost").pathname;
+    const rawTarget = request.url ?? "/";
+    const target = URL.canParse(rawTarget, "http://localhost")
+      ? new URL(rawTarget, "http://localhost")
+      : undefined;
+    const path = target?.pathname ?? "";
     const suppliedRequestId = request.headers["x-request-id"];
     const requestId = typeof suppliedRequestId === "string" &&
       /^[A-Za-z0-9._:-]{1,128}$/.test(suppliedRequestId)
@@ -1028,6 +1032,16 @@ export function createReferenceRequestHandler(
         // Request logging must never change the HTTP response.
       }
     });
+
+    if (!target) {
+      sendJson(
+        response,
+        400,
+        problem(400, "Bad Request", "invalid_request_target", "The request address is not a valid URL"),
+        "application/problem+json"
+      );
+      return;
+    }
 
     const enforceRateLimit = (): boolean => {
       if (!rateLimiter) return true;

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -639,6 +640,34 @@ postgresDescribe("Cloud Postgres integration", () => {
       );
     } finally {
       await cloud.close();
+    }
+  });
+});
+
+describe("Cloud request target", () => {
+  it("answers 400 when the target cannot be read and keeps serving", async () => {
+    const repository = new MemoryCloudRepository();
+    const running = await startCloudServer(
+      new CloudControlPlane({ repository, regions: ["us-east-1"] }),
+      { operators: new CloudOperatorService({ repository }), host: "127.0.0.1", port: 0 }
+    );
+    const { hostname, port } = new URL(running.url);
+    try {
+      const answer = await new Promise<string>((resolve, reject) => {
+        let received = "";
+        const socket = connect(Number(port), hostname, () =>
+          socket.write("GET // HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        );
+        socket.setTimeout(3_000, () => socket.destroy(new Error("No answer")));
+        socket.on("data", (chunk) => { received += chunk.toString(); });
+        socket.on("end", () => resolve(received));
+        socket.on("error", reject);
+      });
+      expect(answer).toMatch(/^HTTP\/1\.1 400 /);
+      expect(answer).toContain("\"code\":\"invalid_request_target\"");
+      expect((await fetch(`${running.url}/health`)).status).toBe(200);
+    } finally {
+      await running.close();
     }
   });
 });

@@ -671,10 +671,21 @@ export function createCloudServer(
   const metrics = new CloudHttpMetrics();
   return createServer((request, response) => {
     const method = request.method ?? "GET";
-    const url = new URL(request.url ?? "/", "http://cloud.local");
-    const path = url.pathname;
+    const rawTarget = request.url ?? "/";
+    const url = URL.canParse(rawTarget, "http://cloud.local")
+      ? new URL(rawTarget, "http://cloud.local")
+      : undefined;
     response.once("finish", () => metrics.observe(method, response.statusCode));
     const headers = corsHeaders(request, options);
+    if (!url) {
+      sendProblem(
+        response,
+        new CloudError(400, "invalid_request_target", "The request address is not a valid URL"),
+        headers
+      );
+      return;
+    }
+    const path = url.pathname;
     if (method === "OPTIONS") {
       response.writeHead(204, headers);
       response.end();

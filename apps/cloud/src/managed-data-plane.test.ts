@@ -188,6 +188,10 @@ describe("managed data-plane manager", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ protocol_version: "1.0" });
+
+    const unreadable = await fetch(`${server.url}/runtime/v1/environments/env-alpha//`);
+    expect(unreadable.status).toBe(400);
+    expect(await unreadable.json()).toMatchObject({ code: "invalid_request_target" });
   });
 
   it("keeps the environment prefix in Admin redirects and discovery links", async () => {

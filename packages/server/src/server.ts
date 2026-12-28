@@ -270,8 +270,14 @@ function equalSecret(left: string, right: string): boolean {
 interface AdminSession {
   csrf: string;
   expiresAt: number;
+  /** The same moment on performance.now(), for when the computer's clock is set back. */
+  endsAt: number;
   /** The API key that signed in. Absent for the root key. */
   keyId?: string;
+}
+
+function sessionEnded({ expiresAt, endsAt }: AdminSession): boolean {
+  return expiresAt <= Date.now() || endsAt <= performance.now();
 }
 
 /** Looks the key up again on every request, so a session never outlives or outranks it. */
@@ -282,7 +288,7 @@ function sessionPrincipal(
 ): Promise<TenantPrincipal | undefined> {
   return principalOnce(sessionCallers, request, async () => {
     const session = sessions.get(cookieValue(request, "lip_admin_session") ?? "");
-    if (!session || session.expiresAt <= Date.now()) return undefined;
+    if (!session || sessionEnded(session)) return undefined;
     if (session.keyId === undefined) return rootPrincipal(options);
     return options.admin?.access?.principalForApiKey(session.keyId);
   });
@@ -1686,13 +1692,13 @@ export function createReferenceRequestHandler(
         }
         const session = randomUUID();
         const csrf = randomUUID();
-        const signedInAt = Date.now();
-        for (const [id, { expiresAt }] of adminSessions) {
-          if (expiresAt <= signedInAt) adminSessions.delete(id);
+        for (const [id, known] of adminSessions) {
+          if (sessionEnded(known)) adminSessions.delete(id);
         }
         adminSessions.set(session, {
           csrf,
-          expiresAt: signedInAt + ADMIN_SESSION_SECONDS * 1_000,
+          expiresAt: Date.now() + ADMIN_SESSION_SECONDS * 1_000,
+          endsAt: performance.now() + ADMIN_SESSION_SECONDS * 1_000,
           ...(principal.actor_type === "root" ? {} : { keyId: principal.actor_id })
         });
         const cookieAttrs = adminCookieAttributes(request);
@@ -1755,6 +1761,7 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
+        const accessControl = await options.admin?.access?.latestSnapshot();
         const snapshot = options.executeEngineOperation
           ? await options.executeEngineOperation(() => engine.inspectAdmin())
           : engine.inspectAdmin();
@@ -1792,9 +1799,7 @@ export function createReferenceRequestHandler(
             memberships: [],
             audit: []
           },
-          ...(options.admin?.access
-            ? { access_control: options.admin.access.snapshot() }
-            : {}),
+          ...(accessControl ? { access_control: accessControl } : {}),
           engagement: options.admin?.engagement?.snapshot() ?? {
             connectors: [],
             jobs: []
@@ -2920,7 +2925,7 @@ export function createReferenceRequestHandler(
         sendJson(
           response,
           error.status,
-          problem(error.status, "Service Unavailable", "access_unavailable", error.message),
+          problem(error.status, "Service Unavailable", error.code, error.message),
           "application/problem+json"
         );
         return;

@@ -131,7 +131,9 @@ export const MAX_ROTATION_OVERLAP_SECONDS = 604_800;
 const REFRESH_INTERVAL_MS = 2_000;
 /** How long keys keep working on the last known state while the store cannot be read. */
 const UNREADABLE_GRACE_MS = 30_000;
-const LOAD_TIMEOUT_MS = 5_000;
+const STORE_TIMEOUT_MS = 5_000;
+/** How long a list of users and keys waits for the newest state before it shows what is known. */
+const LIST_WAIT_MS = 1_000;
 /** A key's last-used time is saved at most this often. */
 const LAST_USED_INTERVAL_MS = 60_000;
 const SAVE_ATTEMPTS = 10;
@@ -140,10 +142,34 @@ const SAVE_RETRY_WAIT_MS = 25;
 /** Whether a key is still valid cannot be told right now. It says nothing about the key itself. */
 export class AccessUnavailableError extends Error {
   public readonly status = 503;
+  public readonly code: string = "access_unavailable";
+
+  public constructor(message = "Users and keys cannot be read right now. Try again shortly.") {
+    super(message);
+    this.name = "AccessUnavailableError";
+  }
+}
+
+/** The store did not answer in time, so the change may or may not have been saved. */
+export class AccessChangeUnconfirmedError extends AccessUnavailableError {
+  public override readonly code = "access_change_unconfirmed";
 
   public constructor() {
-    super("Users and keys cannot be read right now. Try again shortly.");
-    this.name = "AccessUnavailableError";
+    super("The database took too long, so this change may not have been saved. Check the list of users and keys, then try again.");
+    this.name = "AccessChangeUnconfirmedError";
+  }
+}
+
+/** Stops waiting after `ms`. The work itself is not cancelled. */
+async function within<T>(ms: number, work: Promise<T>, late: () => Error): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(late()), ms); })
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -203,9 +229,11 @@ export class AccessControlService {
   private revision: number;
   private queue: Promise<unknown> = Promise.resolve();
   private refreshing: Promise<void> | undefined;
-  private loadStartedAt = Date.now();
+  // These ages use performance.now(), which does not change when the computer's clock is set.
+  private loadStartedAt = performance.now();
   /** When the in-memory copy was last known to match the store. */
-  private confirmedAt = Date.now();
+  private confirmedAt = performance.now();
+  private saveUnconfirmed = false;
   private readonly lastUsedSavedAt = new Map<string, number>();
 
   private constructor(
@@ -288,6 +316,12 @@ export class AccessControlService {
   ): boolean {
     return principal.tenant_id === this.state.tenant.tenant_id &&
       principal.permissions.includes(permission);
+  }
+
+  /** The snapshot with what other servers saved, as far as the store answers in time. */
+  public async latestSnapshot(): Promise<AccessControlSnapshot> {
+    await within(LIST_WAIT_MS, this.refresh(), () => new AccessUnavailableError()).catch(() => undefined);
+    return this.snapshot();
   }
 
   public snapshot(): AccessControlSnapshot {
@@ -705,7 +739,7 @@ export class AccessControlService {
   }
 
   private isCurrent(): boolean {
-    return Date.now() - this.confirmedAt <= UNREADABLE_GRACE_MS;
+    return performance.now() - this.confirmedAt <= UNREADABLE_GRACE_MS;
   }
 
   private async requireCurrentState(): Promise<void> {
@@ -718,9 +752,9 @@ export class AccessControlService {
    * in place. Once that is too old to rely on, every call tries again.
    */
   private async refresh(): Promise<void> {
-    const due = Date.now() - this.loadStartedAt >= REFRESH_INTERVAL_MS || !this.isCurrent();
+    const due = performance.now() - this.loadStartedAt >= REFRESH_INTERVAL_MS || !this.isCurrent();
     if (!this.refreshing && due) {
-      const startedAt = Date.now();
+      const startedAt = performance.now();
       this.loadStartedAt = startedAt;
       const revision = this.revision;
       this.refreshing = this.load().then((loaded) => {
@@ -731,18 +765,8 @@ export class AccessControlService {
     await this.refreshing;
   }
 
-  private async load(): Promise<VersionedState<AccessControlState> | null> {
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      return await Promise.race([
-        this.store.load(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new AccessUnavailableError()), LOAD_TIMEOUT_MS);
-        })
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
+  private load(): Promise<VersionedState<AccessControlState> | null> {
+    return within(STORE_TIMEOUT_MS, this.store.load(), () => new AccessUnavailableError());
   }
 
   /** Missing or unreadable state ends the grace period at once: waiting will not repair it. */
@@ -758,14 +782,15 @@ export class AccessControlService {
 
   /** Best effort: a request is never refused or held up because this could not be saved. */
   private noteLastUsed(keyId: string): void {
-    const usedAt = Date.now();
+    const usedAt = performance.now();
+    const lastUsedAt = now();
     if (usedAt - (this.lastUsedSavedAt.get(keyId) ?? -Infinity) < LAST_USED_INTERVAL_MS) return;
     this.lastUsedSavedAt.set(keyId, usedAt);
     void this.commit((state) => ({
       state: {
         ...state,
         api_keys: state.api_keys.map((candidate) => candidate.key_id === keyId
-          ? { ...candidate, last_used_at: new Date(usedAt).toISOString() }
+          ? { ...candidate, last_used_at: lastUsedAt }
           : candidate)
       },
       result: undefined
@@ -775,24 +800,38 @@ export class AccessControlService {
   /**
    * Applies one change at a time and keeps it only once the store accepted it.
    * When another server saved first, the change is made again on its state.
+   * After a save with an unknown outcome, the next change starts from the store.
    */
   private commit<T>(
     change: (state: AccessControlState) => { state: AccessControlState; result: T }
   ): Promise<T> {
     const run = this.queue.then(async () => {
+      if (this.saveUnconfirmed) {
+        const reloadedAt = performance.now();
+        this.adopt(await this.load(), reloadedAt);
+        this.saveUnconfirmed = false;
+      }
       await this.refresh();
       for (let attempt = 1; ; attempt += 1) {
         const next = change(this.state);
         if (next.state === this.state) return next.result;
-        const startedAt = Date.now();
+        const startedAt = performance.now();
         try {
-          const revision = await this.store.save(next.state, this.revision);
+          const revision = await within(
+            STORE_TIMEOUT_MS,
+            this.store.save(next.state, this.revision),
+            () => new AccessChangeUnconfirmedError()
+          );
           // A refresh may already have read this save, or a newer one.
           if (revision > this.revision) this.adopt({ state: next.state, revision }, startedAt);
           return next.result;
         } catch (error) {
+          if (error instanceof AccessChangeUnconfirmedError) {
+            this.saveUnconfirmed = true;
+            this.loadStartedAt = -Infinity;
+          }
           if (!(error instanceof Error) || error.name !== "StateRevisionConflictError") throw error;
-          const reloadedAt = Date.now();
+          const reloadedAt = performance.now();
           this.adopt(await this.load(), reloadedAt);
           if (attempt === SAVE_ATTEMPTS) {
             throw new EngineError("conflict", "Users and keys were changed somewhere else. Try again.", 409);

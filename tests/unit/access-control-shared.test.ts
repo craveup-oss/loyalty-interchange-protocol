@@ -16,6 +16,8 @@ class SharedRow {
   public failure: Error | undefined;
   public hold: Promise<void> | undefined;
   public holdLoads: Promise<void> | undefined;
+  /** Holds back what a save or load that already ran reports. */
+  public holdAnswers: Promise<void> | undefined;
 
   public open(): AsyncStateStore<AccessControlState> {
     const pause = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -25,7 +27,9 @@ class SharedRow {
         await pause();
         await this.holdLoads;
         if (this.failure) throw this.failure;
-        return structuredClone(this.current);
+        const read = structuredClone(this.current);
+        await this.holdAnswers;
+        return read;
       },
       save: async (state, expected) => {
         this.saves += 1;
@@ -36,6 +40,7 @@ class SharedRow {
         const actual = this.current?.revision ?? 0;
         if (expected !== undefined && expected !== actual) throw new StateRevisionConflictError(expected, actual);
         this.current = { state: saving, revision: actual + 1 };
+        await this.holdAnswers;
         return actual + 1;
       },
       clear: async () => { this.current = null; },
@@ -48,7 +53,12 @@ const server = (row: SharedRow) =>
   AccessControlService.create({ store: row.open(), tenantId: "tenant-acme", tenantName: "Acme" });
 const keyOn = (service: AccessControlService, name = "POS") =>
   service.createApiKey({ name, role: "integration" }, service.rootPrincipal());
-const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+const CLOCKS = ["Date", "performance"] as const;
+const later = (ms: number) => vi.advanceTimersByTime(ms);
+const gate = () => {
+  let open = () => {};
+  return { closed: new Promise<void>((resolve) => { open = resolve; }), open: () => open() };
+};
 
 const unavailable = { name: "AccessUnavailableError", status: 503 };
 
@@ -64,7 +74,7 @@ describe("access control on a shared database", () => {
   });
 
   it("records when a key was last used without waiting, and at most once a minute", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: [...CLOCKS] });
     const row = new SharedRow();
     const service = await server(row);
     const { secret } = await keyOn(service);
@@ -85,7 +95,7 @@ describe("access control on a shared database", () => {
   });
 
   it("accepts keys for 30 seconds without the database, then refuses until it can be read", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: [...CLOCKS] });
     const row = new SharedRow();
     const service = await server(row);
     const { api_key, secret } = await keyOn(service);
@@ -104,7 +114,7 @@ describe("access control on a shared database", () => {
   });
 
   it("answers the first request after a long quiet time", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: [...CLOCKS] });
     const row = new SharedRow();
     const service = await server(row);
     const { secret } = await keyOn(service);
@@ -119,7 +129,7 @@ describe("access control on a shared database", () => {
     }],
     ["is gone", (row: SharedRow) => { row.current = null; }]
   ])("refuses keys at once when the stored access list %s", async (_, change) => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: [...CLOCKS] });
     const row = new SharedRow();
     const service = await server(row);
     const { secret } = await keyOn(service);
@@ -134,7 +144,7 @@ describe("access control on a shared database", () => {
   });
 
   it("does not wait for ever on a database that stops answering", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: [...CLOCKS, "setTimeout", "clearTimeout"] });
     const row = new SharedRow();
     const service = await server(row);
     const { api_key } = await keyOn(service);
@@ -150,6 +160,144 @@ describe("access control on a shared database", () => {
     await refused;
     row.holdLoads = undefined;
     expect(await service.principalForApiKey(api_key.key_id)).toBeDefined();
+  });
+
+  it("lets a key be revoked after an earlier save never finished", async () => {
+    vi.useFakeTimers({ toFake: [...CLOCKS, "setTimeout", "clearTimeout"] });
+    const row = new SharedRow();
+    const service = await server(row);
+    const { api_key, secret } = await keyOn(service);
+    const saves = row.saves;
+    row.hold = new Promise(() => {});
+    expect(await service.authenticate(secret)).toBeDefined();
+    await vi.waitFor(() => expect(row.saves).toBe(saves + 1));
+    row.hold = undefined;
+    const revoked = service.revokeApiKey(api_key.key_id, service.rootPrincipal());
+    await vi.advanceTimersByTimeAsync(5_000);
+    await revoked;
+    expect(row.current!.state.api_keys[0]).toMatchObject({ active: false });
+    expect(await service.authenticate(secret)).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(["is lost", "is made after all"])("does not claim a change whose save took too long and %s", async (outcome) => {
+    vi.useFakeTimers({ toFake: [...CLOCKS, "setTimeout", "clearTimeout"] });
+    const row = new SharedRow();
+    const service = await server(row);
+    const { api_key, secret } = await keyOn(service);
+    const saves = row.saves;
+    const slow = gate();
+    row.hold = slow.closed;
+    const revoked = service.revokeApiKey(api_key.key_id, service.rootPrincipal());
+    const refused = expect(revoked).rejects.toMatchObject({
+      status: 503, code: "access_change_unconfirmed", message: expect.stringMatching(/check.*try again/i)
+    });
+    await vi.waitFor(() => expect(row.saves).toBe(saves + 1));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await refused;
+    expect(service.snapshot().api_keys[0]).toMatchObject({ active: true });
+    row.hold = undefined;
+    if (outcome === "is made after all") {
+      slow.open();
+      await vi.waitFor(() => expect(row.current!.state.api_keys[0]).toMatchObject({ active: false }));
+      expect(await service.authenticate(secret)).toBeUndefined();
+    }
+    const loads = row.loads;
+    await service.revokeApiKey(api_key.key_id, service.rootPrincipal());
+    expect(row.loads).toBeGreaterThanOrEqual(outcome === "is lost" ? loads + 1 : loads);
+    slow.open();
+    await service.recordAudit(service.rootPrincipal(), "test.write", "test");
+    expect(row.current!.state.api_keys).toEqual([expect.objectContaining({ active: false })]);
+    expect(row.current!.state.audit.filter(({ action }) => action === "access.api_key.revoked")).toHaveLength(1);
+  });
+
+  it("does not bring a revoked key back when a slow read finishes after the revocation", async () => {
+    vi.useFakeTimers({ toFake: [...CLOCKS] });
+    const row = new SharedRow();
+    const service = await server(row);
+    const { api_key, secret } = await keyOn(service);
+    const revoking = gate();
+    const reading = gate();
+    row.hold = revoking.closed;
+    const saves = row.saves;
+    const revoked = service.revokeApiKey(api_key.key_id, service.rootPrincipal());
+    await vi.waitFor(() => expect(row.saves).toBe(saves + 1));
+    later(2_001);
+    const loads = row.loads;
+    row.holdAnswers = reading.closed;
+    const during = service.authenticate(secret);
+    await vi.waitFor(() => expect(row.loads).toBe(loads + 1));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    row.holdAnswers = undefined;
+    revoking.open();
+    await revoked;
+    reading.open();
+    expect(await during).toBeUndefined();
+    expect(service.snapshot().api_keys[0]).toMatchObject({ active: false });
+  });
+
+  it("keeps a newer revocation it has read when its own earlier save reports late", async () => {
+    vi.useFakeTimers({ toFake: [...CLOCKS] });
+    const row = new SharedRow();
+    const first = await server(row);
+    const { api_key, secret } = await keyOn(first);
+    const second = await server(row);
+    const answering = gate();
+    row.holdAnswers = answering.closed;
+    const revision = row.current!.revision;
+    const recorded = first.recordAudit(first.rootPrincipal(), "test.write", "test");
+    await vi.waitFor(() => expect(row.current!.revision).toBe(revision + 1));
+    row.holdAnswers = undefined;
+    await second.revokeApiKey(api_key.key_id, second.rootPrincipal());
+    later(2_001);
+    expect(await first.authenticate(secret)).toBeUndefined();
+    answering.open();
+    await recorded;
+    expect(first.snapshot().api_keys[0]).toMatchObject({ active: false });
+    expect(await first.authenticate(secret)).toBeUndefined();
+  });
+
+  it("still notices changes and outages after the computer's clock is set back", async () => {
+    vi.useFakeTimers({ toFake: [...CLOCKS] });
+    const row = new SharedRow();
+    const first = await server(row);
+    const second = await server(row);
+    const { api_key, secret } = await keyOn(first);
+    const other = await keyOn(first, "other");
+    later(2_001);
+    expect(await second.authenticate(secret)).toBeDefined();
+    await vi.waitFor(() => expect(row.current!.state.api_keys.some(({ last_used_at }) => last_used_at)).toBe(true));
+    const used = row.current!.state.api_keys.find(({ key_id }) => key_id === api_key.key_id)!.last_used_at;
+    vi.setSystemTime(Date.now() - 3_600_000);
+    later(61_000);
+    expect(await second.authenticate(secret)).toBeDefined();
+    await vi.waitFor(() => expect(row.current!.state.api_keys.find(({ key_id }) =>
+      key_id === api_key.key_id)!.last_used_at).not.toBe(used));
+    await first.revokeApiKey(api_key.key_id, first.rootPrincipal());
+    later(2_001);
+    expect(await second.authenticate(secret)).toBeUndefined();
+    row.failure = new Error("connection lost");
+    later(31_000);
+    await expect(second.authenticate(other.secret)).rejects.toMatchObject(unavailable);
+  });
+
+  it("lists what another server changed, without waiting long for a database that does not answer", async () => {
+    vi.useFakeTimers({ toFake: [...CLOCKS, "setTimeout", "clearTimeout"] });
+    const row = new SharedRow();
+    const first = await server(row);
+    const second = await server(row);
+    await keyOn(first);
+    later(2_001);
+    expect((await second.latestSnapshot()).api_keys).toHaveLength(1);
+    row.failure = new Error("connection lost");
+    later(60_000);
+    expect((await second.latestSnapshot()).api_keys).toHaveLength(1);
+    row.failure = undefined;
+    row.holdLoads = new Promise(() => {});
+    later(2_001);
+    const listed = second.latestSnapshot();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await listed).api_keys).toHaveLength(1);
   });
 
   it("saves a last-used time before it closes", async () => {
@@ -175,7 +323,7 @@ describe("access control on a shared database", () => {
   });
 
   it("sees keys made and revoked on another server within two seconds", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: [...CLOCKS] });
     const row = new SharedRow();
     const first = await server(row);
     const second = await server(row);
@@ -188,7 +336,7 @@ describe("access control on a shared database", () => {
   });
 
   it("reads the database once for many requests with an unknown key", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: [...CLOCKS] });
     const row = new SharedRow();
     const service = await server(row);
     later(2_001);
@@ -199,7 +347,7 @@ describe("access control on a shared database", () => {
   });
 
   it("can revoke a key made on another server when only the root key is in use", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: [...CLOCKS] });
     const row = new SharedRow();
     const first = await server(row);
     const second = await server(row);

@@ -26,11 +26,11 @@ afterAll(async () => {
   await running?.close();
   await platform?.close();
 });
-beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date", "performance"] }); });
 afterEach(() => { vi.useRealTimers(); });
 
 const root = () => platform.access.rootPrincipal();
-const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+const later = (ms: number) => vi.advanceTimersByTime(ms);
 
 async function mint(role: TenantRole, extra: { expires_at?: string } = {}) {
   const { api_key, secret } = await platform.access.createApiKey({ name: role, role, ...extra }, root());
@@ -106,6 +106,15 @@ describe("Admin session", () => {
     expect(await session.read()).toBe(401);
     expect(await session.createKey()).toBe(401);
     expect(await session.signedIn()).toBe(false);
+  });
+
+  it("is not made longer by setting the computer's clock back", async () => {
+    const session = await signIn(ROOT);
+    vi.setSystemTime(Date.now() - 3 * HOUR);
+    later(8 * HOUR - 1_000);
+    expect(await session.read()).toBe(200);
+    later(1_000);
+    expect(await session.read()).toBe(401);
   });
 
   it("uses the role and locations the key has now", async () => {

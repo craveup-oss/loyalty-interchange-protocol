@@ -1,7 +1,8 @@
 import { request as httpRequest } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { VersionedState } from "@loyalty-interchange/storage";
+import type { AsyncStateStore, VersionedState } from "@loyalty-interchange/storage";
 import {
+  AccessChangeUnconfirmedError,
   AccessControlService,
   createDemoPlatform,
   startReferenceServer,
@@ -16,28 +17,26 @@ let platform: DemoPlatform;
 let access: AccessControlService;
 let running: RunningServer;
 let databaseDown: boolean;
+let store: AsyncStateStore<AccessControlState>;
 
 beforeEach(async () => {
   databaseDown = false;
   let row: VersionedState<AccessControlState> | null = null;
   platform = await createDemoPlatform({ databasePath: ":memory:" });
-  access = await AccessControlService.create({
-    tenantId: "tenant-acme",
-    tenantName: "Acme",
-    store: {
-      load: async () => {
-        if (databaseDown) throw new Error("connection lost");
-        return structuredClone(row);
-      },
-      save: async (state) => {
-        if (databaseDown) throw new Error("connection lost");
-        row = { state: structuredClone(state), revision: (row?.revision ?? 0) + 1 };
-        return row.revision;
-      },
-      clear: async () => { row = null; },
-      close: async () => undefined
-    }
-  });
+  store = {
+    load: async () => {
+      if (databaseDown) throw new Error("connection lost");
+      return structuredClone(row);
+    },
+    save: async (state) => {
+      if (databaseDown) throw new Error("connection lost");
+      row = { state: structuredClone(state), revision: (row?.revision ?? 0) + 1 };
+      return row.revision;
+    },
+    clear: async () => { row = null; },
+    close: async () => undefined
+  };
+  access = await AccessControlService.create({ store, tenantId: "tenant-acme", tenantName: "Acme" });
   running = await startReferenceServer(platform.engine, {
     apiKey: ROOT,
     rateLimit: false,
@@ -143,9 +142,9 @@ describe.each(["bearer", "session"])("one request made with a %s", (kind) => {
     const { secret } = await mint(false);
     const headers = await headersFor(kind, secret);
     const rootHeaders = await headersFor(kind, ROOT);
-    vi.useFakeTimers({ toFake: ["Date"] });
+    const clock = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => clock() + 31_000);
     databaseDown = true;
-    vi.setSystemTime(Date.now() + 31_000);
     const response = await fetch(`${running.url}/admin/api/v1/locations`, { headers });
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ code: "access_unavailable" });
@@ -166,4 +165,32 @@ it("records a platform write under a key that stops right after it", async () =>
   } else {
     throw new Error(`${response.status} ${await response.text()}`);
   }
+});
+
+it("shows the root key what another server changed, and still answers when the database is down", async () => {
+  const other = await AccessControlService.create({ store, tenantId: "tenant-acme", tenantName: "Acme" });
+  await other.createApiKey({ name: "made elsewhere", role: "viewer" }, other.rootPrincipal());
+  const clock = performance.now.bind(performance);
+  let ahead = 2_001;
+  vi.spyOn(performance, "now").mockImplementation(() => clock() + ahead);
+  const listed = async () => {
+    const response = await fetch(`${running.url}/admin/api/v1/snapshot`, { headers: { authorization: `Bearer ${ROOT}` } });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { access_control: { api_keys: Array<{ name: string }> } })
+      .access_control.api_keys.map(({ name }) => name);
+  };
+  expect(await listed()).toEqual(["made elsewhere"]);
+  databaseDown = true;
+  ahead += 60_000;
+  expect(await listed()).toEqual(["made elsewhere"]);
+});
+
+it("says when a change could not be confirmed", async () => {
+  const { id } = await mint(false);
+  vi.spyOn(access, "revokeApiKey").mockRejectedValue(new AccessChangeUnconfirmedError());
+  const response = await fetch(`${running.url}/admin/api/v1/access/api-keys/revoke`, {
+    method: "POST", headers: await headersFor("bearer", ROOT), body: JSON.stringify({ key_id: id })
+  });
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({ code: "access_change_unconfirmed", detail: expect.stringMatching(/try again/) });
 });

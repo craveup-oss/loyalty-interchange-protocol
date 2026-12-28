@@ -1,4 +1,5 @@
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import { surviveConnectionLoss } from "@loyalty-interchange/storage-postgres";
 import type {
   CredentialHandoffEnvelope,
   CredentialOperationKind,
@@ -62,9 +63,9 @@ export class PostgresCredentialOperationStore implements CredentialOperationStor
       this.ownsPool = false;
       return;
     }
-    this.pool = new Pool(
+    this.pool = surviveConnectionLoss(new Pool(
       options.connectionString ? { connectionString: options.connectionString } : {}
-    );
+    ));
     this.ownsPool = true;
   }
 

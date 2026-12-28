@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { Pool, type PoolClient, type PoolConfig } from "pg";
+import { surviveConnectionLoss } from "@loyalty-interchange/storage-postgres";
 import {
   CustomerRepositoryConflictError,
   type Customer,
@@ -109,12 +110,12 @@ export class PostgresCustomerRepository implements CustomerRepository {
       this.pool = options.pool;
       this.ownsPool = false;
     } else {
-      this.pool = new Pool({
+      this.pool = surviveConnectionLoss(new Pool({
         ...(options.poolConfig ?? {}),
         ...(options.connectionString
           ? { connectionString: options.connectionString }
           : {})
-      });
+      }));
       this.ownsPool = true;
     }
   }

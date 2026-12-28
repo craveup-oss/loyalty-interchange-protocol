@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { describe, expect, it, vi } from "vitest";
 import {
   createPostgresProtocolPlatform,
   startReferenceServer,
@@ -10,9 +11,9 @@ import { makeProgram } from "../fixtures.js";
 const connectionString = process.env["LIP_TEST_POSTGRES_URL"];
 const postgresDescribe = connectionString ? describe : describe.skip;
 
-async function openServer(tenantId: string) {
+async function openServer(tenantId: string, url = connectionString!) {
   const platform = await createPostgresProtocolPlatform({
-    connectionString: connectionString!, tenantId, seed: false, program: makeProgram()
+    connectionString: url, tenantId, seed: false, program: makeProgram()
   });
   const running = await startReferenceServer(platform.engine, {
     apiKey: "postgres-access-root-key",
@@ -45,6 +46,46 @@ postgresDescribe("API keys on Postgres", () => {
       expect(statuses).toEqual(Array.from({ length: 20 }, () => 200));
     } finally {
       await server.close();
+    }
+  });
+
+  it("stays up when the database drops its connections, and accepts keys again", async () => {
+    const application = `lip-test-${randomUUID()}`;
+    const url = new URL(connectionString!);
+    url.searchParams.set("application_name", application);
+    const lines: string[] = [];
+    const logged = vi.spyOn(console, "error").mockImplementation((line: string) => { lines.push(line); });
+    const crashed: unknown[] = [];
+    const note = (error: unknown) => { crashed.push(error); };
+    const admin = new Client({ connectionString: connectionString! });
+    await admin.connect();
+    const server = await openServer(`test-access-${randomUUID()}`, url.toString());
+    process.prependListener("uncaughtException", note);
+    try {
+      const { secret } = await mint(server.access);
+      expect(await server.status(secret)).toBe(200);
+      const busy = Array.from({ length: 5 }, () => server.access.recordAudit(server.access.rootPrincipal(), "test.write", "test"));
+      const settled = Promise.allSettled(busy);
+      const dropped = await admin.query(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1",
+        [application]
+      );
+      expect(dropped.rowCount).toBeGreaterThan(0);
+      await settled;
+      await vi.waitFor(() => expect(lines.length).toBeGreaterThan(0));
+      expect(await server.status(secret)).toBe(200);
+      expect(crashed).toEqual([]);
+      const events = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+      for (const event of events) {
+        expect(Object.keys(event).sort()).toEqual(["code", "event"]);
+        expect(event["event"]).toBe("postgres_connection_lost");
+      }
+      await server.access.createApiKey({ name: "after", role: "viewer" }, server.access.rootPrincipal());
+    } finally {
+      process.removeListener("uncaughtException", note);
+      logged.mockRestore();
+      await server.close();
+      await admin.end();
     }
   });
 

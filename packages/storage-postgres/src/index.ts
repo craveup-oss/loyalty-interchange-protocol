@@ -85,6 +85,20 @@ function json(value: unknown): string {
 }
 
 /**
+ * Keeps the process running when Postgres drops a connection. An unhandled
+ * "error" event would end it. A query on a dropped connection still fails, and
+ * the pool opens a new one for the next.
+ */
+export function surviveConnectionLoss(pool: Pool): Pool {
+  pool.on("error", (error: Error & { code?: string }) => {
+    console.error(JSON.stringify({ event: "postgres_connection_lost", code: error.code ?? "unknown" }));
+  });
+  // The pool listens only while a connection is idle.
+  pool.on("connect", (client) => { client.on("error", () => undefined); });
+  return pool;
+}
+
+/**
  * Creates a standalone pg pool for callers that wire several Postgres-backed
  * stores against one shared pool (pass it via PostgresStorageOptions.pool and
  * end it after every store is closed).
@@ -93,10 +107,10 @@ export function createPostgresPool(options: Omit<PostgresStorageOptions, "pool">
   if (options.connectionString) {
     assertSessionLeaseCompatibleUrl(options.connectionString, "Postgres connectionString");
   }
-  return new Pool({
+  return surviveConnectionLoss(new Pool({
     ...(options.poolConfig ?? {}),
     ...(options.connectionString ? { connectionString: options.connectionString } : {})
-  });
+  }));
 }
 
 function createPool(options: PostgresStorageOptions): { pool: Pool; ownsPool: boolean } {
@@ -105,10 +119,10 @@ function createPool(options: PostgresStorageOptions): { pool: Pool; ownsPool: bo
     assertSessionLeaseCompatibleUrl(options.connectionString, "Postgres connectionString");
   }
   return {
-    pool: new Pool({
+    pool: surviveConnectionLoss(new Pool({
       ...(options.poolConfig ?? {}),
       ...(options.connectionString ? { connectionString: options.connectionString } : {})
-    }),
+    })),
     ownsPool: true
   };
 }

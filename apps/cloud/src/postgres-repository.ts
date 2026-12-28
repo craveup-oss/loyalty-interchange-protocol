@@ -7,6 +7,7 @@ import {
   type PoolConfig,
   type QueryResultRow
 } from "pg";
+import { surviveConnectionLoss } from "@loyalty-interchange/storage-postgres";
 import { PostgresOperatorStore } from "./postgres-operators.js";
 import {
   CloudRepositoryConflictError,
@@ -270,12 +271,12 @@ export class PostgresCloudRepository implements CloudRepository {
       this.pool = options.pool;
       this.ownsPool = false;
     } else {
-      this.pool = new Pool({
+      this.pool = surviveConnectionLoss(new Pool({
         ...(options.poolConfig ?? {}),
         ...(options.connectionString
           ? { connectionString: options.connectionString }
           : {})
-      });
+      }));
       this.ownsPool = true;
     }
     this.operators = new PostgresOperatorStore(this.pool);

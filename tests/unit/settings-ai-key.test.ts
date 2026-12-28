@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hostedTransport, useFakes } from "./ai-fake-provider.js";
 import { AI_KEY, NEXT_KEY, aiHarness, localReply } from "./settings-ai-kit.js";
 import { MemoryStore } from "./settings-fixtures.js";
+import { aiKeyScope } from "../../packages/server/src/ai/address.js";
 
 /** A store where another server gets its save in just before this one's next save. */
 class RacingStore extends MemoryStore {
@@ -25,7 +26,7 @@ describe("the key belongs to one provider at one address", () => {
   };
 
   it("is removed when the provider or the address changes, and kept by every other change", async () => {
-    for (const values of [{ provider: "mistral" }, { address: "https://other.example.test/v1" }]) {
+    for (const values of [{ provider: "mistral" }, { address: "https://other.example.test/v1" }, { address: `${HOSTED}/another/v1` }]) {
       const { save, ai, view } = await keyed();
       await save(values);
       expect(await ai.readSecret("api_key")).toEqual({ state: "missing" });
@@ -54,7 +55,7 @@ describe("the key belongs to one provider at one address", () => {
     const server = await fake(localReply());
     const { ai, run } = await aiHarness({ transport: hostedTransport("https://elsewhere.example.test", server) });
     await ai.change(() => ({
-      values: { enabled: false, provider: "openai-compatible", address: "https://elsewhere.example.test/v1", only_promise_from_facts: true, key_changes: 1, key_scope: `openai-compatible|${HOSTED}` },
+      values: { enabled: false, provider: "openai-compatible", address: "https://elsewhere.example.test/v1", only_promise_from_facts: true, key_id: "one", key_scope: aiKeyScope({ provider: "openai-compatible", address: `${HOSTED}/v1` }) },
       secrets: { api_key: AI_KEY }
     }));
 
@@ -62,6 +63,43 @@ describe("the key belongs to one provider at one address", () => {
 
     expect(server.requests).toHaveLength(1);
     expect(server.requests[0]!.headers.authorization).toBeUndefined();
+  });
+
+  it("is not sent to another path on the same server, even if the stored address was changed behind the save", async () => {
+    const server = await fake(localReply());
+    const { ai, run } = await aiHarness({ transport: hostedTransport(HOSTED, server) });
+    const stored = (address: string) => ai.change(() => ({
+      values: { enabled: false, provider: "openai-compatible", address, only_promise_from_facts: true, key_id: "one", key_scope: aiKeyScope({ provider: "openai-compatible", address: `${HOSTED}/v1` }) },
+      secrets: { api_key: AI_KEY }
+    }));
+
+    await stored(`${HOSTED}/another/v1`);
+    await run("models");
+    await stored(`${HOSTED}/v1/`);
+    await run("models");
+
+    expect(server.requests.map(({ headers }) => headers.authorization)).toEqual([undefined, `Bearer ${AI_KEY}`]);
+  });
+
+  it("typed for another path on the same server is refused", async () => {
+    const { settings, ai } = await aiHarness();
+    await settings.update("ai", { values: { provider: "openai-compatible", address: `${HOSTED}/v1` } });
+    await expect(settings.update("ai", { values: { key_for: { provider: "openai-compatible", address: `${HOSTED}/another/v1` } }, secrets: { api_key: AI_KEY } }))
+      .rejects.toMatchObject({ code: "ai_key_scope_changed", status: 409 });
+    await settings.update("ai", { values: { key_for: { provider: "openai-compatible", address: `${HOSTED}/v1/` } }, secrets: { api_key: AI_KEY } });
+    expect(await ai.readSecret("api_key")).toEqual({ state: "saved", value: AI_KEY });
+  });
+
+  it("gets an ID of its own every time it is saved, so nothing kept for one key fits another", async () => {
+    const { save, view } = await keyed();
+    const first = (await view()).values["key_id"];
+    await save({}, { api_key: null });
+    expect((await view()).values["key_id"]).toBeUndefined();
+    await save({}, { api_key: AI_KEY });
+    const second = (await view()).values["key_id"];
+    expect(typeof first).toBe("string");
+    expect(typeof second).toBe("string");
+    expect(second).not.toBe(first);
   });
 });
 

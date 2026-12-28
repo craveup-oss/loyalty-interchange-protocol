@@ -50,6 +50,10 @@ The check will not be extended with more wording rules. These are the gaps:
   spell or when each group was given. So a phone number in the note also allows
   its groups as plain numbers: "555-0100" allows "555 guests", never "555%" or
   "$100".
+- **Price ranges with a dash.** A range of seven or more digits written with
+  a dash, such as "$1200-1500", reads as the one long number 12001500. A draft
+  that writes it "$1200 to $1500" is then refused and written again. In a
+  note, write "$1200 to $1500".
 - **One unit for several numbers.** In "9 or 10% off" both numbers are
   percentages. The joining words are a short list (to, or, and, a comma, a dash,
   and the same in Spanish, French, German and Korean). Across any other word the
@@ -78,18 +82,22 @@ saved. People who can only look see the settings and can change or send nothing.
 
 The server calls the AI service from this screen in three cases only:
 
-- **The list of models.** Asked for when the screen opens with AI on, and on
-  "Get the list of models" otherwise. It sends nothing about the restaurant.
-- **Test connection.** One short fixed question, on a click.
+- **The list of models.** While AI is on, asked for when an owner or admin
+  opens the screen and again when the service, address or key changes. While
+  AI is off, only on "Get the list of models". It sends nothing about the
+  restaurant or its guests, and the API key goes with it to sign in.
+- **Test connection.** One short fixed question, on a click, whether AI is on
+  or off. The API key goes with it to sign in.
 - **Try it.** One message for a made-up guest of a made-up restaurant, on a
   click, with AI on. No real guest is involved and nothing is sent to anyone.
 
 Tests and samples count as requests in Usage and against the monthly limit.
 Usage keeps counts only, never what was sent or written.
 
-An API key is saved for one service at one address. Changing either removes the
-key unless a new one arrives in the same save, and a key typed for one service
-is refused if another is saved by then. A saved test is forgotten when the key
+An API key is saved for one service at one whole address. Changing either,
+even to another path on the same server, removes the key unless a new one
+arrives in the same save. A slash added at the end is not a change. A key typed
+for one service or address is refused if another is saved by then. A saved test is forgotten when the key
 or anything it tested changes.
 
 On a server other people share, set `LIP_AI_PRIVATE_ADDRESSES=false`. The two

@@ -227,12 +227,14 @@ describe("AI destination check", () => {
     }
   });
 
-  it("ties a key to one provider and one host", () => {
+  it("ties a key to one provider at one whole address, and never repeats the address", () => {
     const saved = { provider: "openai-compatible", address: "https://ai.example.test/v1" } as const;
-    expect(aiKeyScope(saved)).toBe("openai-compatible|https://ai.example.test");
-    expect(aiKeyScope({ provider: "lm-studio" })).toBe("lm-studio|http://localhost:1234");
-    expect(aiKeyScope({ provider: "mistral" })).toBe("mistral|https://api.mistral.ai");
-    expect(aiSettingsChangeClearsKey(saved, { ...saved, address: "https://ai.example.test/v2/" })).toBe(false);
+    expect(aiKeyScope(saved)).toMatch(/^[0-9a-f]{64}$/);
+    expect(aiKeyScope({ ...saved, address: " HTTPS://AI.example.test/v1/ " })).toBe(aiKeyScope(saved));
+    expect(aiKeyScope({ provider: "lm-studio" })).toBe(aiKeyScope({ provider: "lm-studio", address: "http://localhost:1234" }));
+    expect(aiKeyScope({ provider: "mistral" })).not.toBe(aiKeyScope({ provider: "anthropic" }));
+    expect(aiSettingsChangeClearsKey(saved, { ...saved, address: "https://ai.example.test/v1/" })).toBe(false);
+    expect(aiSettingsChangeClearsKey(saved, { ...saved, address: "https://ai.example.test/v2/" })).toBe(true);
     expect(aiSettingsChangeClearsKey(saved, { ...saved, address: "https://other.example.test/v1" })).toBe(true);
     expect(aiSettingsChangeClearsKey(saved, { ...saved, address: "https://ai.example.test:8443/v1" })).toBe(true);
     expect(aiSettingsChangeClearsKey(saved, { provider: "anthropic" })).toBe(true);

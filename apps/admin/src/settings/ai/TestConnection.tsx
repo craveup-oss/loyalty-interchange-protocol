@@ -11,6 +11,8 @@ interface Answer {
   ok: boolean;
   kept: boolean;
   message?: string;
+  /** The server sent nothing, such as at the monthly limit. */
+  not_run?: boolean;
 }
 
 /** A result the server had nothing to keep of, such as a missing address. */
@@ -43,7 +45,10 @@ export function TestConnection({ info, canEdit, run }: { info: AiInfo; canEdit: 
         setError(`${why} The test was not run, so that it does not test other settings than the ones you see.`);
         return;
       }
-      setAnswer(await run("test") as Answer);
+      const got = await run("test") as Answer;
+      // Nothing was asked, so there is no result: the last one stays and the reason is said beside it.
+      if (got.not_run) setError(got.message ?? "The test was not run.");
+      else setAnswer(got);
     } catch (cause) {
       setError(messageOf(cause, "The test could not be run. Try again."));
     } finally {

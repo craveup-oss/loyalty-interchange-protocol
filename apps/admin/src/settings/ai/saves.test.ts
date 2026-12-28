@@ -119,6 +119,16 @@ describe("saving a key", () => {
     expect(sent).toBe(0);
   });
 
+  it("reads the saved settings again when the server refuses it, and never sends it a second time", async () => {
+    const did: string[] = [];
+    const refuse = async () => { did.push("sent"); throw new Error("The API key was not saved, because the service or address on this screen is no longer the one that is saved."); };
+    await expect(saveKeyFor(createSaveQueue(), HOSTED, () => HOSTED, refuse, KEY, async () => { did.push("read again"); }))
+      .rejects.toThrowError("The API key was not saved, because the service or address on this screen is no longer the one that is saved.");
+    expect(did).toEqual(["sent", "read again"]);
+    // The refusal stands even when reading again fails.
+    await expect(saveKeyFor(createSaveQueue(), HOSTED, () => HOSTED, refuse, KEY, async () => { throw new Error("offline"); })).rejects.toThrowError("The API key was not saved");
+  });
+
   it("removes a key without waiting for anything", async () => {
     const queue = createSaveQueue();
     queue.register(field({ blocked: () => "The server address on this screen is not saved. Correct it first." }));

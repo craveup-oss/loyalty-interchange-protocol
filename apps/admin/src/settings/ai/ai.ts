@@ -73,6 +73,8 @@ export interface AiInfo {
   test?: AiTest;
   /** Changes whenever anything that shapes a request changes. */
   stamp: string;
+  /** Changes when the model list could be different: another service, address or key. */
+  list_for: string;
   guidance: { built_in: string; limit: number; fixed_rules: string[]; promise_rule: string };
   usage: AiUsage;
 }
@@ -266,6 +268,15 @@ export function usageLines(usage: AiUsage): UsageLine[] | undefined {
     };
   });
 }
+
+/** The first line of "Where your data goes". Off never means nothing is sent: the list and the test still ask the service. */
+export function whereLine(enabled: boolean, flow: AiFlow): string {
+  if (enabled) return flow.destination;
+  const off = "AI is off, so no guest message is written or sent.";
+  return flow.host === undefined ? `${off} It also has no address it can use yet.` : `${off} When it is on: ${flow.destination}`;
+}
+
+export const SIDE_CLICKS_NOTE = "“Try it” sends the same kind of details for a made-up guest, never a real one. Getting the list of models and “Test connection” send nothing about your guests or your restaurant, and they work while AI is off too. Your API key goes with each of them to sign in.";
 
 export function aiNote(section: SectionView): string {
   const values = section.values as unknown as AiValues;

@@ -14,6 +14,8 @@ import {
   timeoutHelper,
   usageLines,
   whereItRuns,
+  whereLine,
+  SIDE_CLICKS_NOTE,
   type AiCard,
   type AiFlow,
   type AiInfo
@@ -36,6 +38,7 @@ const info = (more: Partial<AiInfo> = {}): AiInfo => ({
   default_timeout_seconds: 180,
   missing: [],
   stamp: "stamp-1",
+  list_for: "list-one",
   guidance: { built_in: "Warm and short.", limit: 2000, fixed_rules: [], promise_rule: "" },
   usage: { rows: [], this_month: 0 },
   ...more
@@ -194,5 +197,23 @@ describe("the note in the section list", () => {
     const view = (enabled: boolean) => ({ values: { enabled, provider: "mistral" }, info: info({ provider_name: "Mistral" }) }) as unknown as SectionView;
     expect(aiNote(view(true))).toBe("Mistral");
     expect(aiNote(view(false))).toBe("Off");
+  });
+});
+
+describe("where your data goes", () => {
+  const sent = { ...flow(), host: "ai.example.test", destination: "Sent to ai.example.test, outside your network." };
+  const nowhere = { ...flow(), destination: "Nothing is sent yet: the address in Settings is missing or cannot be used." };
+
+  it("is the server's own sentence while AI is on", () => {
+    expect(whereLine(true, sent)).toBe("Sent to ai.example.test, outside your network.");
+    expect(whereLine(true, nowhere)).toBe("Nothing is sent yet: the address in Settings is missing or cannot be used.");
+  });
+
+  it("never says nothing is sent while AI is off, because the list and the test still ask the service", () => {
+    expect(whereLine(false, sent)).toBe("AI is off, so no guest message is written or sent. When it is on: Sent to ai.example.test, outside your network.");
+    expect(whereLine(false, nowhere)).toBe("AI is off, so no guest message is written or sent. It also has no address it can use yet.");
+    expect(whereLine(false, sent)).not.toContain("nothing is sent");
+    expect(SIDE_CLICKS_NOTE).toContain("the list of models");
+    expect(SIDE_CLICKS_NOTE).toContain("while AI is off");
   });
 });

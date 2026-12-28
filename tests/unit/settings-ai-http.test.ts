@@ -47,10 +47,16 @@ describe("the AI section over the Admin API", () => {
     expect(seen.sections["ai"]!.values).toMatchObject({ provider: "local", model: "gemma4" });
     expect(JSON.stringify(seen)).not.toContain(AI_KEY);
 
-    for (const action of ["models", "test", "try"]) {
+    for (const action of ["look", "models", "test", "try"]) {
       expect((await post(url, action, viewer)).status, action).toBe(403);
     }
     expect((await put(url, { values: { enabled: true } }, viewer)).status).toBe(403);
+    expect(server.requests).toHaveLength(0);
+
+    // "look" asks no provider anything: it only hands a screen that fell behind what is saved now.
+    const looked = await post(url, "look");
+    expect(looked.status).toBe(200);
+    expect(await looked.json()).toMatchObject({ section: { values: { provider: "local", model: "gemma4" } } });
     expect(server.requests).toHaveLength(0);
 
     expect((await post(url, "test")).status).toBe(200);

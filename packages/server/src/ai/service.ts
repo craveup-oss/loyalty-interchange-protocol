@@ -27,7 +27,7 @@ export interface AiServiceDeps {
 /** What the owner has typed in Settings but not saved yet, for "Test connection" and the model list. */
 export interface AiConnectionCandidate {
   settings?: AiConnectionSettings;
-  /** A key typed just now. When absent, the saved key for the same provider and host is used. */
+  /** A key typed just now. When absent, the saved key for the same provider and address is used. */
   apiKey?: string;
 }
 
@@ -51,7 +51,11 @@ export interface DailyNote {
 
 export type AiTestOutcome = AiResult<AiConnectionTest> & { toSave?: AiSavedTest };
 
-const ADDRESS_REFUSED: ReadonlySet<AiErrorKind> = new Set(["address_not_allowed", "local_off", "no_address"]);
+/**
+ * Refusals that are no test result. A refused address is never stored, in any form: it may be
+ * a typing mistake holding a password or a key. At the monthly limit nothing was asked.
+ */
+const NOT_A_TEST_RESULT: ReadonlySet<AiErrorKind> = new Set(["address_not_allowed", "local_off", "no_address", "monthly_limit"]);
 
 export const AI_MODEL_LIST_FAILED = "Could not list the models.";
 
@@ -141,8 +145,7 @@ export function createAiService({ settings: source, keys, usage, allowPrivateNet
       } catch (error) {
         result = aiFailure(error);
       }
-      // A refused address is never stored, in any form: it may be a typing mistake holding a password or a key.
-      return !result.ok && ADDRESS_REFUSED.has(result.reason) ? result : { ...result, toSave: aiTestToSave(settings, result, started) };
+      return !result.ok && NOT_A_TEST_RESULT.has(result.reason) ? result : { ...result, toSave: aiTestToSave(settings, result, started) };
     },
     async listModels(candidate = {}, options = {}) {
       try {

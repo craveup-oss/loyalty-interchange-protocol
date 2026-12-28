@@ -9,7 +9,7 @@
   one sample for a made-up guest. A side card says where data goes for the
   choice on screen. AI stays off until it is switched on. See
   `docs/ai-drafting.md`.
-- Fix the draft check mistaking dates and ranges for phone numbers, "9 or 10%
+- Fix the draft check mistaking dates and opening hours for phone numbers, "9 or 10%
   off" for an unknown amount, and a reward whose name contains another
   reward's name.
 - Add Settings to Admin, at the bottom of the sidebar. It shows a card per

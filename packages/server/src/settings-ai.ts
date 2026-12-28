@@ -14,8 +14,9 @@ export interface AiSectionSeams {
 }
 
 /**
- * Settings > AI provider. Nothing here asks a provider anything by itself: the model list,
- * "Test connection" and "Try it" each run on a click by an owner or admin.
+ * Settings > AI provider. The server asks a provider something only when an owner or admin's
+ * screen asks it to: "Test connection" and "Try it" on a click, and the model list on a click
+ * or, while AI is on, when that screen opens or the service, address or key changes.
  */
 export function aiSettingsSection(context: SettingsSectionContext, seams: AiSectionSeams = {}): RegisteredSettingsSection | undefined {
   const allowPrivate = context.allowPrivateAiAddresses;

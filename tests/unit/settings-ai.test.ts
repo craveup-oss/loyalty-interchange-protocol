@@ -20,7 +20,7 @@ describe("the AI section as first installed", () => {
   it("is off, with the local model chosen where this server may reach one and no model picked", async () => {
     const { view } = await aiHarness();
     const { values, status, secrets } = await view();
-    expect(values).toEqual({ enabled: false, provider: "local", only_promise_from_facts: true, key_changes: 0 });
+    expect(values).toEqual({ enabled: false, provider: "local", only_promise_from_facts: true });
     expect(status).toEqual({ tone: "off", main: "Off" });
     expect(secrets).toEqual({ api_key: { set: false } });
   });
@@ -39,7 +39,7 @@ describe("the AI section as first installed", () => {
 describe("what a save accepts", () => {
   it("refuses anything the owner cannot set, such as a test result", async () => {
     const { save } = await aiHarness();
-    for (const values of [{ last_test: { ok: true } }, { key_scope: "anthropic|https://api.anthropic.com" }, { key_changes: 9 }, { anything: 1 }]) {
+    for (const values of [{ last_test: { ok: true } }, { key_scope: "anthropic|https://api.anthropic.com" }, { key_id: "mine" }, { key_changes: 9 }, { anything: 1 }]) {
       await expect(save(values)).rejects.toThrowError("That cannot be changed here.");
     }
   });
@@ -65,7 +65,7 @@ describe("what a save accepts", () => {
     await expect(save({ provider: "other" })).rejects.toThrowError("Choose one of the five AI services.");
     await expect(save({ enabled: "yes" })).rejects.toThrowError("Choose on or off.");
     await expect(save({ model: "a\nb" })).rejects.toThrowError("That is not a model name.");
-    expect((await view()).values).toEqual({ enabled: false, provider: "local", only_promise_from_facts: true, key_changes: 0 });
+    expect((await view()).values).toEqual({ enabled: false, provider: "local", only_promise_from_facts: true });
   });
 
   it("stores typed numbers as numbers, and nothing for an emptied field", async () => {

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { aiBaseAddress, aiKeyScope } from "./ai/address.js";
 import { AiError } from "./ai/errors.js";
 import { aiGuidanceOverrideToStore } from "./ai/guidance.js";
@@ -31,10 +31,10 @@ export interface AiSectionValues {
   guidance?: string;
   /** Kept by the server: the last "Test connection", for exactly what is saved now. */
   last_test?: AiSavedTest;
-  /** Kept by the server: the provider and host the saved key was entered for. */
+  /** Kept by the server: a SHA-256 of the provider and whole address the saved key was entered for. */
   key_scope?: string;
-  /** Kept by the server: counts every time the key was saved or removed. */
-  key_changes: number;
+  /** Kept by the server: made up afresh for every key saved, so nothing kept for one key fits another. */
+  key_id?: string;
   /**
    * Never stored. It travels with a key from the owner's screen to the end of that one save:
    * the provider and address the owner was looking at when they typed the key.
@@ -57,7 +57,7 @@ export const PROVIDER_NAMES: Record<AiProviderKind, string> = {
 };
 
 export function aiSectionDefaults(allowPrivate: boolean): AiSectionValues {
-  return { enabled: false, provider: allowPrivate ? "local" : "anthropic", only_promise_from_facts: true, key_changes: 0 };
+  return { enabled: false, provider: allowPrivate ? "local" : "anthropic", only_promise_from_facts: true };
 }
 
 /** The stored values as the AI library reads them. */
@@ -170,7 +170,7 @@ export function aiKeyScopeOf(values: AiSectionValues): string | undefined {
   }
 }
 
-/** Whether a key typed for `seen` belongs to the provider and host of the record being saved. */
+/** Whether a key typed for `seen` belongs to the provider and address of the record being saved. */
 function keyIsFor(seen: AiSectionValues["key_for"], scope: string): boolean {
   if (seen === undefined || !AI_PROVIDER_KINDS.includes(seen.provider as AiProviderKind)) return false;
   try {
@@ -190,8 +190,14 @@ function tested(values: AiSectionValues): string {
  * A test or sample started under one stamp is not current under another.
  */
 export function aiSettingsStamp(values: AiSectionValues): string {
-  const shape = [tested(values), values.key_changes, values.key_scope ?? "", values.guidance ?? "", values.only_promise_from_facts, values.monthly_request_limit ?? ""];
+  const shape = [tested(values), values.key_id ?? "", values.key_scope ?? "", values.guidance ?? "", values.only_promise_from_facts, values.monthly_request_limit ?? ""];
   return createHash("sha256").update(JSON.stringify(shape)).digest("hex").slice(0, 24);
+}
+
+/** Changes when the model list could be different: another service, address or key. */
+export function aiListStamp(values: AiSectionValues): string {
+  const where = aiKeyScopeOf(values) ?? `?${values.provider}|${values.address ?? ""}`;
+  return createHash("sha256").update(JSON.stringify([where, values.key_id ?? ""])).digest("hex").slice(0, 24);
 }
 
 export type AiMissing = "address" | "key" | "model";
@@ -260,6 +266,6 @@ export function afterAiSave(
   const kept = dropTest ? (without(after, "last_test") as AiSectionValues) : after;
   const values: AiSectionValues = !keyChanged
     ? kept
-    : { ...(without(kept, "key_scope") as AiSectionValues), ...(touched === "set" && scope !== undefined ? { key_scope: scope } : {}), key_changes: before.key_changes + 1 };
+    : { ...(without(kept, "key_scope", "key_id") as AiSectionValues), ...(touched === "set" && scope !== undefined ? { key_scope: scope, key_id: randomUUID() } : {}) };
   return { values, ...(orphaned ? { secrets: { api_key: null } } : {}) };
 }

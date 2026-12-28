@@ -18,7 +18,7 @@ describe("the model list", () => {
   it("is asked of the saved server just now", async () => {
     const server = await fake(localReply());
     const { run } = await withLocalModel(server);
-    expect(await run("models")).toEqual({ models: [{ id: "gemma4", name: "gemma4" }, { id: "house-small", name: "house-small" }] });
+    expect(await run("models")).toMatchObject({ models: [{ id: "gemma4", name: "gemma4" }, { id: "house-small", name: "house-small" }] });
   });
 
   it("says why it could not be fetched, in our words only", async () => {
@@ -54,10 +54,10 @@ describe("Test connection", () => {
     const server = await fake((request) => (request.path.endsWith("/models") ? { body: { data: [] } } : { status: 404, body: { error: MARKER } }));
     const { run, view } = await withLocalModel(server);
 
-    expect(await run("test")).toMatchObject({ ok: false, kept: true, message: "The AI service did not recognise the model or the address. Check both in Settings." });
+    expect(await run("test")).toMatchObject({ ok: false, kept: true, message: "The AI service did not recognise the model or the address. Check both." });
 
     const shown = await view();
-    expect(shown.info["test"]).toEqual({ ok: false, at: "2026-12-27T18:00:00.000Z", message: "The AI service did not recognise the model or the address. Check both in Settings." });
+    expect(shown.info["test"]).toEqual({ ok: false, at: "2026-12-27T18:00:00.000Z", message: "The AI service did not recognise the model or the address. Check both." });
     expect(JSON.stringify(shown)).not.toContain(MARKER);
   });
 
@@ -124,6 +124,63 @@ describe("Test connection", () => {
 
     expect(server.requests[0]!.headers.authorization).toBe(`Bearer ${AI_KEY}`);
     expect((await replacing.view()).info["test"]).toBeUndefined();
+  });
+
+  it("keeps the earlier result when the monthly limit stops a test, and still says so at the click", async () => {
+    const server = await fake(localReply());
+    const { run, save, view } = await withLocalModel(server);
+    await save({ monthly_request_limit: 1 });
+    expect(await run("test")).toMatchObject({ ok: true, kept: true });
+
+    expect(await run("test")).toMatchObject({
+      ok: false,
+      kept: false,
+      not_run: true,
+      message: "You have reached this month's limit for AI requests. Raise the limit in Settings, or wait until next month."
+    });
+
+    expect(server.requests).toHaveLength(1);
+    expect((await view()).info["test"]).toMatchObject({ ok: true });
+  });
+
+  it("does not keep a result for a key that an older copy of the settings was restored under", async () => {
+    const server = await fake(localReply());
+    const harness = await aiHarness();
+    const hosted = hostedTransport(HOSTED, server);
+    await harness.save({ provider: "openai-compatible", address: `${HOSTED}/v1`, model: "gemma4" }, { api_key: AI_KEY });
+    const older = await harness.ai.values();
+    await harness.save({}, { api_key: NEXT_KEY });
+    const restoring = await aiHarness({
+      store: harness.store,
+      transport: {
+        ...hosted,
+        send: async (request) => {
+          // The older copy comes back, and its key is replaced once: as many key changes as before.
+          await harness.ai.change(() => ({ values: older, secrets: { api_key: AI_KEY } }));
+          await harness.save({}, { api_key: "another-example-key-0000-1111" });
+          return hosted.send!(request);
+        }
+      }
+    });
+
+    expect(await restoring.run("test")).toMatchObject({ ok: true, kept: false, changed: true });
+    expect((await restoring.view()).info["test"]).toBeUndefined();
+  });
+
+  it("says which service, address and key a list is for, so an older list is never shown", async () => {
+    const server = await fake(localReply());
+    const { run, save, view } = await aiHarness({ transport: hostedTransport(HOSTED, server) });
+    await save({ provider: "openai-compatible", address: `${HOSTED}/v1` }, { api_key: AI_KEY });
+    const listed = await run("models") as { list_for: string };
+    expect(listed.list_for).toBe((await view()).info["list_for"]);
+
+    await save({ model: "gemma4", creativity: "precise" });
+    expect((await view()).info["list_for"]).toBe(listed.list_for);
+    await save({}, { api_key: NEXT_KEY });
+    const rekeyed = (await view()).info["list_for"];
+    expect(rekeyed).not.toBe(listed.list_for);
+    await save({ address: `${HOSTED}/another/v1` });
+    expect((await view()).info["list_for"]).not.toBe(rekeyed);
   });
 
   it("writes nothing at all when there is no result to keep", async () => {

@@ -143,6 +143,8 @@ const rows: Row[] = [
   ["en", "ok", "Closed Dec 24-26 2026", "Hi Dana, we are closed from 24 to 26 December 2026."],
   ["en", "ok", "Open 10-22 daily, call 555-0100", "Hi Dana, we are open 10-22. 555-0100 is our number."],
   ["en", "draft_number", "Closed Dec 24-26 2026", "Hi Dana, we are closed Dec 24-27 2026."],
+  // Only reading the run as one phone number lets this pass: its groups are not in the note.
+  ["en", "ok", "Call us on 5550100 to book", "Hi Dana, call us on 555-0100 to book."],
   ["en", "draft_number", "Call us on 555-0100", "Hi Dana, call us on 555-0199."],
   ["en", "draft_number", "Call us on 555-0100", "Hi Dana, enjoy 555% off, or $100 off."],
 

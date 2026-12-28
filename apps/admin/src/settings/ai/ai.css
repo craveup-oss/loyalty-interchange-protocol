@@ -21,7 +21,10 @@
 .settings-field textarea { min-height: 104px; resize: vertical; width: min(100%, 560px); }
 .ai-rules { background: var(--page); border-radius: 10px; color: var(--ink-soft); display: grid; font-size: 13px; gap: 6px; padding: 12px 14px; }
 .ai-rules p { color: var(--ink); font-weight: 500; margin: 0; }
-.settings .ai-rules ul { display: grid; gap: 4px; margin: 0; padding-left: 18px; }
+.settings .ai-rules ul { display: grid; gap: 4px; list-style: disc outside; margin: 0; padding-left: 18px; }
+.settings .ai-rules li, .settings .settings-side-card li { display: list-item; list-style: disc outside; }
+.ai-key .settings-secret-entry { width: 100%; }
+.ai-key .settings-secret-entry input { flex: 0 1 360px; min-width: 0; }
 
 .ai-try-action { border-top: 0; padding-top: 0; }
 .ai-sample { background: var(--page); border-radius: 12px; display: grid; gap: 10px; margin: 6px 0 10px; padding: 16px 18px; }
@@ -40,7 +43,7 @@
 .ai-usage small { color: var(--ink-soft); display: block; font-size: 12px; }
 
 .settings-side-card h4 { font-size: 13px; font-weight: 600; margin: 6px 0 0; }
-.settings .settings-side-card ul { display: grid; gap: 6px; margin: 0; padding-left: 16px; }
+.settings .settings-side-card ul { display: grid; gap: 6px; list-style: disc outside; margin: 0; padding-left: 18px; }
 .ai-side-where { font-weight: 600; }
 
 @media (max-width: 620px) {

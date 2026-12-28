@@ -5,7 +5,7 @@ import { AI_PROVIDER_TRAITS } from "./ai/traits.js";
 import type { AiTransport } from "./ai/types.js";
 import { ownerRefusal } from "./settings-errors.js";
 import { SettingsError, type SettingsSectionStore, type SettingsValues } from "./settings-section.js";
-import { aiSettingsFrom, aiSettingsStamp, type AiSectionValues } from "./settings-ai-values.js";
+import { aiListStamp, aiSettingsFrom, aiSettingsStamp, type AiSectionValues } from "./settings-ai-values.js";
 
 export interface AiActionOptions {
   allowPrivate: boolean;
@@ -65,7 +65,7 @@ function nothingFromTheBrowser(input: SettingsValues): void {
 export function aiSectionActions({ allowPrivate, usage, transport, now }: AiActionOptions) {
   const serviceFor = (saved: Saved): AiService => createAiService({
     settings: { read: async () => aiSettingsFrom(saved.values) },
-    // The key is handed over only for the provider and host it was saved for.
+    // The key is handed over only for the provider and address it was saved for.
     keys: { read: async (scope) => (saved.values.key_scope === scope ? saved.key : undefined) },
     usage,
     allowPrivateNetworks: allowPrivate,
@@ -74,11 +74,19 @@ export function aiSectionActions({ allowPrivate, usage, transport, now }: AiActi
   });
 
   return {
+    /** Asks nothing of anyone. Its answer carries the saved settings, for a screen that fell behind. */
+    async look({ input }: { input: SettingsValues }) {
+      nothingFromTheBrowser(input);
+      return {};
+    },
+
     async models({ input, store }: { input: SettingsValues; store: Store }) {
       nothingFromTheBrowser(input);
-      const listed = await serviceFor(await readSaved(store)).listModels();
+      const saved = await readSaved(store);
+      const listed = await serviceFor(saved).listModels();
       if (!listed.ok) throw refused(listed);
-      return { models: listed.value.models.map(({ id, name }) => ({ id, name })) };
+      // Says what the list is for, so the screen never shows it beside another service, address or key.
+      return { models: listed.value.models.map(({ id, name }) => ({ id, name })), list_for: aiListStamp(saved.values) };
     },
 
     async test({ input, store }: { input: SettingsValues; store: Store }) {
@@ -86,7 +94,10 @@ export function aiSectionActions({ allowPrivate, usage, transport, now }: AiActi
       const saved = await readSaved(store);
       const outcome = await serviceFor(saved).testConnection();
       // The stamp says which settings were tested, so the screen never shows the result against others.
-      const result = outcome.ok ? { ok: true, stamp: saved.stamp } : { ok: false, stamp: saved.stamp, message: outcome.message };
+      // At the monthly limit nothing was asked: the screen says so and keeps the result it had.
+      const result = outcome.ok
+        ? { ok: true, stamp: saved.stamp }
+        : { ok: false, stamp: saved.stamp, message: outcome.message, ...(outcome.reason === "monthly_limit" ? { not_run: true } : {}) };
       const { toSave } = outcome;
       if (toSave === undefined) return { ...result, kept: false };
       try {

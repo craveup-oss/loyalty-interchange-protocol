@@ -225,23 +225,25 @@ export async function resolveAiDestination(
   return [...checked];
 }
 
-/** A key belongs to one provider at one host. Phase 2 stores this next to the key. */
-export function aiKeyScope(settings: AiAddressSettings): string {
-  return `${settings.provider}|${addressUrl(settings).origin}`;
-}
+const wholeAddress = (settings: AiAddressSettings): string => addressUrl(settings).href.replace(/\/+$/, "");
+const hashed = (provider: string, address: string): string => createHash("sha256").update(JSON.stringify([provider, address])).digest("hex");
 
 /**
- * Provider and full address, for telling two configurations apart. An address can carry a
- * password or a key, so only its SHA-256 is ever returned.
+ * A key belongs to one provider at one whole address: another path on the same server is
+ * somewhere else, a trailing slash is not. An address can carry a password or a key, so
+ * only a SHA-256 is returned. Throws when the address cannot be read.
  */
+export function aiKeyScope(settings: AiAddressSettings): string {
+  return hashed(settings.provider, wholeAddress(settings));
+}
+
+/** The same for telling two configurations apart, and never throwing: an unreadable address is its own text. */
 export function aiAddressFingerprint(settings: AiAddressSettings): string {
-  let address: string;
   try {
-    address = addressUrl(settings).href.replace(/\/+$/, "");
+    return aiKeyScope(settings);
   } catch {
-    address = `?${settings.address?.trim() ?? ""}`;
+    return hashed(settings.provider, `?${settings.address?.trim() ?? ""}`);
   }
-  return createHash("sha256").update(JSON.stringify([settings.provider, address])).digest("hex");
 }
 
 /** True when a saved key must be thrown away because it was entered for somewhere else. */

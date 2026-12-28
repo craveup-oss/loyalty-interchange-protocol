@@ -95,19 +95,28 @@ export async function settledFor(queue: SaveQueue, clicked: Destination, saved: 
  * Saves a key for the provider and address the owner was looking at when they entered it:
  * `entered` is read before anything is awaited. Every other change is saved first. If the
  * server then has another provider or address, the key is not sent; when it is sent it
- * says what it was entered for, and the server refuses it if its own record differs.
+ * says what it was entered for, and the server refuses it if its own record differs. After
+ * a refusal the saved settings are read again, so the owner sees what the server has.
  */
 export async function saveKeyFor(
   queue: SaveQueue,
   entered: Destination,
   saved: () => Destination,
   save: (change: SectionChange) => Promise<unknown>,
-  value: string | null
+  value: string | null,
+  /** Shows what is saved now. Run after the server refused the key, so a screen that fell behind catches up. */
+  readAgain: () => Promise<unknown> = async () => undefined
 ): Promise<unknown> {
   if (value === null) return save({ secrets: { api_key: null } });
   const why = await settledFor(queue, entered, saved, "fields");
   if (why) throw new Error(`${why}${why === CHANGED_WHILE_WAITING ? " Check them, then save the key again." : ""} The key was not saved and is still in the field.`);
-  return save({ values: { key_for: { provider: entered.provider, address: entered.address.trim() } }, secrets: { api_key: value } });
+  try {
+    return await save({ values: { key_for: { provider: entered.provider, address: entered.address.trim() } }, secrets: { api_key: value } });
+  } catch (refused) {
+    // The key stays in the field. It is never sent again by itself: the owner looks at what is saved and decides.
+    await readAgain().catch(() => undefined);
+    throw refused;
+  }
 }
 
 /**

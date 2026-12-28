@@ -8,7 +8,7 @@ import { AI_PROVIDER_KINDS, type AiProviderKind } from "./ai/types.js";
 import { aiMonthStart, summarizeAiUsage } from "./ai/usage.js";
 import type { SettingsSectionSnapshot, SettingsValues } from "./settings-section.js";
 import type { SectionFacts } from "./settings-status.js";
-import { PROVIDER_NAMES, aiMissing, aiMissingWords, aiSettingsFrom, aiSettingsStamp, type AiSectionValues } from "./settings-ai-values.js";
+import { PROVIDER_NAMES, aiMissing, aiListStamp, aiMissingWords, aiSettingsFrom, aiSettingsStamp, type AiSectionValues } from "./settings-ai-values.js";
 
 type Snapshot = SettingsSectionSnapshot<AiSectionValues>;
 
@@ -104,6 +104,7 @@ export function aiSectionWords(options: AiSectionInfoOptions) {
       missing: missingFor(snapshot),
       ...(test ? { test } : {}),
       stamp: aiSettingsStamp(values),
+      list_for: aiListStamp(values),
       guidance: { built_in: AI_DEFAULT_GUIDANCE, limit: AI_GUIDANCE_LIMIT, fixed_rules: AI_LOCKED_RULES, promise_rule: AI_PROMISE_RULE },
       usage: await usage(options)
     };

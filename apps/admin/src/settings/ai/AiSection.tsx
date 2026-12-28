@@ -78,7 +78,7 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
       <ModelField
         auto={values.enabled && canEdit}
         canEdit={canEdit}
-        listFor={`${values.provider}|${values.address ?? ""}|${key.set ? key.last4 ?? "set" : "none"}`}
+        listFor={info.list_for}
         model={values.model}
         onSave={saveValue("model")}
         run={run}
@@ -186,7 +186,7 @@ export function AiSection(props: SectionProps) {
       return { provider: saved.provider, address: saved.address ?? "" };
     }
   }), []);
-  const saveKey = useCallback((value: string | null, enteredFor: Destination) => saveKeyFor(queue, enteredFor, destinations.saved, save, value), [queue, destinations, save]);
+  const saveKey = useCallback((value: string | null, enteredFor: Destination) => saveKeyFor(queue, enteredFor, destinations.saved, save, value, () => run("look")), [queue, destinations, save, run]);
 
   const enabled = useAutosave<{ enabled: boolean }>({ enabled: values.enabled }, useCallback((patch) => save({ values: patch }), [save]));
   const chosen = useAutosave<{ provider: AiProviderKind }>({ provider: values.provider }, useCallback(async (patch) => {

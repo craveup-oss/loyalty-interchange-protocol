@@ -79,7 +79,7 @@ export function KeyField({ state, onSave }: {
   }
 
   return (
-    <form className="settings-secret" onSubmit={submit}>
+    <form className="settings-secret ai-key" onSubmit={submit}>
       {entering
         ? <label htmlFor={id}>API key</label>
         : <span className="settings-secret-name" id={`${id}-label`}>API key</span>}

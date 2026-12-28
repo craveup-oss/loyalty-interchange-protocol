@@ -323,16 +323,20 @@ async function platformPrincipal(
 
 /**
  * Admin API endpoints that resolve and enforce the caller's location scope
- * themselves. Every other admin read returns tenant-wide data, so a
- * location-scoped principal is denied there (fail closed) instead of being
- * silently over-served — new admin endpoints are safe by default until they
- * declare scope handling here.
+ * themselves. Every other admin endpoint reads or changes tenant-wide data, so
+ * a location-scoped principal is denied there (fail closed) — new endpoints
+ * and methods are safe by default until they declare scope handling here.
  */
-const scopeAwareAdminPaths = new Set([
-  "/admin/api/v1/bootstrap",
-  "/admin/api/v1/locations",
-  "/admin/api/v1/locations/delete",
-  "/admin/api/v1/reports/locations"
+const scopeAwareAdminRoutes = new Set([
+  "GET /admin/api/v1/bootstrap",
+  "GET /admin/api/v1/locations",
+  "PUT /admin/api/v1/locations",
+  "POST /admin/api/v1/locations/delete",
+  "GET /admin/api/v1/reports/locations",
+  "PUT /admin/api/v1/access/users",
+  "POST /admin/api/v1/access/api-keys",
+  "POST /admin/api/v1/access/api-keys/rotate",
+  "POST /admin/api/v1/access/api-keys/revoke"
 ]);
 
 const protocolReadPaths = new Set([
@@ -1069,6 +1073,24 @@ export function createReferenceRequestHandler(
         return;
       }
 
+      if (
+        (path.startsWith("/lip/v1/") || path === "/metrics") &&
+        (await bearerPrincipal(request, options))?.allowed_location_ids
+      ) {
+        sendJson(
+          response,
+          403,
+          problem(
+            403,
+            "Forbidden",
+            "location_scoped_forbidden",
+            "The loyalty protocol covers every location and cannot be used by a location-scoped principal"
+          ),
+          "application/problem+json"
+        );
+        return;
+      }
+
       if (metrics && method === "GET" && path === "/metrics") {
         if (!(await protocolAuthorized(request, options, "protocol:read"))) {
           response.setHeader("www-authenticate", "Bearer");
@@ -1605,9 +1627,8 @@ export function createReferenceRequestHandler(
 
       if (
         adminEnabled &&
-        method === "GET" &&
         path.startsWith("/admin/api/v1/") &&
-        !scopeAwareAdminPaths.has(path)
+        !scopeAwareAdminRoutes.has(`${method} ${path}`)
       ) {
         const principal = await adminPrincipal(request, options, adminSessions);
         const scope = principal && options.admin?.access
@@ -1621,7 +1642,7 @@ export function createReferenceRequestHandler(
               403,
               "Forbidden",
               "location_scoped_forbidden",
-              "This admin endpoint returns tenant-wide data; location-scoped principals must use /admin/api/v1/reports/locations and /admin/api/v1/locations"
+              "This admin endpoint covers every location; location-scoped principals must use /admin/api/v1/reports/locations and /admin/api/v1/locations"
             ),
             "application/problem+json"
           );

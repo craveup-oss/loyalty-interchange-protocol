@@ -314,6 +314,7 @@ export class AccessControlService {
     const duplicate = this.state.users.find((user) =>
       user.user_id !== userId && user.email === email
     );
+    if (existing) this.assertWithinPrincipalScope(principal, existing.allowed_location_ids);
     if (duplicate) throw new EngineError("conflict", "User email already exists", 409);
     const allowedLocationIds = input.allowed_location_ids === undefined
       ? existing?.allowed_location_ids
@@ -532,6 +533,7 @@ export class AccessControlService {
     this.requirePermission(principal, "access:manage");
     const key = this.state.api_keys.find((candidate) => candidate.key_id === keyId);
     if (!key) throw new EngineError("not_found", "API key was not found", 404);
+    this.assertWithinPrincipalScope(principal, key.allowed_location_ids);
     if (!key.active) return;
     const revoked: TenantApiKey = { ...key, active: false, revoked_at: now() };
     this.state = {
@@ -592,10 +594,10 @@ export class AccessControlService {
   }
 
   /**
-   * A location-scoped principal may only grant access that stays inside its
-   * own scope: the effective scope of any user or API key it creates or
-   * updates must be a non-empty subset of the creator's. Unscoped creators
-   * are unrestricted.
+   * A location-scoped principal may only grant or change access that stays
+   * inside its own scope: the scope of any user or API key it creates, edits,
+   * rotates or revokes must be a non-empty subset of its own. Unscoped
+   * principals are unrestricted.
    */
   private assertWithinPrincipalScope(
     principal: TenantPrincipal,
@@ -606,7 +608,7 @@ export class AccessControlService {
     if (!allowedLocationIds || allowedLocationIds.length === 0) {
       throw new EngineError(
         "forbidden",
-        "A location-scoped principal must grant a non-empty subset of its own location scope",
+        "A location-scoped principal can only manage users and keys limited to its own locations",
         403
       );
     }

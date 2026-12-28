@@ -5,7 +5,7 @@ import {
   timingSafeEqual
 } from "node:crypto";
 import { EngineError } from "@loyalty-interchange/reference";
-import type { AsyncStateStore } from "@loyalty-interchange/storage";
+import type { AsyncStateStore, VersionedState } from "@loyalty-interchange/storage";
 import { assertLocationId } from "./location-ids.js";
 
 export type TenantRole = "owner" | "admin" | "operator" | "developer" | "viewer" | "integration";
@@ -127,6 +127,13 @@ export const DEFAULT_ROTATION_OVERLAP_SECONDS = 86_400;
 /** Upper bound on the rotation overlap window (7 days). */
 export const MAX_ROTATION_OVERLAP_SECONDS = 604_800;
 
+/** How old the in-memory copy may be before a credential check reads the store again. */
+const REFRESH_INTERVAL_MS = 2_000;
+/** A key's last-used time is saved at most this often. */
+const LAST_USED_INTERVAL_MS = 60_000;
+const SAVE_ATTEMPTS = 10;
+const SAVE_RETRY_WAIT_MS = 25;
+
 function hashSecret(secret: string): string {
   return createHash("sha256").update(secret).digest("hex");
 }
@@ -169,10 +176,22 @@ function normalizeAllowedLocationIds(input: string[] | undefined): string[] | un
   return normalized;
 }
 
+function isUsable(key: TenantApiKey): boolean {
+  return key.active && (!key.expires_at || Date.parse(key.expires_at) > Date.now());
+}
+
+function withAudit(state: AccessControlState, entries: TenantAuditEntry[]): AccessControlState {
+  return { ...state, audit: [...entries, ...state.audit].slice(0, 1_000) };
+}
+
 export class AccessControlService {
   private readonly store: AsyncStateStore<AccessControlState>;
   private state: AccessControlState;
   private revision: number;
+  private queue: Promise<unknown> = Promise.resolve();
+  private refreshing: Promise<void> | undefined;
+  private refreshedAt = Date.now();
+  private readonly lastUsedSavedAt = new Map<string, number>();
 
   private constructor(
     options: AccessControlServiceOptions,
@@ -203,7 +222,7 @@ export class AccessControlService {
       throw new Error("Access-control state is incompatible with this tenant");
     }
     const service = new AccessControlService(options, state, loaded?.revision ?? 0);
-    if (!loaded) await service.save();
+    if (!loaded) await service.commit((current) => ({ state: { ...current }, result: undefined }));
     return service;
   }
 
@@ -218,29 +237,21 @@ export class AccessControlService {
   }
 
   public async authenticate(secret: string): Promise<TenantPrincipal | undefined> {
+    await this.refresh();
     const candidateHash = hashSecret(secret);
     const key = this.state.api_keys.find((candidate) =>
-      candidate.active &&
-      (!candidate.expires_at || Date.parse(candidate.expires_at) > Date.now()) &&
-      secretsEqual(candidate.secret_hash, candidateHash)
+      isUsable(candidate) && secretsEqual(candidate.secret_hash, candidateHash)
     );
     if (!key) return undefined;
-    const used: TenantApiKey = { ...key, last_used_at: now() };
-    this.state = {
-      ...this.state,
-      api_keys: this.state.api_keys.map((candidate) =>
-        candidate.key_id === used.key_id ? used : candidate
-      )
-    };
-    await this.save();
+    this.noteLastUsed(key.key_id);
     return {
-      tenant_id: used.tenant_id,
-      actor_id: used.key_id,
+      tenant_id: key.tenant_id,
+      actor_id: key.key_id,
       actor_type: "api_key",
-      role: used.role,
-      permissions: [...rolePermissions[used.role]],
-      ...(used.allowed_location_ids
-        ? { allowed_location_ids: [...used.allowed_location_ids] }
+      role: key.role,
+      permissions: [...rolePermissions[key.role]],
+      ...(key.allowed_location_ids
+        ? { allowed_location_ids: [...key.allowed_location_ids] }
         : {})
     };
   }
@@ -308,49 +319,51 @@ export class AccessControlService {
       throw new EngineError("validation_failed", "A valid user email is required", 422);
     }
     this.assertRole(input.role);
-    const timestamp = now();
     const userId = input.user_id ?? `user_${randomUUID()}`;
-    const existing = this.state.users.find((user) => user.user_id === userId);
-    const duplicate = this.state.users.find((user) =>
-      user.user_id !== userId && user.email === email
-    );
-    if (existing) this.assertWithinPrincipalScope(principal, existing.allowed_location_ids);
-    if (duplicate) throw new EngineError("conflict", "User email already exists", 409);
-    const allowedLocationIds = input.allowed_location_ids === undefined
-      ? existing?.allowed_location_ids
-      : input.allowed_location_ids === null
-        ? undefined
-        : normalizeAllowedLocationIds(input.allowed_location_ids);
-    this.assertWithinPrincipalScope(principal, allowedLocationIds);
-    const user: TenantUser = {
-      user_id: userId,
-      tenant_id: this.state.tenant.tenant_id,
-      email,
-      role: input.role,
-      active: input.active ?? existing?.active ?? true,
-      created_at: existing?.created_at ?? timestamp,
-      updated_at: timestamp,
-      ...(input.name?.trim() ? { name: input.name.trim() } : {}),
-      ...(allowedLocationIds ? { allowed_location_ids: allowedLocationIds } : {})
-    };
-    this.state = {
-      ...this.state,
-      users: existing
-        ? this.state.users.map((candidate) =>
-            candidate.user_id === userId ? user : candidate
-          )
-        : [user, ...this.state.users]
-    };
-    await this.recordAudit(principal, "access.user.upserted", "user", userId, {
-      role: user.role,
-      active: user.active,
-      ...(user.allowed_location_ids
-        ? { allowed_location_ids: user.allowed_location_ids }
+    return this.commit((state) => {
+      const timestamp = now();
+      const existing = state.users.find((user) => user.user_id === userId);
+      if (existing) this.assertWithinPrincipalScope(principal, existing.allowed_location_ids);
+      const duplicate = state.users.find((user) =>
+        user.user_id !== userId && user.email === email
+      );
+      if (duplicate) throw new EngineError("conflict", "User email already exists", 409);
+      const allowedLocationIds = input.allowed_location_ids === undefined
+        ? existing?.allowed_location_ids
         : input.allowed_location_ids === null
-          ? { allowed_location_ids: null }
-          : {})
+          ? undefined
+          : normalizeAllowedLocationIds(input.allowed_location_ids);
+      this.assertWithinPrincipalScope(principal, allowedLocationIds);
+      const user: TenantUser = {
+        user_id: userId,
+        tenant_id: state.tenant.tenant_id,
+        email,
+        role: input.role,
+        active: input.active ?? existing?.active ?? true,
+        created_at: existing?.created_at ?? timestamp,
+        updated_at: timestamp,
+        ...(input.name?.trim() ? { name: input.name.trim() } : {}),
+        ...(allowedLocationIds ? { allowed_location_ids: allowedLocationIds } : {})
+      };
+      const audit = this.makeAuditEntry(principal, "access.user.upserted", "user", userId, {
+        role: user.role,
+        active: user.active,
+        ...(user.allowed_location_ids
+          ? { allowed_location_ids: user.allowed_location_ids }
+          : input.allowed_location_ids === null
+            ? { allowed_location_ids: null }
+            : {})
+      });
+      return {
+        state: withAudit({
+          ...state,
+          users: existing
+            ? state.users.map((candidate) => candidate.user_id === userId ? user : candidate)
+            : [user, ...state.users]
+        }, [audit]),
+        result: structuredClone(user)
+      };
     });
-    return structuredClone(user);
   }
 
   public async createApiKey(input: {
@@ -392,17 +405,17 @@ export class AccessControlService {
       ...(allowedLocationIds ? { allowed_location_ids: allowedLocationIds } : {}),
       secret_hash
     };
-    this.state = {
-      ...this.state,
-      api_keys: [key, ...this.state.api_keys]
-    };
-    await this.recordAudit(principal, "access.api_key.created", "api_key", key.key_id, {
+    const audit = this.makeAuditEntry(principal, "access.api_key.created", "api_key", key.key_id, {
       role: key.role,
       prefix: key.prefix,
       ...(key.allowed_location_ids
         ? { allowed_location_ids: key.allowed_location_ids }
         : {})
     });
+    await this.commit((state) => ({
+      state: withAudit({ ...state, api_keys: [key, ...state.api_keys] }, [audit]),
+      result: undefined
+    }));
     const { secret_hash: _secretHash, ...publicKey } = key;
     return { api_key: structuredClone(publicKey), secret };
   }
@@ -447,102 +460,106 @@ export class AccessControlService {
     ) {
       throw new EngineError("validation_failed", "API key expiration must be in the future", 422);
     }
-    const existing = this.state.api_keys.find((candidate) => candidate.key_id === input.key_id);
-    if (!existing) throw new EngineError("not_found", "API key was not found", 404);
-    if (
-      !existing.active ||
-      (existing.expires_at && Date.parse(existing.expires_at) <= Date.now())
-    ) {
-      throw new EngineError("conflict", "API key is not active", 409);
-    }
-    this.assertWithinPrincipalScope(principal, existing.allowed_location_ids);
-    if (
-      input.expires_at &&
-      existing.expires_at &&
-      Date.parse(input.expires_at) > Date.parse(existing.expires_at)
-    ) {
-      throw new EngineError(
-        "validation_failed",
-        "Rotation may shorten an API key's expiration but never extend it",
-        422
-      );
-    }
-    // Inherit the rotated key's expiry: rotating a time-boxed key must never
-    // mint an immortal replacement.
-    const replacementExpiresAt = input.expires_at
-      ? new Date(input.expires_at).toISOString()
-      : existing.expires_at;
-    const { secret, prefix, secret_hash } = mintApiKeySecret();
-    const timestamp = now();
-    const replacement: TenantApiKey = {
-      key_id: `key_${randomUUID()}`,
-      tenant_id: this.state.tenant.tenant_id,
-      name: existing.name,
-      prefix,
-      role: existing.role,
-      active: true,
-      created_at: timestamp,
-      ...(replacementExpiresAt ? { expires_at: replacementExpiresAt } : {}),
-      ...(existing.allowed_location_ids
-        ? { allowed_location_ids: [...existing.allowed_location_ids] }
-        : {}),
-      secret_hash
-    };
-    const overlapExpiry = new Date(Date.now() + overlapSeconds * 1_000).toISOString();
-    const replacedExpiresAt =
-      existing.expires_at && Date.parse(existing.expires_at) < Date.parse(overlapExpiry)
-        ? existing.expires_at
-        : overlapExpiry;
-    const replaced: TenantApiKey = { ...existing, expires_at: replacedExpiresAt };
-    this.state = {
-      ...this.state,
-      api_keys: [
-        replacement,
-        ...this.state.api_keys.map((candidate) =>
-          candidate.key_id === existing.key_id ? replaced : candidate
-        )
-      ]
-    };
-    // Both rotation audit entries land in one state save: the pair is atomic
-    // and a crash can never persist half the story.
-    this.appendAudit([
-      this.makeAuditEntry(principal, "access.api_key.created", "api_key", replacement.key_id, {
-        role: replacement.role,
-        prefix: replacement.prefix,
-        rotated_from: existing.key_id,
-        ...(replacement.allowed_location_ids
-          ? { allowed_location_ids: replacement.allowed_location_ids }
-          : {})
-      }),
-      this.makeAuditEntry(principal, "access.api_key.rotated", "api_key", existing.key_id, {
-        replacement_key_id: replacement.key_id,
-        overlap_expires_at: replacedExpiresAt
-      })
-    ]);
-    await this.save();
-    const { secret_hash: _replacementHash, ...publicReplacement } = replacement;
-    const { secret_hash: _replacedHash, ...publicReplaced } = replaced;
-    return {
-      api_key: structuredClone(publicReplacement),
-      secret,
-      replaced_api_key: structuredClone(publicReplaced)
-    };
+    return this.commit((state) => {
+      const existing = state.api_keys.find((candidate) => candidate.key_id === input.key_id);
+      if (!existing) throw new EngineError("not_found", "API key was not found", 404);
+      if (!isUsable(existing)) {
+        throw new EngineError("conflict", "API key is not active", 409);
+      }
+      this.assertWithinPrincipalScope(principal, existing.allowed_location_ids);
+      if (
+        input.expires_at &&
+        existing.expires_at &&
+        Date.parse(input.expires_at) > Date.parse(existing.expires_at)
+      ) {
+        throw new EngineError(
+          "validation_failed",
+          "Rotation may shorten an API key's expiration but never extend it",
+          422
+        );
+      }
+      // Inherit the rotated key's expiry: rotating a time-boxed key must never
+      // mint an immortal replacement.
+      const replacementExpiresAt = input.expires_at
+        ? new Date(input.expires_at).toISOString()
+        : existing.expires_at;
+      const { secret, prefix, secret_hash } = mintApiKeySecret();
+      const timestamp = now();
+      const replacement: TenantApiKey = {
+        key_id: `key_${randomUUID()}`,
+        tenant_id: this.state.tenant.tenant_id,
+        name: existing.name,
+        prefix,
+        role: existing.role,
+        active: true,
+        created_at: timestamp,
+        ...(replacementExpiresAt ? { expires_at: replacementExpiresAt } : {}),
+        ...(existing.allowed_location_ids
+          ? { allowed_location_ids: [...existing.allowed_location_ids] }
+          : {}),
+        secret_hash
+      };
+      const overlapExpiry = new Date(Date.now() + overlapSeconds * 1_000).toISOString();
+      const replacedExpiresAt =
+        existing.expires_at && Date.parse(existing.expires_at) < Date.parse(overlapExpiry)
+          ? existing.expires_at
+          : overlapExpiry;
+      const replaced: TenantApiKey = { ...existing, expires_at: replacedExpiresAt };
+      // Both rotation audit entries land in one state save: the pair is atomic
+      // and a crash can never persist half the story.
+      const audit = [
+        this.makeAuditEntry(principal, "access.api_key.created", "api_key", replacement.key_id, {
+          role: replacement.role,
+          prefix: replacement.prefix,
+          rotated_from: existing.key_id,
+          ...(replacement.allowed_location_ids
+            ? { allowed_location_ids: replacement.allowed_location_ids }
+            : {})
+        }),
+        this.makeAuditEntry(principal, "access.api_key.rotated", "api_key", existing.key_id, {
+          replacement_key_id: replacement.key_id,
+          overlap_expires_at: replacedExpiresAt
+        })
+      ];
+      const { secret_hash: _replacementHash, ...publicReplacement } = replacement;
+      const { secret_hash: _replacedHash, ...publicReplaced } = replaced;
+      return {
+        state: withAudit({
+          ...state,
+          api_keys: [
+            replacement,
+            ...state.api_keys.map((candidate) =>
+              candidate.key_id === existing.key_id ? replaced : candidate
+            )
+          ]
+        }, audit),
+        result: {
+          api_key: structuredClone(publicReplacement),
+          secret,
+          replaced_api_key: structuredClone(publicReplaced)
+        }
+      };
+    });
   }
 
   public async revokeApiKey(keyId: string, principal: TenantPrincipal): Promise<void> {
     this.requirePermission(principal, "access:manage");
-    const key = this.state.api_keys.find((candidate) => candidate.key_id === keyId);
-    if (!key) throw new EngineError("not_found", "API key was not found", 404);
-    this.assertWithinPrincipalScope(principal, key.allowed_location_ids);
-    if (!key.active) return;
-    const revoked: TenantApiKey = { ...key, active: false, revoked_at: now() };
-    this.state = {
-      ...this.state,
-      api_keys: this.state.api_keys.map((candidate) =>
-        candidate.key_id === keyId ? revoked : candidate
-      )
-    };
-    await this.recordAudit(principal, "access.api_key.revoked", "api_key", keyId);
+    await this.commit((state) => {
+      const key = state.api_keys.find((candidate) => candidate.key_id === keyId);
+      if (!key) throw new EngineError("not_found", "API key was not found", 404);
+      this.assertWithinPrincipalScope(principal, key.allowed_location_ids);
+      if (!key.active) return { state, result: undefined };
+      const revoked: TenantApiKey = { ...key, active: false, revoked_at: now() };
+      return {
+        state: withAudit({
+          ...state,
+          api_keys: state.api_keys.map((candidate) =>
+            candidate.key_id === keyId ? revoked : candidate
+          )
+        }, [this.makeAuditEntry(principal, "access.api_key.revoked", "api_key", keyId)]),
+        result: undefined
+      };
+    });
   }
 
   public async recordAudit(
@@ -553,10 +570,8 @@ export class AccessControlService {
     metadata?: Record<string, unknown>,
     requestId?: string
   ): Promise<void> {
-    this.appendAudit([
-      this.makeAuditEntry(principal, action, resourceType, resourceId, metadata, requestId)
-    ]);
-    await this.save();
+    const entry = this.makeAuditEntry(principal, action, resourceType, resourceId, metadata, requestId);
+    await this.commit((state) => ({ state: withAudit(state, [entry]), result: undefined }));
   }
 
   private makeAuditEntry(
@@ -581,15 +596,8 @@ export class AccessControlService {
     };
   }
 
-  /** Prepends audit entries to the in-memory state without persisting. */
-  private appendAudit(entries: TenantAuditEntry[]): void {
-    this.state = {
-      ...this.state,
-      audit: [...entries, ...this.state.audit].slice(0, 1_000)
-    };
-  }
-
   public async close(): Promise<void> {
+    await this.queue;
     await this.store.close();
   }
 
@@ -639,7 +647,75 @@ export class AccessControlService {
     }
   }
 
-  private async save(): Promise<void> {
-    this.revision = await this.store.save(this.state, this.revision);
+  /**
+   * Picks up what another server saved. If the store cannot be read, the last
+   * known state stays in use and the next interval tries again.
+   */
+  private async refresh(): Promise<void> {
+    if (!this.refreshing && Date.now() - this.refreshedAt >= REFRESH_INTERVAL_MS) {
+      this.refreshedAt = Date.now();
+      const revision = this.revision;
+      this.refreshing = this.store.load().then((loaded) => {
+        // A save that finished in the meantime is newer than what was read.
+        if (loaded && this.revision === revision) this.adopt(loaded);
+      }).catch(() => undefined).finally(() => { this.refreshing = undefined; });
+    }
+    await this.refreshing;
+  }
+
+  private adopt(loaded: VersionedState<AccessControlState>): void {
+    if (loaded.state.version !== 1) {
+      throw new Error("Stored access-control state is in a format this version cannot read");
+    }
+    this.state = loaded.state;
+    this.revision = loaded.revision;
+  }
+
+  /** Best effort: a request is never refused or held up because this could not be saved. */
+  private noteLastUsed(keyId: string): void {
+    const usedAt = Date.now();
+    if (usedAt - (this.lastUsedSavedAt.get(keyId) ?? -Infinity) < LAST_USED_INTERVAL_MS) return;
+    this.lastUsedSavedAt.set(keyId, usedAt);
+    void this.commit((state) => ({
+      state: {
+        ...state,
+        api_keys: state.api_keys.map((candidate) => candidate.key_id === keyId
+          ? { ...candidate, last_used_at: new Date(usedAt).toISOString() }
+          : candidate)
+      },
+      result: undefined
+    })).catch(() => undefined);
+  }
+
+  /**
+   * Applies one change at a time and keeps it only once the store accepted it.
+   * When another server saved first, the change is made again on its state.
+   */
+  private commit<T>(
+    change: (state: AccessControlState) => { state: AccessControlState; result: T }
+  ): Promise<T> {
+    const run = this.queue.then(async () => {
+      await this.refresh();
+      for (let attempt = 1; ; attempt += 1) {
+        const next = change(this.state);
+        if (next.state === this.state) return next.result;
+        try {
+          const revision = await this.store.save(next.state, this.revision);
+          // A refresh may already have read this save, or a newer one.
+          if (revision > this.revision) this.adopt({ state: next.state, revision });
+          return next.result;
+        } catch (error) {
+          if (!(error instanceof Error) || error.name !== "StateRevisionConflictError") throw error;
+          const loaded = await this.store.load();
+          if (loaded) this.adopt(loaded);
+          if (!loaded || attempt === SAVE_ATTEMPTS) {
+            throw new EngineError("conflict", "Users and keys were changed somewhere else. Try again.", 409);
+          }
+          await new Promise((resolve) => setTimeout(resolve, Math.random() * SAVE_RETRY_WAIT_MS));
+        }
+      }
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
   }
 }

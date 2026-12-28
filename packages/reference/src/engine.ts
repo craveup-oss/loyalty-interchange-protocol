@@ -1048,11 +1048,6 @@ export class LoyaltyEngine {
             .reduce((sum, candidate) => sum + candidate.amount, 0);
           amount = Math.max(amount, -Math.max(0, (originalEntry?.amount ?? 0) + priorAdjustments));
         }
-        if (amount < 0) {
-          // A refund is never refused for lack of room: it takes back what fits.
-          const current = this.points.get(this.balanceKey(request.member_id, unit)) ?? 0;
-          amount = Math.max(amount, -Math.max(0, Number.MAX_SAFE_INTEGER + current));
-        }
         this.assertBalanceInRange(request.member_id, unit, amount);
         return { unit, amount };
       });
@@ -2140,13 +2135,24 @@ export class LoyaltyEngine {
   ): void {
     const limit = BigInt(Number.MAX_SAFE_INTEGER);
     const current = BigInt(this.points.get(this.balanceKey(memberId, unit)) ?? 0);
+    const reserved = this.reservedAmount(memberId, unit);
     if (
       !Number.isSafeInteger(amount) ||
       (amount > 0 && current + BigInt(amount) + room > limit) ||
-      (amount < 0 && current + BigInt(amount) < -limit)
+      (amount < 0 && current - reserved + BigInt(amount) < -limit)
     ) {
       throw balanceTooLarge(unit);
     }
+  }
+
+  private reservedAmount(memberId: string, unit: ReferenceAccountUnit): bigint {
+    return [...this.reservations.values()]
+      .filter((reservation) =>
+        reservation.member_id === memberId &&
+        reservation.status === "reserved" &&
+        reservation.cost.unit === unit
+      )
+      .reduce((sum, reservation) => sum + BigInt(reservation.cost.amount), 0n);
   }
 
   private capturedCost(memberId: string, unit: ReferenceAccountUnit): bigint {
@@ -2244,7 +2250,7 @@ export class LoyaltyEngine {
       unit,
       amount,
       reserved,
-      available: Math.max(-Number.MAX_SAFE_INTEGER, amount - reserved),
+      available: amount - reserved,
       as_of: this.isoNow()
     };
   }

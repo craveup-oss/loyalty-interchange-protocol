@@ -125,14 +125,14 @@ describe("balances stay inside the safe integer range", () => {
     expect(balance()).toBe(MAX);
   });
 
-  it("still accepts a refund at the lowest balance, taking back only what fits", () => {
+  it("refuses a refund atomically when the full clawback would leave the safe range", () => {
     const { engine, adjust, accrual, orderAdjustment, balance } = setUp();
     engine.postAccrual(accrual("order-refund"));
     adjust("spend", -110);
     adjust("bottom", -(MAX - 40));
-    const refund = engine.adjustOrder(orderAdjustment("refund", "order-refund", "full_refund", -1_100));
-    expect(refund.entry.amount).toBe(-40);
-    expect(balance()).toBe(-MAX);
+    expect(() => engine.adjustOrder(orderAdjustment("refund", "order-refund", "full_refund", -1_100)))
+      .toThrow(/balance|safe|limit/i);
+    expect(balance()).toBe(-(MAX - 40));
   });
 
   it("keeps answering reads when points expire at the lowest balance", () => {
@@ -143,7 +143,7 @@ describe("balances stay inside the safe integer range", () => {
     expect(balance()).toBe(-MAX);
   });
 
-  it("keeps the available balance in the range when points are reserved at the lowest balance", () => {
+  it("refuses a debit that would push available balance below the safe range and keeps available exact", () => {
     const { engine, adjust } = setUp();
     adjust("start", 100);
     engine.reserve({
@@ -151,7 +151,12 @@ describe("balances stay inside the safe integer range", () => {
       order: makeOrder({ order_id: "order-redeem" })
     });
     adjust("down", -100);
-    adjust("bottom", -MAX);
-    expect(engine.inspectAdmin().members[0]!.balance).toMatchObject({ amount: -MAX, reserved: 100, available: -MAX });
+    expect(() => adjust("bottom", -MAX)).toThrow(/balance|safe|limit/i);
+    adjust("bottom-fit", -(MAX - 100));
+    expect(engine.inspectAdmin().members[0]!.balance).toMatchObject({
+      amount: -(MAX - 100),
+      reserved: 100,
+      available: -MAX
+    });
   });
 });

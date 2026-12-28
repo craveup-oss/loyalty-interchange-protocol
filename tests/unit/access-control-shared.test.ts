@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StateRevisionConflictError, type AsyncStateStore, type VersionedState } from "@loyalty-interchange/storage";
-import { AccessControlService, type AccessControlState } from "@loyalty-interchange/server";
+import {
+  AccessControlService,
+  type AccessControlState,
+  type TenantApiKey,
+  type TenantPrincipal,
+  type TenantUser
+} from "@loyalty-interchange/server";
 
 /** One database row that several servers open. Like Postgres, it answers later and refuses stale writes. */
 class SharedRow {
@@ -9,6 +15,7 @@ class SharedRow {
   public loads = 0;
   public failure: Error | undefined;
   public hold: Promise<void> | undefined;
+  public holdLoads: Promise<void> | undefined;
 
   public open(): AsyncStateStore<AccessControlState> {
     const pause = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -16,6 +23,7 @@ class SharedRow {
       load: async () => {
         this.loads += 1;
         await pause();
+        await this.holdLoads;
         if (this.failure) throw this.failure;
         return structuredClone(this.current);
       },
@@ -41,6 +49,8 @@ const server = (row: SharedRow) =>
 const keyOn = (service: AccessControlService, name = "POS") =>
   service.createApiKey({ name, role: "integration" }, service.rootPrincipal());
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+const unavailable = { name: "AccessUnavailableError", status: 503 };
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -74,16 +84,72 @@ describe("access control on a shared database", () => {
     await service.close();
   });
 
-  it("still accepts a key when the database cannot be read or written", async () => {
+  it("accepts keys for 30 seconds without the database, then refuses until it can be read", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const row = new SharedRow();
+    const service = await server(row);
+    const { api_key, secret } = await keyOn(service);
+    row.failure = new Error("connection lost");
+    later(15_000);
+    expect(await service.authenticate(secret)).toBeDefined();
+    later(14_000);
+    expect(await service.principalForApiKey(api_key.key_id)).toBeDefined();
+    later(2_000);
+    await expect(service.authenticate(secret)).rejects.toMatchObject(unavailable);
+    await expect(service.authenticate("not-a-key")).rejects.toMatchObject(unavailable);
+    await expect(service.principalForApiKey(api_key.key_id)).rejects.toMatchObject(unavailable);
+    row.failure = undefined;
+    expect(await service.authenticate(secret)).toBeDefined();
+    await service.close();
+  });
+
+  it("answers the first request after a long quiet time", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const row = new SharedRow();
     const service = await server(row);
     const { secret } = await keyOn(service);
-    row.failure = new Error("connection lost");
-    later(60_000);
+    later(86_400_000);
     expect(await service.authenticate(secret)).toBeDefined();
-    row.failure = undefined;
     await service.close();
+  });
+
+  it.each([
+    ["is in a format it cannot read", (row: SharedRow) => {
+      row.current = { state: { ...row.current!.state, version: 2 as 1 }, revision: row.current!.revision + 1 };
+    }],
+    ["is gone", (row: SharedRow) => { row.current = null; }]
+  ])("refuses keys at once when the stored access list %s", async (_, change) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const row = new SharedRow();
+    const service = await server(row);
+    const { secret } = await keyOn(service);
+    const saved = row.current;
+    change(row);
+    later(2_001);
+    await expect(service.authenticate(secret)).rejects.toMatchObject(unavailable);
+    await expect(service.authenticate(secret)).rejects.toMatchObject(unavailable);
+    row.current = saved;
+    expect(await service.authenticate(secret)).toBeDefined();
+    await service.close();
+  });
+
+  it("does not wait for ever on a database that stops answering", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const row = new SharedRow();
+    const service = await server(row);
+    const { api_key } = await keyOn(service);
+    row.holdLoads = new Promise(() => {});
+    later(3_000);
+    const during = service.principalForApiKey(api_key.key_id);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await during).toBeDefined();
+    later(30_000);
+    const after = service.principalForApiKey(api_key.key_id);
+    const refused = expect(after).rejects.toMatchObject(unavailable);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await refused;
+    row.holdLoads = undefined;
+    expect(await service.principalForApiKey(api_key.key_id)).toBeDefined();
   });
 
   it("saves a last-used time before it closes", async () => {
@@ -185,5 +251,78 @@ describe("access control on a shared database", () => {
     expect(service.snapshot()).toMatchObject({ api_keys: [], audit: [] });
     await keyOn(service);
     expect(row.current!.state.api_keys).toHaveLength(1);
+  });
+});
+
+describe("the rights behind a change to users and keys", () => {
+  type Change = [string, (service: AccessControlService, actor: TenantPrincipal, ids: { key: string; user: string }) => Promise<unknown>];
+  const downtown = { allowed_location_ids: ["downtown"] };
+  const changes: Change[] = [
+    ["create a key", (service, actor) =>
+      service.createApiKey({ name: "new", role: "integration", ...downtown }, actor)],
+    ["rotate a key", (service, actor, { key }) => service.rotateApiKey({ key_id: key }, actor)],
+    ["revoke a key", (service, actor, { key }) => service.revokeApiKey(key, actor)],
+    ["add a user", (service, actor) =>
+      service.upsertUser({ email: "new@example.test", role: "viewer", ...downtown }, actor)],
+    ["edit a user", (service, actor, { user }) =>
+      service.upsertUser({ user_id: user, email: "staff@example.test", role: "admin" }, actor)]
+  ];
+
+  /** The first server still holds the actor as it was. The change below is saved by the second. */
+  async function staleActor(kind: "key" | "user") {
+    const row = new SharedRow();
+    const first = await server(row);
+    const root = first.rootPrincipal();
+    const key = (await first.createApiKey({ name: "till", role: "integration", ...downtown }, root)).api_key.key_id;
+    const user = (await first.upsertUser({ email: "staff@example.test", role: "viewer", ...downtown }, root)).user_id;
+    const id = kind === "key"
+      ? (await first.createApiKey({ name: "actor", role: "admin" }, root)).api_key.key_id
+      : (await first.upsertUser({ email: "actor@example.test", role: "admin" }, root)).user_id;
+    const actor = kind === "key" ? await first.principalForApiKey(id) : first.principalForUser(id);
+    const edit = (fields: Partial<TenantApiKey & TenantUser>) => {
+      const state = row.current!.state;
+      row.current = {
+        revision: row.current!.revision + 1,
+        state: {
+          ...state,
+          api_keys: state.api_keys.map((entry) => entry.key_id === id ? { ...entry, ...fields } : entry),
+          users: state.users.map((entry) => entry.user_id === id ? { ...entry, ...fields } : entry)
+        }
+      };
+    };
+    return { row, first, actor: actor!, ids: { key, user }, id, edit };
+  }
+
+  it.each(changes)("must still exist to %s after another server revoked the key", async (_, change) => {
+    const { row, first, actor, ids, id } = await staleActor("key");
+    const second = await server(row);
+    await second.revokeApiKey(id, second.rootPrincipal());
+    const saved = structuredClone(row.current);
+    await expect(change(first, actor, ids)).rejects.toMatchObject({ status: 403 });
+    expect(row.current).toEqual(saved);
+  });
+
+  const narrowed: Array<["key" | "user", string, Partial<TenantApiKey & TenantUser>]> = [
+    ["key", "has expired", { expires_at: "2020-01-01T00:00:00.000Z" }],
+    ["key", "has a smaller role", { role: "viewer" }],
+    ["key", "has other locations", { allowed_location_ids: ["airport"] }],
+    ["user", "is switched off", { active: false }],
+    ["user", "has a smaller role", { role: "viewer" }],
+    ["user", "has other locations", { allowed_location_ids: ["airport"] }]
+  ];
+  it.each(narrowed.flatMap(([kind, what, fields]) =>
+    changes.map(([name, change]) => [kind, what, name, fields, change] as const)
+  ))("refuses when the %s now %s: %s", async (kind, _what, _name, fields, change) => {
+    const { row, first, actor, ids, edit } = await staleActor(kind);
+    edit(fields);
+    const saved = structuredClone(row.current);
+    await expect(change(first, actor, ids)).rejects.toMatchObject({ status: 403 });
+    expect(row.current).toEqual(saved);
+  });
+
+  it.each(changes)("lets a current key %s on a server that is behind", async (_, change) => {
+    const { first, actor, ids, edit } = await staleActor("key");
+    edit({ name: "renamed" });
+    await expect(change(first, actor, ids)).resolves.not.toThrow();
   });
 });

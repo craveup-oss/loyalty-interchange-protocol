@@ -129,10 +129,23 @@ export const MAX_ROTATION_OVERLAP_SECONDS = 604_800;
 
 /** How old the in-memory copy may be before a credential check reads the store again. */
 const REFRESH_INTERVAL_MS = 2_000;
+/** How long keys keep working on the last known state while the store cannot be read. */
+const UNREADABLE_GRACE_MS = 30_000;
+const LOAD_TIMEOUT_MS = 5_000;
 /** A key's last-used time is saved at most this often. */
 const LAST_USED_INTERVAL_MS = 60_000;
 const SAVE_ATTEMPTS = 10;
 const SAVE_RETRY_WAIT_MS = 25;
+
+/** Whether a key is still valid cannot be told right now. It says nothing about the key itself. */
+export class AccessUnavailableError extends Error {
+  public readonly status = 503;
+
+  public constructor() {
+    super("Users and keys cannot be read right now. Try again shortly.");
+    this.name = "AccessUnavailableError";
+  }
+}
 
 function hashSecret(secret: string): string {
   return createHash("sha256").update(secret).digest("hex");
@@ -190,7 +203,9 @@ export class AccessControlService {
   private revision: number;
   private queue: Promise<unknown> = Promise.resolve();
   private refreshing: Promise<void> | undefined;
-  private refreshedAt = Date.now();
+  private loadStartedAt = Date.now();
+  /** When the in-memory copy was last known to match the store. */
+  private confirmedAt = Date.now();
   private readonly lastUsedSavedAt = new Map<string, number>();
 
   private constructor(
@@ -237,7 +252,7 @@ export class AccessControlService {
   }
 
   public async authenticate(secret: string): Promise<TenantPrincipal | undefined> {
-    await this.refresh();
+    await this.requireCurrentState();
     const candidateHash = hashSecret(secret);
     const key = this.state.api_keys.find((candidate) =>
       isUsable(candidate) && secretsEqual(candidate.secret_hash, candidateHash)
@@ -249,7 +264,7 @@ export class AccessControlService {
 
   /** What a key may do right now, or undefined once it is revoked or expired. */
   public async principalForApiKey(keyId: string): Promise<TenantPrincipal | undefined> {
-    await this.refresh();
+    await this.requireCurrentState();
     const key = this.state.api_keys.find((candidate) => candidate.key_id === keyId);
     return key && isUsable(key) ? this.keyPrincipal(key) : undefined;
   }
@@ -286,10 +301,11 @@ export class AccessControlService {
   }
 
   public principalForUser(userId: string): TenantPrincipal | undefined {
-    const user = this.state.users.find((candidate) =>
-      candidate.user_id === userId && candidate.active
-    );
-    if (!user) return undefined;
+    const user = this.state.users.find((candidate) => candidate.user_id === userId);
+    return user?.active ? this.userPrincipal(user) : undefined;
+  }
+
+  private userPrincipal(user: TenantUser): TenantPrincipal {
     return {
       tenant_id: user.tenant_id,
       actor_id: user.user_id,
@@ -332,9 +348,10 @@ export class AccessControlService {
     this.assertRole(input.role);
     const userId = input.user_id ?? `user_${randomUUID()}`;
     return this.commit((state) => {
+      const actor = this.currentAccessManager(state, principal);
       const timestamp = now();
       const existing = state.users.find((user) => user.user_id === userId);
-      if (existing) this.assertWithinPrincipalScope(principal, existing.allowed_location_ids);
+      if (existing) this.assertWithinPrincipalScope(actor, existing.allowed_location_ids);
       const duplicate = state.users.find((user) =>
         user.user_id !== userId && user.email === email
       );
@@ -344,7 +361,7 @@ export class AccessControlService {
         : input.allowed_location_ids === null
           ? undefined
           : normalizeAllowedLocationIds(input.allowed_location_ids);
-      this.assertWithinPrincipalScope(principal, allowedLocationIds);
+      this.assertWithinPrincipalScope(actor, allowedLocationIds);
       const user: TenantUser = {
         user_id: userId,
         tenant_id: state.tenant.tenant_id,
@@ -399,7 +416,6 @@ export class AccessControlService {
       throw new EngineError("validation_failed", "API key expiration must be in the future", 422);
     }
     const allowedLocationIds = normalizeAllowedLocationIds(input.allowed_location_ids);
-    this.assertWithinPrincipalScope(principal, allowedLocationIds);
     const { secret, prefix, secret_hash } = mintApiKeySecret();
     const timestamp = now();
     const key: TenantApiKey = {
@@ -423,10 +439,13 @@ export class AccessControlService {
         ? { allowed_location_ids: key.allowed_location_ids }
         : {})
     });
-    await this.commit((state) => ({
-      state: withAudit({ ...state, api_keys: [key, ...state.api_keys] }, [audit]),
-      result: undefined
-    }));
+    await this.commit((state) => {
+      this.assertWithinPrincipalScope(this.currentAccessManager(state, principal), allowedLocationIds);
+      return {
+        state: withAudit({ ...state, api_keys: [key, ...state.api_keys] }, [audit]),
+        result: undefined
+      };
+    });
     const { secret_hash: _secretHash, ...publicKey } = key;
     return { api_key: structuredClone(publicKey), secret };
   }
@@ -472,12 +491,13 @@ export class AccessControlService {
       throw new EngineError("validation_failed", "API key expiration must be in the future", 422);
     }
     return this.commit((state) => {
+      const actor = this.currentAccessManager(state, principal);
       const existing = state.api_keys.find((candidate) => candidate.key_id === input.key_id);
       if (!existing) throw new EngineError("not_found", "API key was not found", 404);
       if (!isUsable(existing)) {
         throw new EngineError("conflict", "API key is not active", 409);
       }
-      this.assertWithinPrincipalScope(principal, existing.allowed_location_ids);
+      this.assertWithinPrincipalScope(actor, existing.allowed_location_ids);
       if (
         input.expires_at &&
         existing.expires_at &&
@@ -556,9 +576,10 @@ export class AccessControlService {
   public async revokeApiKey(keyId: string, principal: TenantPrincipal): Promise<void> {
     this.requirePermission(principal, "access:manage");
     await this.commit((state) => {
+      const actor = this.currentAccessManager(state, principal);
       const key = state.api_keys.find((candidate) => candidate.key_id === keyId);
       if (!key) throw new EngineError("not_found", "API key was not found", 404);
-      this.assertWithinPrincipalScope(principal, key.allowed_location_ids);
+      this.assertWithinPrincipalScope(actor, key.allowed_location_ids);
       if (!key.active) return { state, result: undefined };
       const revoked: TenantApiKey = { ...key, active: false, revoked_at: now() };
       return {
@@ -652,34 +673,87 @@ export class AccessControlService {
     }
   }
 
+  /**
+   * The principal as `state` knows it, refused unless it may still manage access.
+   * Called inside every change, because a change can be made again on newer state.
+   */
+  private currentAccessManager(
+    state: AccessControlState,
+    principal: TenantPrincipal
+  ): TenantPrincipal {
+    if (principal.actor_type === "root") return principal;
+    const key = principal.actor_type === "api_key"
+      ? state.api_keys.find((candidate) => candidate.key_id === principal.actor_id)
+      : undefined;
+    const user = principal.actor_type === "user"
+      ? state.users.find((candidate) => candidate.user_id === principal.actor_id)
+      : undefined;
+    const actor = key && isUsable(key)
+      ? this.keyPrincipal(key)
+      : user?.active ? this.userPrincipal(user) : undefined;
+    if (!actor) {
+      throw new EngineError("forbidden", "The key or user making this change is no longer active", 403);
+    }
+    this.requirePermission(actor, "access:manage");
+    return actor;
+  }
+
   private assertRole(role: string): asserts role is TenantRole {
     if (!(role in rolePermissions)) {
       throw new EngineError("validation_failed", `Unknown tenant role: ${role}`, 422);
     }
   }
 
+  private isCurrent(): boolean {
+    return Date.now() - this.confirmedAt <= UNREADABLE_GRACE_MS;
+  }
+
+  private async requireCurrentState(): Promise<void> {
+    await this.refresh();
+    if (!this.isCurrent()) throw new AccessUnavailableError();
+  }
+
   /**
-   * Picks up what another server saved. If the store cannot be read, the last
-   * known state stays in use and the next interval tries again.
+   * Picks up what another server saved. A failure leaves the last known state
+   * in place. Once that is too old to rely on, every call tries again.
    */
   private async refresh(): Promise<void> {
-    if (!this.refreshing && Date.now() - this.refreshedAt >= REFRESH_INTERVAL_MS) {
-      this.refreshedAt = Date.now();
+    const due = Date.now() - this.loadStartedAt >= REFRESH_INTERVAL_MS || !this.isCurrent();
+    if (!this.refreshing && due) {
+      const startedAt = Date.now();
+      this.loadStartedAt = startedAt;
       const revision = this.revision;
-      this.refreshing = this.store.load().then((loaded) => {
+      this.refreshing = this.load().then((loaded) => {
         // A save that finished in the meantime is newer than what was read.
-        if (loaded && this.revision === revision) this.adopt(loaded);
+        if (this.revision === revision) this.adopt(loaded, startedAt);
       }).catch(() => undefined).finally(() => { this.refreshing = undefined; });
     }
     await this.refreshing;
   }
 
-  private adopt(loaded: VersionedState<AccessControlState>): void {
-    if (loaded.state.version !== 1) {
-      throw new Error("Stored access-control state is in a format this version cannot read");
+  private async load(): Promise<VersionedState<AccessControlState> | null> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        this.store.load(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new AccessUnavailableError()), LOAD_TIMEOUT_MS);
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Missing or unreadable state ends the grace period at once: waiting will not repair it. */
+  private adopt(loaded: VersionedState<AccessControlState> | null, asOf: number): void {
+    if (loaded?.state.version !== 1) {
+      this.confirmedAt = -Infinity;
+      throw new AccessUnavailableError();
     }
     this.state = loaded.state;
     this.revision = loaded.revision;
+    this.confirmedAt = asOf;
   }
 
   /** Best effort: a request is never refused or held up because this could not be saved. */
@@ -710,16 +784,17 @@ export class AccessControlService {
       for (let attempt = 1; ; attempt += 1) {
         const next = change(this.state);
         if (next.state === this.state) return next.result;
+        const startedAt = Date.now();
         try {
           const revision = await this.store.save(next.state, this.revision);
           // A refresh may already have read this save, or a newer one.
-          if (revision > this.revision) this.adopt({ state: next.state, revision });
+          if (revision > this.revision) this.adopt({ state: next.state, revision }, startedAt);
           return next.result;
         } catch (error) {
           if (!(error instanceof Error) || error.name !== "StateRevisionConflictError") throw error;
-          const loaded = await this.store.load();
-          if (loaded) this.adopt(loaded);
-          if (!loaded || attempt === SAVE_ATTEMPTS) {
+          const reloadedAt = Date.now();
+          this.adopt(await this.load(), reloadedAt);
+          if (attempt === SAVE_ATTEMPTS) {
             throw new EngineError("conflict", "Users and keys were changed somewhere else. Try again.", 409);
           }
           await new Promise((resolve) => setTimeout(resolve, Math.random() * SAVE_RETRY_WAIT_MS));

@@ -4,7 +4,10 @@ import type { ManualAdjustmentRequest, OrderAdjustmentRequest } from "@loyalty-i
 import { MutableClock, makeContext, makeEnroll, makeHybridProgram, makeOrder, makeProgram, sequentialIds } from "../fixtures.js";
 
 const MAX = Number.MAX_SAFE_INTEGER;
-const outOfRange = expect.objectContaining({ code: "invalid_state", status: 422, message: expect.stringMatching(/safe integer range/) });
+const outOfRange = expect.objectContaining({
+  code: "invalid_state", status: 422,
+  message: expect.stringMatching(/^This change would take the (points|stamps|credits) balance past the largest amount OpenRegulars can store\. Nothing was changed\.$/)
+});
 
 function withoutExpiration(): ProgramDefinition {
   const { point_expiration: _pointExpiration, ...program } = makeProgram();

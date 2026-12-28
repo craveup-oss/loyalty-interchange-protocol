@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LoyaltyEngine, type LoyaltyEngineState } from "@loyalty-interchange/reference";
 import { SqliteStateStore } from "@loyalty-interchange/storage-sqlite";
-import { makeContext, makeEnroll, makeOrder, makeProgram } from "../../../tests/fixtures.js";
+import { makeContext, makeEnroll, makeHybridProgram, makeOrder, makeProgram } from "../../../tests/fixtures.js";
 import {
   exportSqliteMigration,
   importSqliteMigration,
@@ -184,4 +184,57 @@ describe("OpenRegulars migration archive", () => {
       expect(() => exportSqliteMigration({ databasePath: source, program })).toThrow(/safe integer range/);
     }
   );
+
+  const withPoints = (balance: number, remaining: number) => {
+    const program = makeProgram();
+    const state = sourceState().engine.exportState();
+    state.points[0]![1] = balance;
+    state.point_lots[0]![1].remaining = remaining;
+    return { program, state };
+  };
+
+  it.each([
+    ["an expiring balance below zero", 10, -1, /must not be negative/],
+    ["a balance that would leave the range when its points expire", 1 - Number.MAX_SAFE_INTEGER, 2, /safe integer range/]
+  ])("refuses %s", async (_name, balance, remaining, message) => {
+    const source = resolve(await temporaryDirectory(), "source.db");
+    const { program, state } = withPoints(balance, remaining);
+    saveState(source, state);
+    expect(() => exportSqliteMigration({ databasePath: source, program })).toThrow(message);
+  });
+
+  it.each([
+    ["an ordinary negative balance", -40, 0],
+    ["a negative balance that still has expiring points", -40, 11],
+    ["the lowest balance", -Number.MAX_SAFE_INTEGER, 0],
+    ["a balance that reaches the lowest amount when its points expire", 2 - Number.MAX_SAFE_INTEGER, 2]
+  ])("still moves %s", async (_name, balance, remaining) => {
+    const directory = await temporaryDirectory();
+    const source = resolve(directory, "source.db");
+    const target = resolve(directory, "target.db");
+    const { program, state } = withPoints(balance, remaining);
+    saveState(source, state);
+    importSqliteMigration({ archive: exportSqliteMigration({ databasePath: source, program }), databasePath: target, program });
+    expect(loadState(target, program.program_id)!.points[0]![1]).toBe(balance);
+  });
+
+  it("moves what the engine leaves at both ends of the range, in every account", async () => {
+    const program = makeHybridProgram();
+    const engine = new LoyaltyEngine(program);
+    engine.enroll(makeEnroll());
+    const top = Number.MAX_SAFE_INTEGER;
+    for (const unit of ["points", "credits", "stamps"] as const) {
+      for (const [index, amount] of [-top, top, top, -5].entries()) {
+        engine.postManualAdjustment({
+          context: makeContext(`${unit}-${index}`), member_id: "member-001", program_id: program.program_id, adjustment_id: `${unit}-${index}`,
+          unit, amount, classification: "correction", reason: "Synthetic", qualifies_for_tier: false
+        });
+      }
+    }
+    const directory = await temporaryDirectory();
+    const source = resolve(directory, "source.db");
+    saveState(source, engine.exportState());
+    const archive = exportSqliteMigration({ databasePath: source, program });
+    expect(() => importSqliteMigration({ archive, databasePath: resolve(directory, "target.db"), program })).not.toThrow();
+  });
 });

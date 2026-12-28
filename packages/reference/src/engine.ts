@@ -164,6 +164,13 @@ const systemIds: IdGenerator = (prefix) => `${prefix}_${randomUUID()}`;
 type ReferenceAccountUnit = "points" | "visits" | "stamps" | "credits";
 /** Most rewards a visit or stamp card issues for one order. */
 const maxRewardsPerOrder = 100;
+function balanceTooLarge(unit: ReferenceAccountUnit): EngineError {
+  return new EngineError(
+    "invalid_state",
+    `This change would take the ${unit} balance past the largest amount OpenRegulars can store. Nothing was changed.`,
+    422
+  );
+}
 const allOrderChannels: OrderChannel[] = [
   "counter",
   "drive_thru",
@@ -2013,7 +2020,7 @@ export class LoyaltyEngine {
         10_000n
       );
       if (!Number.isSafeInteger(amount)) {
-        throw new EngineError("invalid_state", "Calculated credit exceeds the safe integer range", 422);
+        throw balanceTooLarge(unit);
       }
       return amount;
     }
@@ -2026,7 +2033,7 @@ export class LoyaltyEngine {
     const denominator = BigInt(this.program.earn_rate.spend_minor_units) * 10_000n;
     const amount = Number(numerator / denominator);
     if (!Number.isSafeInteger(amount)) {
-      throw new EngineError("invalid_state", "Calculated points exceed the safe integer range", 422);
+      throw balanceTooLarge(unit);
     }
     return amount;
   }
@@ -2138,7 +2145,7 @@ export class LoyaltyEngine {
       (amount > 0 && current + BigInt(amount) + room > limit) ||
       (amount < 0 && current + BigInt(amount) < -limit)
     ) {
-      throw new EngineError("invalid_state", `Resulting ${unit} balance exceeds the safe integer range`, 422);
+      throw balanceTooLarge(unit);
     }
   }
 

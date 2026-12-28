@@ -122,6 +122,18 @@ function validateState(program: ProgramDefinition, state: LoyaltyEngineState): v
   ];
   const unsafe = amounts.find(([, amount]) => !Number.isSafeInteger(amount));
   if (unsafe) throw new Error(`${unsafe[0]} is outside the safe integer range`);
+  const primary = program.accounts?.find(({ is_primary }) => is_primary)?.unit ?? "points";
+  const afterExpiry = new Map(state.points.map(([key, amount]) => [key, BigInt(amount)]));
+  for (const [id, { memberId, unit = primary, remaining }] of state.point_lots) {
+    if (remaining < 0) throw new Error(`Expiring balance ${id} must not be negative`);
+    const key = unit === primary ? memberId : `${unit}:${memberId}`;
+    afterExpiry.set(key, (afterExpiry.get(key) ?? 0n) - BigInt(remaining));
+  }
+  for (const [key, amount] of afterExpiry) {
+    if (amount < -BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error(`Balance ${key} would leave the safe integer range when its points expire`);
+    }
+  }
 }
 
 export function parseMigrationArchive(

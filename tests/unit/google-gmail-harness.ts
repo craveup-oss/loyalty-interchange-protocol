@@ -17,7 +17,7 @@ import type { AsyncStateStore } from "@loyalty-interchange/storage";
 import { makeProgram } from "../fixtures.js";
 import { FakeGoogle, MemorySecretStore, MemorySettingsStore, MemoryStateStore } from "./google-fakes.js";
 
-export const REDIRECT = "http://127.0.0.1:8080/admin/api/v1/google/callback";
+export const REDIRECT = "http://127.0.0.1:8080/admin/api/v1/connect/google/callback";
 export const GUESTS = [
   { id: "ada", name: "Ada Lovelace", marketing: true },
   { id: "ben", name: "Ben Ōtani", marketing: false },
@@ -85,7 +85,7 @@ export async function gmailHarness(overrides: GmailSettings = {}, timeoutMs = 2_
     public_url: "https://rewards.example.com",
     spacing_seconds: 3,
     ...overrides
-  });
+  }, secrets);
   const clock = { now: Date.now(), jump: 0 };
   const waits: number[] = [];
   let revokeDown = false;

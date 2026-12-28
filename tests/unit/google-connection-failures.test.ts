@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GoogleConnection, GoogleConnectorError, type GoogleConnectionStatus } from "@loyalty-interchange/server";
 import { FakeGoogle, MemorySecretStore, MemorySettingsStore } from "./google-fakes.js";
 
-const REDIRECT = "http://127.0.0.1:8080/admin/api/v1/google/callback";
+const REDIRECT = "http://127.0.0.1:8080/admin/api/v1/connect/google/callback";
 const BY_HAND = /end it yourself.*Google Account/;
 
 describe("when a Google connection cannot be saved or ended cleanly", () => {
@@ -30,7 +30,7 @@ describe("when a Google connection cannot be saved or ended cleanly", () => {
     google.redirectUris = [REDIRECT];
     const endpoints = await google.start();
     secrets = new MemorySecretStore();
-    settings = new MemorySettingsStore();
+    settings = new MemorySettingsStore({}, secrets);
     revokeDown = false;
     connection = new GoogleConnection({
       secrets, settings, endpoints,
@@ -45,31 +45,22 @@ describe("when a Google connection cannot be saved or ended cleanly", () => {
     await google.stop();
   });
 
-  const steps = [
-    ["the account", () => vi.spyOn(settings, "update").mockRejectedValueOnce(new Error("disk full"))],
-    ["the new access", () => vi.spyOn(secrets, "write").mockRejectedValueOnce(new Error("disk full"))]
-  ] as const;
+  it("keeps the earlier account as it was when a different one cannot be saved, and hands the new access back", async () => {
+    const before = await token();
+    const { url } = await connection.begin({ redirect_uri: REDIRECT, binding: "session" });
+    const answer = await google.consent(url);
+    google.accountEmail = "manager@example.test";
+    vi.spyOn(settings, "update").mockRejectedValueOnce(new Error("disk full"));
+    const error = await failure(connection.complete({ ...answer, binding: "session" }));
+    expect(error.code).toBe("not_saved");
+    expect(error.message).toMatch(/Connect again/);
+    expect(await token()).toBe(before);
+    expect(await connection.status()).toMatchObject({ state: "connected", email: "owner@example.test" });
+    expect(google.liveRefreshTokens()).toEqual([before]);
 
-  for (const [what, breakIt] of steps) {
-    it(`keeps no access at all when ${what} cannot be saved for a different account`, async () => {
-      await token();
-      const { url } = await connection.begin({ redirect_uri: REDIRECT, binding: "session" });
-      const answer = await google.consent(url);
-      google.accountEmail = "manager@example.test";
-      breakIt();
-      const error = await failure(connection.complete({ ...answer, binding: "session" }));
-      expect(error.code).toBe("not_saved");
-      expect(error.message).toMatch(/Connect again/);
-      expect(await token()).toBeUndefined();
-      expect((await connection.status()).state).toBe("reconnect_needed");
-      expect((await failure(connection.accessToken())).code).toBe("reconnect_needed");
-      // Neither account's access is left working at Google.
-      expect(google.liveRefreshTokens()).toEqual([]);
-
-      await connect("manager@example.test");
-      expect(await connection.status()).toMatchObject({ state: "connected", email: "manager@example.test" });
-    });
-  }
+    await connect("manager@example.test");
+    expect(await connection.status()).toMatchObject({ state: "connected", email: "manager@example.test" });
+  });
 
   it("never pairs one account's access with another's address, even if the server stops between two writes", async () => {
     const pairs: Array<[string | undefined, string | undefined]> = [];
@@ -87,7 +78,7 @@ describe("when a Google connection cannot be saved or ended cleanly", () => {
       });
     }
     await connect("manager@example.test");
-    expect(pairs.length).toBeGreaterThan(1);
+    expect(pairs.at(-1)).toEqual(["manager@example.test", "manager@example.test"]);
     for (const [holder, shown] of pairs) if (holder) expect(holder).toBe(shown);
   });
 

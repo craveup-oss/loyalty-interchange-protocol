@@ -1,4 +1,4 @@
-const DEFAULT_LOCAL_API_KEY = "lip-dev-key";
+export const DEFAULT_LOCAL_API_KEY = "lip-dev-key";
 
 export type ApiKeySource = "--api-key" | "LIP_API_KEY";
 

@@ -412,6 +412,22 @@ describe("lip terminal presentation", () => {
     expect(output).not.toContain("--api-key");
   }, 30_000);
 
+  it.each([["serve", []], ["mock", []], ["quickstart", ["--no-open"]]])("treats an empty LIP_API_KEY as unset for `lip %s`", async (name, extra) => {
+    const port = String(await nextFreePort("127.0.0.1", 45_370));
+    expect(await startupOutput([cliSource, name, "--port", port, ...extra], { LIP_API_KEY: "" })).toMatch(/Key\s+lip-dev-key/);
+  }, 30_000);
+
+  it.each([
+    ["an argument it does not expect", ["serve", "synthetic-owner-key"], {}, /too many arguments/],
+    ["a second argument it does not expect", ["doctor", "http://127.0.0.1:9", "synthetic-owner-key"], {}, /too many arguments/],
+    ["a key that cannot be sent", ["doctor", "http://127.0.0.1:9", "--api-key", "synthetic\nowner-key"], {}, /key .*cannot be sent/],
+    ["a key from the environment that cannot be sent", ["test", "http://127.0.0.1:9"], { LIP_API_KEY: "synthetic\nowner-key" }, /key .*cannot be sent/]
+  ])("does not repeat %s", async (_name, args, environment, message) => {
+    const failure = await startupOutput([cliSource, ...args], environment).then(() => undefined, (error: Error) => error.message);
+    expect(failure).toMatch(message);
+    expect(failure).not.toMatch(/synthetic|owner/);
+  }, 30_000);
+
   it("prefers --api-key to LIP_API_KEY", async () => {
     const port = String(await nextFreePort("127.0.0.1", 45_350));
     const output = await startupOutput([cliSource, "serve", "--port", port, "--api-key", "lip-dev-key"], { LIP_API_KEY: "synthetic-owner-key" });
@@ -420,7 +436,9 @@ describe("lip terminal presentation", () => {
 
   it.each([
     [["serve", "--api-kye=synthetic-owner-key"], "--api-kye"],
-    [["doctor", "--api_key=synthetic=owner'key\nowner-key"], "--api_key"]
+    [["doctor", "--api_key=synthetic=owner'key\nowner-key"], "--api_key"],
+    [["serve", "-Ksynthetic-owner-key"], "-K"],
+    [["doctor", "-Ksynthetic'owner=key\nowner-key"], "-K"]
   ])("does not repeat the value of an option it does not know", async (args, option) => {
     const failure = await startupOutput([cliSource, ...args], {}).then(() => undefined, (error: Error) => error.message);
     expect(failure).toContain(`unknown option '${option}'`);

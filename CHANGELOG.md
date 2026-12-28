@@ -86,7 +86,8 @@
   name OpenRegulars as the user agent, and IPv6 addresses that carry a private
   IPv4 address are refused.
 - `lip serve`, `lip mock`, `lip quickstart` and `npm start` read `LIP_API_KEY` when
-  `--api-key` is not given. Prefer it for a key of your own: npm prints the
+  `--api-key` is not given. If `LIP_API_KEY` is already set, they now use it
+  instead of the default key. Prefer it for a key of your own: npm prints the
   command it runs, options included.
 - The startup output shows the Admin/API key only when it is the local default,
   `lip-dev-key`. For any other key it says whether it came from `--api-key` or

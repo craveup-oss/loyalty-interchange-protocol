@@ -17,6 +17,7 @@ import { formatReport, runBaselineConformance, runDoctor } from "./diagnostics.j
 import { runStateExport, runStateImport, type StateExportOptions, type StateImportOptions } from "./migration.js";
 import { nextFreePort, openBrowser, serverForDatabase } from "./launch.js";
 import { runMockServer } from "./mock.js";
+import { DEFAULT_LOCAL_API_KEY } from "./presentation.js";
 import {
   runMemberImportPlan,
   runMemberImportReconciliation
@@ -30,10 +31,13 @@ interface ConnectionFlags {
 async function connection(url: string | undefined, flags: ConnectionFlags) {
   const config = await readConfig();
   const apiKeyEnvironment = config?.api_key_env ?? defaultConfig.api_key_env;
-  return {
-    baseUrl: url ?? config?.base_url ?? defaultConfig.base_url,
-    apiKey: flags.apiKey ?? process.env[apiKeyEnvironment] ?? "lip-dev-key"
-  };
+  const apiKey = flags.apiKey ?? process.env[apiKeyEnvironment] ?? DEFAULT_LOCAL_API_KEY;
+  try {
+    new Headers({ authorization: `Bearer ${apiKey}` });
+  } catch {
+    throw new Error("The API key has characters that cannot be sent. Check for line breaks or symbols copied with it");
+  }
+  return { baseUrl: url ?? config?.base_url ?? defaultConfig.base_url, apiKey };
 }
 
 function positiveInteger(value: string): number {
@@ -57,8 +61,11 @@ const program = new Command()
   .description("Build, validate, and test OpenRegulars integrations")
   .version("0.4.0")
   .configureOutput({
-    // The text after "=" can be a key behind a mistyped option name.
-    outputError: (message, write) => write(message.replace(/(unknown option '[^'=]*)=[\s\S]*'/, "$1'"))
+    // What was typed after a mistyped option, or as an extra argument, can be a key.
+    outputError: (message, write) => write(message
+      .replace(/(unknown option '-[^-])[\s\S]*'/, "$1'")
+      .replace(/(unknown option '[^'=]*)=[\s\S]*'/, "$1'")
+      .replace(/(too many arguments.* but got \d+): [\s\S]*/, "$1.\n"))
   })
   .showSuggestionAfterError();
 
@@ -111,7 +118,7 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
     .option("-p, --port <port>", "listen port", positiveInteger, 3210)
     .addOption(new Option("-k, --api-key <key>", "Admin/API key for dashboard sign-in and Bearer auth")
       .env("LIP_API_KEY")
-      .default("lip-dev-key"))
+      .default(DEFAULT_LOCAL_API_KEY))
     .option("-d, --database <path>", "SQLite state path", process.env.LIP_DATABASE_PATH ?? ".lip/reference.db")
     .option("--reset", "clear persisted state before starting")
     .option("--no-seed", "start without synthetic members and activity")
@@ -136,7 +143,9 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
       writeFreeze?: boolean;
       open?: boolean;
     }) => {
-      if (options.apiKey.length < 8) throw new Error("API key must contain at least 8 characters");
+      const fromEnvironment = command.getOptionValueSource("apiKey") === "env";
+      const apiKey = fromEnvironment && options.apiKey === "" ? DEFAULT_LOCAL_API_KEY : options.apiKey;
+      if (apiKey.length < 8) throw new Error("API key must contain at least 8 characters");
       const open = Boolean(options.open) && !process.env.CI;
       let port = options.port;
       if (isQuickstart) {
@@ -155,8 +164,8 @@ function addMockCommand(name: "mock" | "quickstart" | "serve", description: stri
         host: options.host,
         port,
         open,
-        apiKey: options.apiKey,
-        apiKeySource: command.getOptionValueSource("apiKey") === "env" ? "LIP_API_KEY" : "--api-key",
+        apiKey,
+        apiKeySource: fromEnvironment ? "LIP_API_KEY" : "--api-key",
         databasePath: resolve(options.database),
         ...(options.reset ? { reset: true } : {}),
         seed: options.seed,

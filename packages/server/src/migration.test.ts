@@ -218,6 +218,69 @@ describe("OpenRegulars migration archive", () => {
     expect(loadState(target, program.program_id)!.points[0]![1]).toBe(balance);
   });
 
+  it("counts expiring points without a unit as the program's main one", async () => {
+    const source = resolve(await temporaryDirectory(), "source.db");
+    const { program, state } = withPoints(1 - Number.MAX_SAFE_INTEGER, 2);
+    Object.assign(state.point_lots[0]![1], { unit: null });
+    saveState(source, state);
+    expect(() => exportSqliteMigration({ databasePath: source, program })).toThrow(/safe integer range/);
+  });
+
+  /** One captured redemption that used two lots, and one reversed. Costs 100 points each. */
+  function redeemed() {
+    const program = makeProgram();
+    const engine = new LoyaltyEngine(program);
+    engine.enroll(makeEnroll());
+    for (const [id, amount] of [["a", 60], ["b", 240]] as const) {
+      engine.postManualAdjustment({
+        context: makeContext(`credit-${id}`), member_id: "member-001", program_id: program.program_id, adjustment_id: id,
+        amount, classification: "correction", reason: "Synthetic", qualifies_for_tier: false
+      });
+    }
+    const redeem = (id: string) => {
+      const { reservation } = engine.reserve({
+        context: makeContext(`reserve-${id}`), redemption_id: id, member_id: "member-001", reward_id: "one-dollar-off",
+        order: makeOrder({ order_id: `order-${id}` })
+      });
+      engine.capture({ context: makeContext(`capture-${id}`), reservation_id: reservation.reservation_id, order_id: `order-${id}` });
+      return reservation.reservation_id;
+    };
+    const captured = redeem("kept");
+    engine.reverse({ context: makeContext("reverse"), reservation_id: redeem("reversed"), reason: "Synthetic" });
+    return { program, captured, state: engine.exportState() };
+  }
+
+  it("moves a captured and a reversed redemption, and the captured one can still be reversed", async () => {
+    const directory = await temporaryDirectory();
+    const source = resolve(directory, "source.db");
+    const target = resolve(directory, "target.db");
+    const { program, captured, state } = redeemed();
+    expect(state.point_lot_consumptions.map(([id, used]) => [id, used.reduce((sum, { amount }) => sum + amount, 0)])).toEqual([[captured, 100]]);
+    saveState(source, state);
+    importSqliteMigration({ archive: exportSqliteMigration({ databasePath: source, program }), databasePath: target, program });
+    const engine = new LoyaltyEngine(program, { state: loadState(target, program.program_id)! });
+    engine.reverse({ context: makeContext("reverse-kept"), reservation_id: captured, reason: "Synthetic" });
+    const after = engine.exportState();
+    expect(after.points[0]![1]).toBe(300);
+    expect(after.point_lots.reduce((sum, [, { remaining }]) => sum + remaining, 0)).toBe(300);
+    saveState(source, after);
+    expect(() => exportSqliteMigration({ databasePath: source, program })).not.toThrow();
+  });
+
+  it.each([
+    ["negative", [-1]],
+    ["fractional", [0.5]],
+    ["unsafe", [Number.MAX_SAFE_INTEGER + 1]],
+    ["more than the redemption cost", [60, 41]]
+  ])("refuses redeemed amounts that are %s", async (_name, used) => {
+    const source = resolve(await temporaryDirectory(), "source.db");
+    const { program, state } = redeemed();
+    const entryId = state.point_lots[0]![0];
+    state.point_lot_consumptions[0]![1] = used.map((amount) => ({ entryId, amount }));
+    saveState(source, state);
+    expect(() => exportSqliteMigration({ databasePath: source, program })).toThrow(/does not match its cost/);
+  });
+
   it("moves what the engine leaves at both ends of the range, in every account", async () => {
     const program = makeHybridProgram();
     const engine = new LoyaltyEngine(program);

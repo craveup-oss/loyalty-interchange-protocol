@@ -124,10 +124,18 @@ function validateState(program: ProgramDefinition, state: LoyaltyEngineState): v
   if (unsafe) throw new Error(`${unsafe[0]} is outside the safe integer range`);
   const primary = program.accounts?.find(({ is_primary }) => is_primary)?.unit ?? "points";
   const afterExpiry = new Map(state.points.map(([key, amount]) => [key, BigInt(amount)]));
-  for (const [id, { memberId, unit = primary, remaining }] of state.point_lots) {
+  for (const [id, { memberId, unit: lotUnit, remaining }] of state.point_lots) {
+    const unit = lotUnit ?? primary;
     if (remaining < 0) throw new Error(`Expiring balance ${id} must not be negative`);
     const key = unit === primary ? memberId : `${unit}:${memberId}`;
     afterExpiry.set(key, (afterExpiry.get(key) ?? 0n) - BigInt(remaining));
+  }
+  const costs = new Map(state.reservations.map(([id, { cost }]) => [id, cost.amount]));
+  for (const [id, used] of state.point_lot_consumptions) {
+    const total = used.reduce((sum, { amount }) => sum + amount, 0);
+    if (used.some(({ amount }) => !Number.isSafeInteger(amount) || amount < 0) || total > (costs.get(id) ?? 0)) {
+      throw new Error(`Expiring balance used by redemption ${id} does not match its cost`);
+    }
   }
   for (const [key, amount] of afterExpiry) {
     if (amount < -BigInt(Number.MAX_SAFE_INTEGER)) {

@@ -7,7 +7,7 @@ import {
 } from "@loyalty-interchange/server";
 import type { ProgramDefinition } from "@loyalty-interchange/reference";
 import { openBrowser, recordServer } from "./launch.js";
-import { formatServerReady } from "./presentation.js";
+import { formatServerReady, printableApiKey } from "./presentation.js";
 
 export interface MockOptions {
   host: string;
@@ -107,7 +107,7 @@ export async function runMockServer(
   const port = new URL(running.url).port;
   const apiBaseUrl = `http://${displayHost}:${port}`;
   const commandPrefix = process.env.npm_lifecycle_event ? "npm run lip --" : "lip";
-  const connectionArgs = `${shellToken(apiBaseUrl)} --api-key ${shellToken(options.apiKey)}`;
+  const connectionArgs = `${shellToken(apiBaseUrl)} --api-key "${printableApiKey(options.apiKey)}"`;
   output(formatServerReady({
     adminUrl: `${apiBaseUrl}/admin/`,
     apiBaseUrl,

@@ -1,7 +1,9 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { LoyaltyEngine } from "@loyalty-interchange/reference";
@@ -18,6 +20,7 @@ import {
   startMockServer,
   validateFile
 } from "@loyalty-interchange/cli";
+import { nextFreePort } from "../../packages/cli/src/launch.js";
 import { makeProgram } from "../fixtures.js";
 
 const execFileAsync = promisify(execFile);
@@ -330,22 +333,76 @@ describe("lip serve local webhook policy", () => {
 });
 
 describe("lip terminal presentation", () => {
+  const details = {
+    adminUrl: "http://127.0.0.1:3210/admin/",
+    apiBaseUrl: "http://127.0.0.1:3210",
+    databasePath: ".lip/reference.db",
+    discoveryUrl: "http://127.0.0.1:3210/.well-known/lip",
+    doctorCommand: "lip doctor",
+    testCommand: "lip test"
+  };
+
   it("formats a clear local server startup screen", () => {
-    const output = formatServerReady({
-      adminUrl: "http://127.0.0.1:3210/admin/",
-      apiBaseUrl: "http://127.0.0.1:3210",
-      apiKey: "cli-test-key",
-      databasePath: ".lip/reference.db",
-      discoveryUrl: "http://127.0.0.1:3210/.well-known/lip",
-      doctorCommand: "lip doctor",
-      testCommand: "lip test"
-    }, { color: false });
+    const output = formatServerReady({ ...details, apiKey: "lip-dev-key" }, { color: false });
 
     expect(output).toContain("OpenRegulars local sandbox");
     expect(output).toContain("[ready] Reference API and Admin dashboard are running.");
     expect(output).toContain("Admin      http://127.0.0.1:3210/admin/");
-    expect(output).toContain("Key        cli-test-key");
+    expect(output).toContain("Key        lip-dev-key");
     expect(output).toContain("Run diagnostics: lip doctor");
-    expect(output).toContain("Authorization: Bearer cli-test-key");
+    expect(output).toContain("Authorization: Bearer lip-dev-key");
   });
+
+  it("says where a key of the owner's own comes from, without showing it", () => {
+    const output = formatServerReady({ ...details, apiKey: "synthetic-owner-key" }, { color: false });
+    expect(output).not.toMatch(/synthetic|owner-key/);
+    expect(output).toContain("Key        set with --api-key (not shown)");
+    expect(output).toContain('-H "Authorization: Bearer $LIP_API_KEY"');
+  });
+
+  const cliSource = fileURLToPath(new URL("../../packages/cli/src/cli.ts", import.meta.url));
+  const serverSource = fileURLToPath(new URL("../../packages/server/src/cli.ts", import.meta.url));
+
+  async function startupOutput(args: string[], environment: Record<string, string>): Promise<string> {
+    const directory = await temporaryDirectory();
+    const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), ...args], {
+      cwd: directory,
+      env: { PATH: process.env.PATH, HOME: directory, HOST: "127.0.0.1", LIP_DATABASE_PATH: resolve(directory, "startup.db"), ...environment }
+    });
+    let output = "";
+    try {
+      await new Promise<void>((done, fail) => {
+        const read = (chunk: Buffer) => {
+          output += chunk.toString();
+          if (output.includes("Press Ctrl+C")) done();
+        };
+        child.stdout.on("data", read);
+        child.stderr.on("data", read);
+        child.once("exit", () => fail(new Error(output)));
+      });
+      return output;
+    } finally {
+      if (child.exitCode === null) {
+        child.kill();
+        await once(child, "exit");
+      }
+    }
+  }
+
+  it("prints no part of a chosen key when `lip serve` starts, in commands either", async () => {
+    const port = String(await nextFreePort("127.0.0.1", 45_310));
+    const output = await startupOutput([cliSource, "serve", "--port", port, "--api-key", "synthetic-owner-key"], {});
+    expect(output).not.toMatch(/synthetic|owner-key/);
+    expect(output).toContain(`lip doctor http://127.0.0.1:${port} --api-key "$LIP_API_KEY"`);
+  }, 30_000);
+
+  it("prints the server's key only when it is the local default", async () => {
+    const [chosen, standard] = await Promise.all([
+      startupOutput([serverSource], { PORT: "0", LIP_API_KEY: "synthetic-owner-key" }),
+      startupOutput([serverSource], { PORT: "0" })
+    ]);
+    expect(chosen).not.toMatch(/synthetic|owner-key/);
+    expect(chosen).toContain("set with LIP_API_KEY (not shown)");
+    expect(standard).toMatch(/Key\s+lip-dev-key/);
+  }, 30_000);
 });

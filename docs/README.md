@@ -29,7 +29,7 @@ npm install
 npm start
 ```
 
-The startup log prints the Admin URL and Admin/API key:
+The startup log prints the Admin URL and the default local key:
 
 ```text
 Admin: http://127.0.0.1:3210/admin/
@@ -39,7 +39,8 @@ Admin/API key: lip-dev-key
 See [Run and configure OpenRegulars](running-lip.md) for ports, options, and Docker settings.
 
 `npm start` opens Admin, signs in, and starts the setup guide. With Docker, open
-the Admin URL and sign in with the printed key.
+the Admin URL and sign in with the `LIP_API_KEY` you set, or its
+default in `compose.yaml`.
 
 The local server exposes:
 

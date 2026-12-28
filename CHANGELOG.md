@@ -73,6 +73,9 @@
 - Changing a messaging connector's URL needs a new secret.
 - Webhooks and messaging connectors connect only to the addresses that were
   checked.
+- The startup output shows the Admin/API key only when it is the local default,
+  `lip-dev-key`. For any other key it says whether it came from `--api-key` or
+  `LIP_API_KEY`. With Docker, `docker compose logs lip` no longer shows the key.
 - Add Settings > AI provider: choose where drafts are written (a local model,
   LM Studio, an OpenAI-compatible server, Anthropic or Mistral), pick a model
   from the service's own list, save the API key, test the connection, set how

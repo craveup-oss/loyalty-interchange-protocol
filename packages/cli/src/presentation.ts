@@ -1,3 +1,5 @@
+const DEFAULT_LOCAL_API_KEY = "lip-dev-key";
+
 interface ServerReadyDetails {
   adminUrl: string;
   apiBaseUrl: string;
@@ -38,13 +40,19 @@ function row(label: string, value: string, color: boolean): string {
   return `  ${paint(label.padEnd(10), "dim", color)} ${value}`;
 }
 
+/** The key as a double-quoted shell argument may show it: only the public local default is ever printed. */
+export function printableApiKey(apiKey: string): string {
+  return apiKey === DEFAULT_LOCAL_API_KEY ? apiKey : "$LIP_API_KEY";
+}
+
 export function formatServerReady(details: ServerReadyDetails, options: FormatOptions = {}): string {
   const color = options.color ?? shouldUseColor();
   const divider = paint("=".repeat(62), "cyan", color);
   const title = `${paint("OpenRegulars", "bold", color)} ${paint("local sandbox", "dim", color)}`;
   const ready = paint("[ready]", "green", color);
   const next = paint("Next steps", "bold", color);
-  const key = paint(details.apiKey, "yellow", color);
+  const isDefaultKey = details.apiKey === DEFAULT_LOCAL_API_KEY;
+  const key = paint(isDefaultKey ? details.apiKey : "set with --api-key (not shown)", "yellow", color);
   const doctorCommand = details.doctorCommand ?? "lip doctor";
   const testCommand = details.testCommand ?? "lip test";
 
@@ -63,6 +71,7 @@ export function formatServerReady(details: ServerReadyDetails, options: FormatOp
     row("Key", key, color),
     "",
     "Use the Admin/API key for both dashboard sign-in and Bearer API requests.",
+    ...(isDefaultKey ? [] : ["To run the commands below, first set LIP_API_KEY to that key in your terminal."]),
     "",
     next,
     `  1. Open Admin: ${details.adminUrl}`,
@@ -71,7 +80,7 @@ export function formatServerReady(details: ServerReadyDetails, options: FormatOp
     "",
     "Bearer example",
     `  curl ${details.apiBaseUrl}/lip/v1/capabilities \\`,
-    `    -H 'Authorization: Bearer ${details.apiKey}'`,
+    `    -H "Authorization: Bearer ${printableApiKey(details.apiKey)}"`,
     "",
     paint("Press Ctrl+C to stop the local server.", "dim", color),
     divider,

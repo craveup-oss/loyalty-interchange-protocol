@@ -220,7 +220,10 @@ Configuration:
 
 - `LIP_CLOUD_DATABASE_URL` (falls back to `LIP_DATABASE_URL`)
 - `LIP_CLOUD_API_KEY` — **deprecated** shared bootstrap key; see
-  the authentication boundary below
+  the authentication boundary below.
+  There is no default: Compose does not start Cloud without it unless OIDC is
+  set up. `lip-cloud-dev-key` works only at a localhost address, and Cloud does
+  not start with it when `LIP_CLOUD_PUBLIC_BASE_URL` is another address.
 - `LIP_CLOUD_SHARED_KEY_DISABLED=true` — reject the shared key outright once
   operators exist
 - `LIP_CLOUD_OIDC_ISSUER`, `LIP_CLOUD_OIDC_AUDIENCE`, and optional

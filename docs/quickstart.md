@@ -49,6 +49,13 @@ Use `docker compose logs lip` to see the Admin/API key after the container is
 running. Its ports bind to host loopback and its local-only key defaults to
 `lip-local-compose-key-change-me`; replace that key before any network exposure.
 
+A server using a development key from this documentation (`lip-dev-key` or
+`lip-local-compose-key-change-me`) answers only at `localhost`, `127.0.0.1` or
+`[::1]`, on any port. At any other address it returns `403
+development_key_local_only`, health checks included, and it does not start when
+`LIP_PUBLIC_URL` is another address. Set `LIP_API_KEY` to a long random value
+to use one.
+
 ## 2. Check the environment
 
 In a second terminal:

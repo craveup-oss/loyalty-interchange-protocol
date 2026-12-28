@@ -139,7 +139,17 @@ ledger, plus an `unattributed_present` flag telling scoped callers that data
 exists outside their view), and they are **denied** (403
 `location_scoped_forbidden`) on tenant-wide admin reads such as
 `/admin/api/v1/snapshot`, `/analytics`, and `/exports/members`.
+They are also denied on every other Admin route that is not limited to their
+locations, whatever the method, on `/metrics` and on all of `/lip/v1`. They can
+create, change, rotate or revoke only users and keys limited to locations
+within their own.
 Location-filtered variants of those tenant-wide views are follow-up work.
+
+Users and API keys are shared between servers on one database. A key made or
+revoked on one server is seen by the others within about two seconds, or up to
+30 seconds if they cannot read the database. A change to users or keys is
+checked against the latest saved list, so a caller who has since lost access
+cannot make it.
 
 `GET /admin/api/v1/reports/locations` is served from a **lock-free read
 path**: the platform loads the last committed engine state and hydrates a
@@ -151,9 +161,9 @@ counted in the report but not persisted until the next real write commits.
 
 > [!IMPORTANT]
 > **Run at most one platform instance per tenant.** The engine repository is
-> multi-instance-safe, but the Admin extension services cache state with
-> per-process revisions (a concurrent writer surfaces as
-> `StateRevisionConflictError`) and the webhook journals persist
+> multi-instance-safe, and so are users and keys. The other Admin extension
+> services cache state with per-process revisions (a concurrent writer surfaces
+> as `StateRevisionConflictError`) and the webhook journals persist
 > last-writer-wins snapshots under a single-dispatcher assumption. Multi-
 > instance Admin/webhook serving needs per-delivery revisioned rows or a
 > `withLease`-guarded singleton dispatcher — tracked as follow-up work.

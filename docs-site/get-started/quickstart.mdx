@@ -56,6 +56,13 @@ The same key is used for dashboard sign-in and Bearer API requests. Quickstart c
 profile uses `lip-local-compose-key-change-me` because network-bound server
 processes reject the short development key. Replace either key outside a local
 single-user evaluation.
+
+A server using a development key from this documentation (`lip-dev-key` or
+`lip-local-compose-key-change-me`) answers only at `localhost`, `127.0.0.1` or
+`[::1]`, on any port. At any other address it returns `403
+development_key_local_only`, health checks included, and it does not start when
+`LIP_PUBLIC_URL` is another address. Set `LIP_API_KEY` to a long random value
+to use one.
 </Note>
 
 The local server exposes:

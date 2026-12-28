@@ -85,6 +85,18 @@ server exchanges it for an eight-hour, HttpOnly,
 `SameSite=Strict` session cookie. Admin data is served from
 `/admin/api/v1/snapshot`; protocol clients do not need or use this route.
 
+An Admin session ends eight hours after sign-in, and sooner if the API key that
+opened it is revoked or expires. After a rotation it ends when the old key
+does. Each request uses the role and locations that key has at that moment, and
+a write is refused if the key stopped working while the request was still
+arriving. Sessions are kept in memory, so restarting the server signs everyone
+out.
+
+If the server cannot read its users and keys, issued keys and the sessions they
+opened keep working for 30 seconds. After that they get `503
+access_unavailable` until the list can be read again. The key the server was
+started with (`LIP_API_KEY`) is not in that list and keeps working.
+
 The Configure view supports versioned points-program drafts, validation,
 optimistic publish, retained revision history, and rollback. Compatible changes
 to earn rates, tiers, expiration, eligibility, and rewards take effect live
@@ -213,6 +225,8 @@ it from starting with a message that names the variable.
   after them. A Settings section that has to give another service an address to
   come back to uses it. The server never works this address out from a request,
   because a request can claim any address.
+  Set your own `LIP_API_KEY` with it: the server does not start with a
+  development key and a public address.
 - **`LIP_AI_PRIVATE_ADDRESSES`** decides whether an AI provider may be reached
   at a private address, such as a model running on your own computer or
   network. A server on its own SQLite file allows it, because the people using

@@ -16,6 +16,16 @@ Published ports bind to host loopback by default. The known local-only Compose
 key is `lip-local-compose-key-change-me`; replace it even for development if the
 host is shared, and never expose that key or the evaluation profile on a network.
 
+A server using a development key from this documentation (`lip-dev-key` or
+`lip-local-compose-key-change-me`) answers only at `localhost`, `127.0.0.1` or
+`[::1]`, on any port. At any other address it returns `403
+development_key_local_only`, health checks included, and it does not start when
+`LIP_PUBLIC_URL` is another address. Set `LIP_API_KEY` to a long random value
+to use one.
+
+This check reads the `Host` header. A proxy or tunnel that rewrites `Host` to
+`localhost` is not covered, so set your own key before you put one in front.
+
 ## Production checklist
 
 1. Use Node 22 and a pinned image digest built from a reviewed commit.

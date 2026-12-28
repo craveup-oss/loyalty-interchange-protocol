@@ -12,6 +12,35 @@
   `source.system` unchanged so idempotency keys match, and move all writers
   for a program together because fallback only runs from new to old. See
   `docs/customer-identity.md`.
+- **A server using a development key from the documentation now answers only at
+  `localhost`, `127.0.0.1` or `[::1]`.** This covers `lip-dev-key` and
+  `lip-local-compose-key-change-me`. Anything that reaches it by another name,
+  such as a LAN address, `host.docker.internal` or a container name, gets `403
+  development_key_local_only`, health checks included. It does not start when
+  `LIP_PUBLIC_URL` is another address. Set `LIP_API_KEY` to a long random
+  value. See [docs/deployment.md](docs/deployment.md).
+- **Compose no longer gives Cloud a default `LIP_CLOUD_API_KEY`.** Set your own
+  before `docker compose --profile cloud up`. `lip-cloud-dev-key` works only at
+  a localhost address.
+- **Users and API keys limited to certain locations are now refused on every
+  Admin route that covers all locations, on `/metrics` and on all of
+  `/lip/v1`.** Use a key without a location limit for a till or an ordering
+  integration. A limited caller can change only users and keys within its own
+  locations.
+- An Admin session now ends when the API key that opened it is revoked or
+  expires, follows that key's current role and locations, and ends after eight
+  hours on the server too.
+- API keys keep working when many requests arrive at once on Postgres. Servers
+  on one database see each other's new and revoked keys within about two
+  seconds. A key's last-used time is now saved at most once a minute.
+- When the server cannot read its users and keys for more than 30 seconds,
+  issued keys and their sessions get `503 access_unavailable` until it can.
+  `LIP_API_KEY` keeps working.
+- A change to users or keys is refused if the caller lost access on another
+  server in the meantime, and a write is refused if its key stopped working
+  while the request was still arriving.
+- A request with an address the server cannot read now gets a 400 answer, in
+  the server, Cloud and the guest wallet.
 - Add Settings > AI provider: choose where drafts are written (a local model,
   LM Studio, an OpenAI-compatible server, Anthropic or Mistral), pick a model
   from the service's own list, save the API key, test the connection, set how

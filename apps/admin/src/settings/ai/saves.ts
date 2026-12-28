@@ -104,7 +104,10 @@ export async function saveKeyFor(
   saved: () => Destination,
   save: (change: SectionChange) => Promise<unknown>,
   value: string | null,
-  /** Shows what is saved now. Run after the server refused the key, so a screen that fell behind catches up. */
+  /**
+   * Shows what is saved now: a save that changes nothing, whose answer is the saved settings.
+   * Run after the server refused the key, so a screen that fell behind catches up.
+   */
   readAgain: () => Promise<unknown> = async () => undefined
 ): Promise<unknown> {
   if (value === null) return save({ secrets: { api_key: null } });
@@ -113,18 +116,33 @@ export async function saveKeyFor(
   try {
     return await save({ values: { key_for: { provider: entered.provider, address: entered.address.trim() } }, secrets: { api_key: value } });
   } catch (refused) {
-    // The key stays in the field. It is never sent again by itself: the owner looks at what is saved and decides.
+    // Never sent again by itself. Once the screen shows another service or address, the typed key is cleared (see keyStep).
     await readAgain().catch(() => undefined);
     throw refused;
   }
 }
 
+/** Said without "enter the key for this one": the new service may need none. */
+export const KEY_CLEARED_BY_SERVICE = "The service changed, so the key you typed was cleared.";
+
+export type KeyStep =
+  | { do: "nothing" }
+  | { do: "send"; value: string; for: Destination }
+  | { do: "clear"; note: string };
+
 /**
- * Whether leaving the key field may save what is in it. Only while the provider and address
- * are still the ones it was typed for: after that the owner saves it again themselves.
+ * What to do with the text in the key field, asked on Enter, on leaving the field, before any
+ * button's request and whenever the screen changes. Typed text belongs to the service and
+ * address on screen when typing began, `typedFor`. Once the screen shows another, the text
+ * is cleared: it is never sent for anything else.
  */
-export function mayAutoSubmitKey(typedFor: Destination | undefined, now: Destination): boolean {
-  return typedFor !== undefined && sameDestination(typedFor, now);
+export function keyStep(typedFor: Destination | undefined, text: string, now: Destination): KeyStep {
+  const value = text.trim();
+  if (value === "") return { do: "nothing" };
+  if (typedFor !== undefined && sameDestination(typedFor, now)) return { do: "send", value, for: typedFor };
+  return typedFor !== undefined && typedFor.provider !== now.provider
+    ? { do: "clear", note: KEY_CLEARED_BY_SERVICE }
+    : { do: "clear", note: "The server address changed, so the key you typed was cleared. Enter the key for this address." };
 }
 
 export interface PendingChoice<T> {
@@ -158,6 +176,8 @@ export const AiSaves = createContext<SaveQueue>(createSaveQueue());
 export interface Destinations {
   onScreen(): Destination;
   saved(): Destination;
+  /** Calls back after what is on screen may have changed. Returns how to stop. */
+  subscribe(listener: () => void): () => void;
 }
 
 /**
@@ -184,4 +204,4 @@ export function createLatest<T>(first: T): Latest<T> {
 }
 
 const NOWHERE: Destination = { provider: "local", address: "" };
-export const AiDestinations = createContext<Destinations>({ onScreen: () => NOWHERE, saved: () => NOWHERE });
+export const AiDestinations = createContext<Destinations>({ onScreen: () => NOWHERE, saved: () => NOWHERE, subscribe: () => () => undefined });

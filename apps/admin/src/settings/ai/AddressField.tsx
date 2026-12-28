@@ -2,19 +2,21 @@ import { useContext, useEffect, useMemo, useRef, useState, type MutableRefObject
 import { messageOf } from "../../admin-api.js";
 import { Field } from "../controls.js";
 import { delayedSave } from "../delayed-save.js";
-import { SettingsTyping } from "../page-context.js";
+import { SettingsTyping, useHeldText } from "../page-context.js";
 import { TEXT_SAVE_AFTER_MS } from "../text-autosave.js";
-import { addressProblem, addressReadyToSave } from "./ai.js";
+import { addressIsHeld, addressProblem, addressReadyToSave } from "./ai.js";
 import { AiSaves } from "./saves.js";
 
 /**
  * The server address. It saves after a pause once it reads as a whole address, and on
  * leaving the field. Half-typed text is only pointed out when the owner leaves.
  */
-export function AddressField({ value, placeholder, helper, onSave, onScreen }: {
+export function AddressField({ value, placeholder, helper, onSave, onScreen, onScreenChanged }: {
   value: string;
   /** Always holds the text the owner sees in this field. */
   onScreen: MutableRefObject<string>;
+  /** Called after that text changed, whether typed or put there by a newer save. */
+  onScreenChanged: () => void;
   placeholder: string | undefined;
   helper: string;
   onSave: (address: string) => Promise<unknown>;
@@ -57,6 +59,7 @@ export function AddressField({ value, placeholder, helper, onSave, onScreen }: {
   const latestText = useRef(text);
   latestText.current = text;
   onScreen.current = text;
+  useEffect(onScreenChanged, [text, onScreenChanged]);
   const latestProblem = useRef(problem);
   latestProblem.current = problem;
   useEffect(() => queue.register({
@@ -64,12 +67,15 @@ export function AddressField({ value, placeholder, helper, onSave, onScreen }: {
     // Text that was refused, or is not an address, stays in the field: the screen then shows what is not saved.
     blocked: () => live.current.typing
       ? "The server address is still being typed."
-      : latestProblem.current !== "" && latestText.current.trim() !== live.current.value.trim()
+      : addressIsHeld({ text: latestText.current, saved: live.current.value, problem: latestProblem.current, typing: false })
         ? "The server address on this screen is not saved. Correct it first."
         : undefined
   }), [queue]);
   useEffect(() => { if (!live.current.typing) setText(value); }, [value]);
   useEffect(() => () => saver.flush(), [saver]);
+
+  // "typing" is not state, but every change to it comes with a change to the text or the problem.
+  useHeldText(addressIsHeld({ text, saved: value, problem, typing: live.current.typing }));
 
   function typed(next: string) {
     if (!live.current.typing) live.current.report("typing");

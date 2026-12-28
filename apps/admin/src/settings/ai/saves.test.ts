@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createLatest, createPendingChoice, createSaveQueue, mayAutoSubmitKey, sameDestination, saveKeyFor, settledFor, type Destination, type SaveField } from "./saves.js";
+import { createLatest, createPendingChoice, createSaveQueue, keyStep, sameDestination, saveKeyFor, settledFor, type Destination, type SaveField } from "./saves.js";
 
 const later = <T>(ms: number, value: T, log?: string[], name = ""): Promise<T> =>
   new Promise((resolve) => setTimeout(() => { log?.push(name); resolve(value); }, ms));
 const failing = (ms: number, message: string): Promise<never> => new Promise((_resolve, reject) => setTimeout(() => reject(new Error(message)), ms));
+const HOSTED = { provider: "openai-compatible" as const, address: "https://ai.example.test/v1" };
+const KEY = ["example", "key", "0001"].join("-");
 const field = (more: Partial<SaveField> = {}): SaveField => ({ flush: () => undefined, blocked: () => undefined, ...more });
 
 describe("saves still on their way", () => {
@@ -67,8 +69,6 @@ describe("saves still on their way", () => {
 });
 
 describe("saving a key", () => {
-  const HOSTED = { provider: "openai-compatible" as const, address: "https://ai.example.test/v1" };
-  const KEY = ["example", "key", "0001"].join("-");
   const CHANGED = "The service or address on this screen changed while this was waiting. Check them, then save the key again. The key was not saved and is still in the field.";
 
   it("says which service and address the owner was looking at when they entered it", async () => {
@@ -136,13 +136,31 @@ describe("saving a key", () => {
     await saveKeyFor(queue, HOSTED, () => HOSTED, async (change) => { sent.push(change); }, null);
     expect(sent).toEqual([{ secrets: { api_key: null } }]);
   });
+});
 
-  it("is never submitted by leaving the field once the provider or the address is no longer the one it was typed for", () => {
+describe("a typed key belongs to the service and address on screen when typing began", () => {
+  const OTHER = { ...HOSTED, address: "https://other.example.test/v1" };
+  const ADDRESS_NOTE = "The server address changed, so the key you typed was cleared. Enter the key for this address.";
+
+  it("is sent for exactly that service and address", () => {
     expect(sameDestination(HOSTED, { ...HOSTED, address: " https://ai.example.test/v1 " })).toBe(true);
-    expect(mayAutoSubmitKey(HOSTED, HOSTED)).toBe(true);
-    expect(mayAutoSubmitKey(HOSTED, { provider: "mistral", address: "" })).toBe(false);
-    expect(mayAutoSubmitKey(HOSTED, { ...HOSTED, address: "https://other.example.test/v1" })).toBe(false);
-    expect(mayAutoSubmitKey(undefined, HOSTED)).toBe(false);
+    expect(keyStep(HOSTED, ` ${KEY} `, HOSTED)).toEqual({ do: "send", value: KEY, for: HOSTED });
+    expect(keyStep(HOSTED, "  ", HOSTED)).toEqual({ do: "nothing" });
+  });
+
+  it("refused, then Enter again: the key typed for one address is cleared, never sent to the address now shown", () => {
+    // Enter: sent for A and refused, because another session saved B. The screen is read again and shows B.
+    expect(keyStep(HOSTED, KEY, HOSTED)).toMatchObject({ do: "send", for: HOSTED });
+    // Enter again, a blur, or any button that hands over what is typed.
+    expect(keyStep(HOSTED, KEY, OTHER)).toEqual({ do: "clear", note: ADDRESS_NOTE });
+    // Once cleared there is nothing left to send.
+    expect(keyStep(undefined, "", OTHER)).toEqual({ do: "nothing" });
+  });
+
+  it("is cleared when the service changes, and when nobody knows what it was typed for", () => {
+    expect(keyStep(HOSTED, KEY, { provider: "mistral", address: "" }))
+      .toEqual({ do: "clear", note: "The service changed, so the key you typed was cleared." });
+    expect(keyStep(undefined, KEY, HOSTED)).toMatchObject({ do: "clear" });
   });
 });
 

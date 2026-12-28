@@ -37,7 +37,7 @@ const DOCKER_HINT = "If OpenRegulars runs in Docker, “localhost” means the c
 
 type Save = (change: SectionChange) => Promise<unknown>;
 
-function ConnectionCard({ values, info, provider, section, canEdit, secretStorage, run, save, saveKey, addressOnScreen, keyDropped }: Pick<SectionProps, "section" | "canEdit" | "secretStorage" | "run"> & {
+function ConnectionCard({ values, info, provider, section, canEdit, secretStorage, run, save, saveKey, addressOnScreen, onAddressOnScreen, keyDropped, keyNote, onKeyNote }: Pick<SectionProps, "section" | "canEdit" | "secretStorage" | "run"> & {
   values: AiValues;
   info: AiInfo;
   /** The card shown as chosen, which may be a click the server has not confirmed yet. */
@@ -46,7 +46,12 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
   saveKey: (value: string | null, enteredFor: Destination) => Promise<unknown>;
   /** The address text on screen, kept for whoever needs to know what a click was for. */
   addressOnScreen: MutableRefObject<string>;
+  /** Called after the address text on screen changed, however it changed. */
+  onAddressOnScreen: () => void;
   keyDropped: boolean;
+  /** Why a typed key was cleared. Kept above the key field, which is replaced with the service. */
+  keyNote: string;
+  onKeyNote: (note: string) => void;
 }) {
   const card = info.cards[provider];
   const key = section.secrets["api_key"] ?? { set: false };
@@ -66,6 +71,7 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
           key={`address-${provider}`}
           onSave={saveValue("address")}
           onScreen={addressOnScreen}
+          onScreenChanged={onAddressOnScreen}
           placeholder={card.default_address ?? "https://"}
           value={address}
         />
@@ -83,7 +89,7 @@ function ConnectionCard({ values, info, provider, section, canEdit, secretStorag
         onSave={saveValue("model")}
         run={run}
       />
-      <KeyField key={`key-${provider}`} onSave={saveKey} state={keyState(card, key, secretStorage, canEdit)} />
+      <KeyField key={`key-${provider}`} note={keyNote} onNote={onKeyNote} onSave={saveKey} state={keyState(card, key, secretStorage, canEdit)} />
       {keyDropped && card.key !== "none" ? <p className="ai-dropped" role="status">{KEY_DROPPED_NOTE}</p> : null}
       {card.thinking ? (
         <>
@@ -179,14 +185,21 @@ export function AiSection(props: SectionProps) {
 
   const providerOnScreen = useRef(values.provider);
   const addressOnScreen = useRef(values.address ?? "");
+  const [keyNote, setKeyNote] = useState("");
+  const watching = useMemo(() => new Set<() => void>(), []);
+  const screenChanged = useCallback(() => { for (const listener of [...watching]) listener(); }, [watching]);
   const destinations = useMemo<Destinations>(() => ({
+    subscribe(listener) {
+      watching.add(listener);
+      return () => { watching.delete(listener); };
+    },
     onScreen: () => ({ provider: providerOnScreen.current, address: addressOnScreen.current }),
     saved: () => {
       const saved = latest.get().values as unknown as AiValues;
       return { provider: saved.provider, address: saved.address ?? "" };
     }
   }), []);
-  const saveKey = useCallback((value: string | null, enteredFor: Destination) => saveKeyFor(queue, enteredFor, destinations.saved, save, value, () => run("look")), [queue, destinations, save, run]);
+  const saveKey = useCallback((value: string | null, enteredFor: Destination) => saveKeyFor(queue, enteredFor, destinations.saved, save, value, () => save({ values: {} })), [queue, destinations, save]);
 
   const enabled = useAutosave<{ enabled: boolean }>({ enabled: values.enabled }, useCallback((patch) => save({ values: patch }), [save]));
   const chosen = useAutosave<{ provider: AiProviderKind }>({ provider: values.provider }, useCallback(async (patch) => {
@@ -201,6 +214,7 @@ export function AiSection(props: SectionProps) {
 
   const provider = chosen.draft.provider;
   providerOnScreen.current = provider;
+  useEffect(screenChanged, [provider, screenChanged]);
   const flow = provider === values.provider ? info.flow : info.cards[provider].flow;
   // A refusal to switch on names what was missing then: it goes once the settings have changed.
   const refusedAt = useRef<string>();
@@ -231,7 +245,7 @@ export function AiSection(props: SectionProps) {
         <p className="ai-lead">Choosing another service starts again from its own address, with no model chosen and no saved key.</p>
         <SaveNote state={chosen.state} />
       </SettingsCard>
-      <ConnectionCard addressOnScreen={addressOnScreen} canEdit={canEdit} info={info} keyDropped={keyDropped} provider={provider} run={run} save={save} saveKey={saveKey} secretStorage={secretStorage} section={section} values={values} />
+      <ConnectionCard addressOnScreen={addressOnScreen} keyNote={keyNote} onAddressOnScreen={screenChanged} onKeyNote={setKeyNote} canEdit={canEdit} info={info} keyDropped={keyDropped} provider={provider} run={run} save={save} saveKey={saveKey} secretStorage={secretStorage} section={section} values={values} />
       <WritingCard info={info} save={save} values={values} />
       <TryIt canEdit={canEdit} enabled={values.enabled} info={info} run={run} />
       <UsageCard usage={info.usage} />

@@ -14,6 +14,8 @@ import {
   timeoutHelper,
   usageLines,
   whereItRuns,
+  addressIsHeld,
+  keyIsHeld,
   whereLine,
   SIDE_CLICKS_NOTE,
   type AiCard,
@@ -215,5 +217,27 @@ describe("where your data goes", () => {
     expect(whereLine(false, sent)).not.toContain("nothing is sent");
     expect(SIDE_CLICKS_NOTE).toContain("the list of models");
     expect(SIDE_CLICKS_NOTE).toContain("while AI is off");
+  });
+});
+
+describe("text that stays on screen unsaved", () => {
+  it("is an address that cannot be read or was refused, until it is corrected, cleared or the same as what is saved", () => {
+    const problem = "Start with http:// or https://";
+    expect(addressIsHeld({ text: "ai.example", saved: "", problem, typing: false })).toBe(true);
+    expect(addressIsHeld({ text: "https://ai.example.test/v1", saved: "https://old.example.test/v1", problem: "Could not save. That address cannot be used.", typing: false })).toBe(true);
+    // Being corrected: the field says it is typing instead.
+    expect(addressIsHeld({ text: "https://ai.example", saved: "", problem: "", typing: true })).toBe(false);
+    expect(addressIsHeld({ text: "https://ai.example.test/v1", saved: "https://ai.example.test/v1", problem: "", typing: false })).toBe(false);
+    expect(addressIsHeld({ text: " https://ai.example.test/v1 ", saved: "https://ai.example.test/v1", problem, typing: false })).toBe(false);
+    expect(addressIsHeld({ text: "", saved: "", problem: "", typing: false })).toBe(false);
+  });
+
+  it("is a typed key that was refused, until it is saved or cleared", () => {
+    expect(keyIsHeld({ text: "a-key", entering: true, phase: "failed" })).toBe(true);
+    expect(keyIsHeld({ text: "a-key", entering: true, phase: "idle" })).toBe(false);
+    expect(keyIsHeld({ text: "a-key", entering: true, phase: "saving" })).toBe(false);
+    expect(keyIsHeld({ text: "", entering: true, phase: "failed" })).toBe(false);
+    expect(keyIsHeld({ text: "  ", entering: true, phase: "failed" })).toBe(false);
+    expect(keyIsHeld({ text: "a-key", entering: false, phase: "failed" })).toBe(false);
   });
 });

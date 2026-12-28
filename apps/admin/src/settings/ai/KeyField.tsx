@@ -1,40 +1,49 @@
-import { useContext, useEffect, useId, useReducer, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useId, useReducer, useRef, type FormEvent } from "react";
 import { messageOf } from "../../admin-api.js";
+import { useHeldText } from "../page-context.js";
 import { SaveNote } from "../SaveNote.js";
 import { initialSecretField, secretFieldReducer, secretToSave } from "../secret-field.js";
-import type { KeyState } from "./ai.js";
-import { AiDestinations, AiSaves, mayAutoSubmitKey, type Destination } from "./saves.js";
+import { keyIsHeld, type KeyState } from "./ai.js";
+import { AiDestinations, AiSaves, KEY_CLEARED_BY_SERVICE, keyStep, type Destination } from "./saves.js";
 
 /**
  * The API key. Leaving the field or pressing Enter saves it; while replacing, Escape or
- * "Keep the old key" goes back. The saved key never comes back from the server.
+ * "Keep the old key" goes back. The saved key never comes back from the server. Typed text
+ * belongs to the service and address on screen when typing began: when either changes, for
+ * any reason, the text is cleared and `onNote` is told why.
  */
-const HELD = "The service or address changed after this key was typed. Press Enter to save the key for what is on screen now, or clear the field.";
-
-export function KeyField({ state, onSave }: {
+export function KeyField({ state, note, onNote, onSave }: {
   state: KeyState;
-  /** `enteredFor` is the provider and address on screen when the key was entered. */
+  /** Why typed text was cleared, kept by the caller so it outlives this field. */
+  note: string;
+  onNote: (note: string) => void;
+  /** `enteredFor` is the provider and address on screen when the key was typed. */
   onSave: (value: string | null, enteredFor: Destination) => Promise<unknown>;
 }) {
   const id = useId();
   const queue = useContext(AiSaves);
   const destinations = useContext(AiDestinations);
-  /** What was on screen when the text in the field was last typed. */
+  /** What was on screen when typing began. */
   const typedFor = useRef<Destination>();
-  const [held, setHeld] = useState(false);
   const [field, dispatch] = useReducer(secretFieldReducer, initialSecretField);
   const input = useRef<HTMLInputElement>(null);
   const replace = useRef<HTMLButtonElement>(null);
   const sending = useRef<string>();
   const entering = state.mode === "enter" || (state.mode === "saved" && field.replacing);
+  const typed = useRef(field.text);
+  typed.current = entering ? field.text : "";
+  const told = useRef(onNote);
+  told.current = onNote;
+
+  useHeldText(keyIsHeld({ text: field.text, entering, phase: field.saving.phase }));
 
   async function commit(value: string | null, enteredFor: Destination) {
     if (value !== null && sending.current === value) return;
     sending.current = value ?? undefined;
-    setHeld(false);
     dispatch({ type: "saving" });
     try {
       await onSave(value, enteredFor);
+      typedFor.current = undefined;
       dispatch({ type: "saved" });
     } catch (cause) {
       dispatch({ type: "failed", message: messageOf(cause, "Try again.") });
@@ -43,25 +52,31 @@ export function KeyField({ state, onSave }: {
     }
   }
 
-  /** Leaving the field saves the key only for what it was typed for. Anything else waits for the owner. */
-  function leave(text: string) {
-    const value = secretToSave(text);
-    if (!value || sending.current === value) return;
-    if (mayAutoSubmitKey(typedFor.current, destinations.onScreen())) void commit(value, typedFor.current!);
-    else setHeld(true);
+  /** The one way typed text leaves this field: sent for what it was typed for, or cleared. */
+  function step(send: boolean) {
+    const next = keyStep(typedFor.current, typed.current, destinations.onScreen());
+    if (next.do === "clear") {
+      typedFor.current = undefined;
+      typed.current = "";
+      dispatch({ type: "typed", text: "" });
+      told.current(next.note);
+    } else if (next.do === "send" && send) void commit(next.value, next.for);
   }
+  const latestStep = useRef(step);
+  latestStep.current = step;
 
-  const typed = useRef(field.text);
-  typed.current = entering ? field.text : "";
   const failed = useRef(false);
   failed.current = field.saving.phase === "failed";
   useEffect(() => queue.register({
     late: true,
-    flush: () => leave(typed.current),
-    blocked: () => secretToSave(typed.current) && (failed.current || !mayAutoSubmitKey(typedFor.current, destinations.onScreen()))
-      ? "The API key in the field is not saved. Save it or clear the field first."
-      : undefined
-  }), [queue, destinations]);
+    flush: () => latestStep.current(true),
+    blocked: () => secretToSave(typed.current) && failed.current ? "The API key in the field is not saved. Save it or clear the field first." : undefined
+  }), [queue]);
+  useEffect(() => destinations.subscribe(() => latestStep.current(false)), [destinations]);
+  // Another service takes this field's place: what was typed for this one goes with it.
+  useEffect(() => () => {
+    if (secretToSave(typed.current)) told.current(KEY_CLEARED_BY_SERVICE);
+  }, []);
 
   // Focus follows the owner into the empty field, and back to Replace when they are done.
   const wasReplacing = useRef(false);
@@ -73,9 +88,7 @@ export function KeyField({ state, onSave }: {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const value = secretToSave(field.text);
-    // Enter is the owner saying: for what is on screen now.
-    if (value) void commit(value, destinations.onScreen());
+    step(true);
   }
 
   return (
@@ -90,10 +103,11 @@ export function KeyField({ state, onSave }: {
             aria-describedby={`${id}-state`}
             autoComplete="off"
             id={id}
-            onBlur={() => leave(field.text)}
+            onBlur={() => step(true)}
             onChange={(event) => {
-              typedFor.current = destinations.onScreen();
-              setHeld(false);
+              // Typing begins for what is on screen now, and stays for that until the field is empty again.
+              if (secretToSave(field.text) === undefined || typedFor.current === undefined) typedFor.current = destinations.onScreen();
+              if (note) onNote("");
               dispatch({ type: "typed", text: event.target.value });
             }}
             onKeyDown={(event) => { if (event.key === "Escape" && field.replacing) dispatch({ type: "cancel" }); }}
@@ -122,7 +136,7 @@ export function KeyField({ state, onSave }: {
         </div>
       ) : null}
       {entering ? <small>Press Enter or leave the field to save.{field.replacing ? " Escape keeps the old key." : ""}</small> : null}
-      {held && entering ? <p className="settings-save failed" role="alert">{HELD}</p> : null}
+      {note ? <p className="ai-dropped" role="status">{note}</p> : null}
       <SaveNote state={field.saving} />
     </form>
   );

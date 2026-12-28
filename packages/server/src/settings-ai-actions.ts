@@ -74,12 +74,6 @@ export function aiSectionActions({ allowPrivate, usage, transport, now }: AiActi
   });
 
   return {
-    /** Asks nothing of anyone. Its answer carries the saved settings, for a screen that fell behind. */
-    async look({ input }: { input: SettingsValues }) {
-      nothingFromTheBrowser(input);
-      return {};
-    },
-
     async models({ input, store }: { input: SettingsValues; store: Store }) {
       nothingFromTheBrowser(input);
       const saved = await readSaved(store);

@@ -269,6 +269,16 @@ export function usageLines(usage: AiUsage): UsageLine[] | undefined {
   });
 }
 
+/** Whether the address field shows text that is not saved and will not be sent as it stands. */
+export function addressIsHeld({ text, saved, problem, typing }: { text: string; saved: string; problem: string; typing: boolean }): boolean {
+  return !typing && problem !== "" && text.trim() !== saved.trim();
+}
+
+/** Whether the key field shows a typed key the server or this screen refused to save. Saving or clearing it ends that. */
+export function keyIsHeld({ text, entering, phase }: { text: string; entering: boolean; phase: string }): boolean {
+  return entering && text.trim() !== "" && phase === "failed";
+}
+
 /** The first line of "Where your data goes". Off never means nothing is sent: the list and the test still ask the service. */
 export function whereLine(enabled: boolean, flow: AiFlow): string {
   if (enabled) return flow.destination;
@@ -276,7 +286,7 @@ export function whereLine(enabled: boolean, flow: AiFlow): string {
   return flow.host === undefined ? `${off} It also has no address it can use yet.` : `${off} When it is on: ${flow.destination}`;
 }
 
-export const SIDE_CLICKS_NOTE = "“Try it” sends the same kind of details for a made-up guest, never a real one. Getting the list of models and “Test connection” send nothing about your guests or your restaurant, and they work while AI is off too. Your API key goes with each of them to sign in.";
+export const SIDE_CLICKS_NOTE = "“Try it” sends the same kind of details for a made-up guest, never a real one. Getting the list of models and “Test connection” send nothing about your guests or your restaurant, and they work while AI is off too. If you saved an API key, it goes with each of them to sign in.";
 
 export function aiNote(section: SectionView): string {
   const values = section.values as unknown as AiValues;

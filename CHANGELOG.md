@@ -65,6 +65,14 @@
   leave room for redeemed points, so a redemption can always be reversed. A
   refund is still accepted at the lowest balance and takes back what fits.
   `lip state import` and `lip state export` refuse amounts outside the range.
+- **Messaging connectors now follow the webhook destination rules:** public
+  HTTPS only, no redirects, checked on save and before each delivery. A saved
+  connector on `http://` or a private address stays listed, but its deliveries
+  fail with a message saying why. For a receiver on your own computer, set
+  `LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS=true`. Use that only for local work.
+- Changing a messaging connector's URL needs a new secret.
+- Webhooks and messaging connectors connect only to the addresses that were
+  checked.
 - Add Settings > AI provider: choose where drafts are written (a local model,
   LM Studio, an OpenAI-compatible server, Anthropic or Mistral), pick a model
   from the service's own list, save the API key, test the connection, set how

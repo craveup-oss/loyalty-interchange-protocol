@@ -58,6 +58,20 @@ X-LIP-Message-Signature: v1=<HMAC-SHA256>
 
 The signature input is `<timestamp>.<raw-body>`.
 
+A connector URL follows the same rules as a
+[webhook destination](webhook-delivery.md#enabling-delivery): public
+HTTPS, no credentials or fragment, no private or reserved address, and no
+redirects. It is checked when you save it and again before each delivery. A
+saved connector whose URL is not allowed stays listed, and its deliveries fail
+with `Connector URL is not allowed`. To use a receiver on your own computer
+during development, start the server with
+`LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS=true`. That one switch covers webhooks and
+messaging connectors. Do not set it on a networked deployment. OpenRegulars
+Cloud does not offer it.
+
+Changing a connector's URL needs a new secret in the same request. Other edits
+keep the saved one.
+
 Message jobs require an idempotency key, connector, segment, template id,
 content object, and purpose. Marketing jobs skip members unless
 `member.attributes.marketing_consent === true`; transactional jobs do not use

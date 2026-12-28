@@ -93,7 +93,7 @@ postgresDescribe("Postgres protocol platform with admin services", () => {
   describe("message jobs of an erased guest", () => {
     const open = async () => {
       const connectionString = process.env["LIP_TEST_POSTGRES_URL"]!;
-      const options = { connectionString, tenantId: `test-erase-messages-${randomUUID()}`, seed: false };
+      const options = { connectionString, tenantId: `test-erase-messages-${randomUUID()}`, seed: false, allowPrivateWebhookNetworks: true };
       const pool = new Pool({ connectionString });
       const stored = () => withTenantTransaction(pool, options.tenantId, async (client) => {
         const tables = await client.query<{ table_name: string }>(

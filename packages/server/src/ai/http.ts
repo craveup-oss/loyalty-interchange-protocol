@@ -24,7 +24,7 @@ export interface AiHttpCall {
 }
 
 /** Answers every lookup from the checked addresses, so the name is never resolved again. */
-function pinnedLookup(addresses: readonly string[]): LookupFunction {
+export function pinnedLookup(addresses: readonly string[]): LookupFunction {
   const entries = addresses.map((address) => ({ address, family: isIP(address) })).filter(({ family }) => family > 0);
   return (_hostname, options, callback) => {
     const usable = entries.filter(({ family }) => !options.family || family === options.family);

@@ -421,7 +421,7 @@ describe("platform HTTP API", () => {
     it("forgets what message jobs keep about the guest, and sends them nothing more", async () => {
       const directory = mkdtempSync(join(tmpdir(), "lip-erase-messages-"));
       const databasePath = join(directory, "reference.db");
-      const platform = await createDemoPlatform({ databasePath, reset: true, seed: false });
+      const platform = await createDemoPlatform({ databasePath, reset: true, seed: false, allowPrivateWebhookNetworks: true });
       const messages = await openGuestMessages(platform);
       try {
         await expectGuestForgotten(platform, messages, async () => stored(databasePath));
@@ -435,7 +435,7 @@ describe("platform HTTP API", () => {
     it("reports leftover message jobs and cleans them up at the next start", async () => {
       const directory = mkdtempSync(join(tmpdir(), "lip-erase-messages-old-"));
       const databasePath = join(directory, "reference.db");
-      const before = await createDemoPlatform({ databasePath, reset: true, seed: false });
+      const before = await createDemoPlatform({ databasePath, reset: true, seed: false, allowPrivateWebhookNetworks: true });
       const messages = await openGuestMessages(before);
       // Earlier versions erased the member record, the profile and the webhook copies only.
       before.engine.eraseMember("guest-1");

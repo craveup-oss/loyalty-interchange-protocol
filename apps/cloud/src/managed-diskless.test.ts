@@ -113,3 +113,11 @@ describe("managed startup configuration", () => {
     expect(cli).not.toMatch(/if \(customerConfigured && !provisioner\) \{/u);
   });
 });
+
+describe("tenant message and webhook destinations", () => {
+  it("never opens private networks to a tenant runtime", () => {
+    for (const name of ["managed-data-plane.ts", "data-plane-provisioner.ts", "cli.ts"]) {
+      expect(source(name), name).not.toMatch(/allowPrivateWebhookNetworks|LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS/u);
+    }
+  });
+});

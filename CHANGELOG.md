@@ -65,6 +65,10 @@
   leave room for redeemed points, so a redemption can always be reversed. A
   refund is still accepted at the lowest balance and takes back what fits.
   `lip state import` and `lip state export` refuse amounts outside the range.
+- A visit or stamp card issues at most 100 rewards for one order. Anything
+  earned beyond that is kept and issued on the guest's next order.
+- Fix stamps credited with an expiry date being taken off the balance a second
+  time when they expired after a reward had already used them.
 - **Messaging connectors now follow the webhook destination rules:** public
   HTTPS only, no redirects, checked on save and before each delivery. A saved
   connector on `http://` or a private address stays listed, but its deliveries

@@ -111,8 +111,9 @@ The same view reads program-model capability metadata from the Admin snapshot
 so operators can compare points, visits, wallet credit, paid membership, and
 hybrid structures. All five models are runnable in the reference engine.
 Hybrid programs accrue each configured unit independently, expose every member
-balance, and reserve rewards against the reward's configured cost unit. The
-Admin supports:
+balance, and reserve rewards against the reward's configured cost unit. A visit
+or stamp card issues at most 100 rewards for one order, and anything earned
+beyond that is kept and issued on the guest's next order. The Admin supports:
 
 - Program health, issued and outstanding liability, and tier distribution
 - Member search, balances, tier progress, and expiration buckets

@@ -162,6 +162,8 @@ export interface ReferenceAdminSnapshot {
 const systemClock: Clock = { now: () => new Date() };
 const systemIds: IdGenerator = (prefix) => `${prefix}_${randomUUID()}`;
 type ReferenceAccountUnit = "points" | "visits" | "stamps" | "credits";
+/** Most rewards a visit or stamp card issues for one order. */
+const maxRewardsPerOrder = 100;
 const allOrderChannels: OrderChannel[] = [
   "counter",
   "drive_thru",
@@ -1965,7 +1967,9 @@ export class LoyaltyEngine {
             )
             .reduce((sum, entry) => sum + Math.max(0, entry.amount), 0) / policy.threshold
         );
-    while (issuedCycles < eligibleCycles) {
+    // What is left stays earned and is issued on the member's next order.
+    const lastCycle = Math.min(eligibleCycles, issuedCycles + maxRewardsPerOrder);
+    while (issuedCycles < lastCycle) {
       issuedCycles += 1;
       const issuedRewardId = `${prefix}${issuedCycles}`;
       this.issueReward({
@@ -1983,6 +1987,7 @@ export class LoyaltyEngine {
           : {})
       });
       if (policy.reset_on_issue) {
+        this.consumePointLots(memberId, policy.unit, policy.threshold);
         this.addLedger({
           member_id: memberId,
           operation: "adjustment",
@@ -2232,7 +2237,7 @@ export class LoyaltyEngine {
       unit,
       amount,
       reserved,
-      available: amount - reserved,
+      available: Math.max(-Number.MAX_SAFE_INTEGER, amount - reserved),
       as_of: this.isoNow()
     };
   }

@@ -139,4 +139,16 @@ describe("balances stay inside the safe integer range", () => {
     clock.advance(366 * 86_400);
     expect(balance()).toBe(-MAX);
   });
+
+  it("keeps the available balance in the range when points are reserved at the lowest balance", () => {
+    const { engine, adjust } = setUp();
+    adjust("start", 100);
+    engine.reserve({
+      context: makeContext("reserve"), redemption_id: "redemption-1", member_id: "member-001", reward_id: "one-dollar-off",
+      order: makeOrder({ order_id: "order-redeem" })
+    });
+    adjust("down", -100);
+    adjust("bottom", -MAX);
+    expect(engine.inspectAdmin().members[0]!.balance).toMatchObject({ amount: -MAX, reserved: 100, available: -MAX });
+  });
 });

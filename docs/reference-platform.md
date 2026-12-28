@@ -178,6 +178,24 @@ their password or key entered again. If the key file is still there but the
 server cannot read it, Settings says so, and nothing can be saved until the
 file or the permission to read it is restored, or `LIP_SECRET_KEY` is set.
 
+### Server address and private AI addresses
+
+Two settings belong to whoever runs the server, not to the owner in Admin. Both
+are read once, when the server starts, and a value the server cannot read stops
+it from starting with a message that names the variable.
+
+- **`LIP_PUBLIC_URL`** is the address people outside reach this server at, for
+  example `https://rewards.example.test`: the scheme and the host, with nothing
+  after them. A Settings section that has to give another service an address to
+  come back to uses it. The server never works this address out from a request,
+  because a request can claim any address.
+- **`LIP_AI_PRIVATE_ADDRESSES`** decides whether an AI provider may be reached
+  at a private address, such as a model running on your own computer or
+  network. A server on its own SQLite file allows it, because the people using
+  that server also run it. Set it to `false` when you run such a server for
+  other people, so that nobody can point it at your internal network. A server
+  on Postgres does not allow it until you set `true`.
+
 ## Operational guards
 
 The reference HTTP server enables a fixed-window, per-remote-client limit of

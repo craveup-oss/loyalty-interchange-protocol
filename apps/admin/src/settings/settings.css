@@ -29,6 +29,7 @@
 .settings h1 svg { color: var(--seaweed); flex-shrink: 0; }
 .settings-page-save { align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 99px; color: var(--seaweed); display: inline-flex; flex-shrink: 0; font-size: 13px; font-weight: 500; gap: 8px; margin: 2px 0 0; padding: 6px 14px; white-space: nowrap; }
 .settings-page-save::before { background: currentColor; border-radius: 50%; content: ""; height: 7px; width: 7px; }
+.settings-page-save.held { color: var(--ink); }
 .settings-page-save.failed { background: var(--carrot-soft); border-color: transparent; color: #7a3315; }
 
 /* State: a dot in the list, a word on the cards. */
@@ -86,7 +87,7 @@
 .settings-choices { border: 0; margin: 0; min-width: 0; padding: 0; }
 .settings-choices legend { font-size: 13px; font-weight: 600; margin-bottom: 8px; padding: 0; }
 .settings-choices > div { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
-.settings-choices label { border: 1px solid var(--line); border-radius: 12px; cursor: pointer; display: grid; gap: 2px; padding: 14px 16px; position: relative; }
+.settings-choices label { align-content: start; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; display: grid; gap: 2px; padding: 14px 16px; position: relative; }
 .settings-choices label:hover { border-color: var(--ink-soft); }
 .settings-choices label.chosen { border-color: var(--seaweed); box-shadow: 0 0 0 1px var(--seaweed) inset; }
 .settings-choices input { accent-color: var(--seaweed); position: absolute; right: 14px; top: 14px; }
@@ -101,12 +102,24 @@
 .settings-switch label { font-size: 14px; font-weight: 600; }
 .settings-switch p { color: var(--ink-soft); margin: 2px 0 0; max-width: 62ch; }
 .settings-switch .settings-fixed { color: var(--ink); }
-.settings-switch input { appearance: none; background: #c9cec5; border-radius: 99px; cursor: pointer; flex-shrink: 0; height: 24px; margin: 2px 0 0; position: relative; transition: background .15s; width: 42px; }
-.settings-switch input::after { background: #fff; border-radius: 50%; box-shadow: 0 1px 2px rgb(23 33 28 / .3); content: ""; height: 20px; left: 2px; position: absolute; top: 2px; transition: transform .15s; width: 20px; }
+.settings-switch input { appearance: none; background: #c9cec5; border: 0; border-radius: 99px; cursor: pointer; flex-shrink: 0; height: 24px; margin: 2px 0 0; position: relative; transition: background .15s; width: 42px; }
+.settings-switch input::after { background: #fff; border-radius: 50%; box-shadow: 0 1px 2px rgb(23 33 28 / .3); content: ""; height: 20px; left: 2px; opacity: 1; position: absolute; top: 2px; transition: transform .15s; width: 20px; }
 .settings-switch input:checked { background: var(--seaweed); }
 .settings-switch input:checked::after { transform: translateX(18px); }
 .settings-switch input:disabled { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .settings-switch input, .settings-switch input::after { transition: none; } }
+/* Forced colours remove the two backgrounds that tell on from off, so system colours say it: a hollow track with the knob left is off, a filled one with the knob right is on. */
+@media (forced-colors: active) {
+  .settings-switch input { background: Canvas; border: 2px solid ButtonText; forced-color-adjust: none; }
+  .settings-switch input::after { background: ButtonText; box-shadow: none; height: 14px; left: 3px; top: 3px; width: 14px; }
+  .settings-switch input:checked { background: Highlight; border-color: Highlight; }
+  .settings-switch input:checked::after { background: HighlightText; }
+  .settings-switch input:focus-visible { outline-color: Highlight; }
+  .settings-switch input:disabled { border-color: GrayText; opacity: 1; }
+  .settings-switch input:disabled::after { background: GrayText; }
+  .settings-switch input:disabled:checked { background: GrayText; }
+  .settings-switch input:disabled:checked::after { background: Canvas; }
+}
 
 .settings-field { display: grid; gap: 6px; justify-items: start; }
 .settings-field label, .settings-secret label, .settings-secret-name { font-size: 13px; font-weight: 600; }

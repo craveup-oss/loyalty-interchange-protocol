@@ -38,6 +38,10 @@ export interface SecretFact {
   /** Whether the section cannot work without it while switched on. */
   required: boolean;
   state: SecretState;
+  /** What the owner does about it, when that is not entering the value. */
+  fix?: string;
+  /** Kept by the server alone: it cannot be entered, only set up again. */
+  internal?: boolean;
 }
 
 export interface SectionStatusInput {
@@ -59,7 +63,7 @@ export function sectionStatus({ facts, secrets = [], secretStorage }: SectionSta
       tone: "attention",
       main: keyMissing
         ? `The saved ${unreadable.label} cannot be read`
-        : `The ${unreadable.label} needs to be entered again`,
+        : `The ${unreadable.label} needs to be ${unreadable.internal ? "set up" : "entered"} again`,
       ...quiet,
       problem: keyMissing
         ? {
@@ -68,7 +72,7 @@ export function sectionStatus({ facts, secrets = [], secretStorage }: SectionSta
           }
         : {
             message: `OpenRegulars can no longer read the saved ${unreadable.label}.`,
-            fix: `Enter the ${unreadable.label} again.`
+            fix: unreadable.fix ?? `Enter the ${unreadable.label} again.`
           }
     };
   }
@@ -87,7 +91,7 @@ export function sectionStatus({ facts, secrets = [], secretStorage }: SectionSta
         message: `The ${missing.label} is missing.`,
         fix: secretStorage?.available === false && secretStorage.message
           ? secretStorage.message
-          : `Add the ${missing.label}.`
+          : missing.fix ?? `Add the ${missing.label}.`
       }
     };
   }

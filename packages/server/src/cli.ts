@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { assertSessionLeaseCompatibleUrl } from "@loyalty-interchange/storage-postgres";
 import { createDemoPlatform, createPostgresProtocolPlatform } from "./platform.js";
 import { assertStrongApiKey, startReferenceServer } from "./server.js";
+import { settingsOptionsFromEnv } from "./settings-context.js";
 
 function positiveIntegerEnvironment(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -25,6 +26,9 @@ const rateWindowMs = positiveIntegerEnvironment("LIP_RATE_LIMIT_WINDOW_MS", 60_0
 const allowPrivateWebhookNetworks = process.env.LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS === "true";
 // Postgres mode means a shared/cloud deployment: refuse to boot with the
 // local development default or a short key (static-key hygiene).
+// A server on its own SQLite file is run by the people who use it. Postgres can be shared,
+// so there private AI addresses stay off until whoever runs it says otherwise.
+const settingsOptions = settingsOptionsFromEnv(process.env, { privateAiByDefault: !databaseUrl });
 if (databaseUrl) {
   assertSessionLeaseCompatibleUrl(databaseUrl, "LIP_DATABASE_URL");
   assertStrongApiKey(apiKey);
@@ -36,6 +40,7 @@ const platform = databaseUrl
       seed: process.env.LIP_SEED_DEMO !== "false",
       reset: process.env.LIP_RESET === "true",
       ...(allowPrivateWebhookNetworks ? { allowPrivateWebhookNetworks: true } : {}),
+      ...settingsOptions,
       telemetry: {
         enabled: process.env.LIP_TELEMETRY_ENABLED === "true",
         ...(process.env.LIP_TELEMETRY_ENDPOINT
@@ -48,6 +53,7 @@ const platform = databaseUrl
       seed: process.env.LIP_SEED_DEMO !== "false",
       reset: process.env.LIP_RESET === "true",
       ...(allowPrivateWebhookNetworks ? { allowPrivateWebhookNetworks: true } : {}),
+      ...settingsOptions,
       telemetry: {
         enabled: process.env.LIP_TELEMETRY_ENABLED === "true",
         ...(process.env.LIP_TELEMETRY_ENDPOINT

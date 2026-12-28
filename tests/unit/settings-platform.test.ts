@@ -35,7 +35,7 @@ describe("settings on the SQLite platform", () => {
 
     const view = await platform.settings.view();
 
-    expect(Object.keys(view.sections)).toEqual(["about"]);
+    expect(Object.keys(view.sections)).toContain("about");
     expect(view.sections["about"]).toMatchObject({
       status: { tone: "on", main: `OpenRegulars ${productVersion()}`, quiet: "Not checked for updates yet" },
       info: {

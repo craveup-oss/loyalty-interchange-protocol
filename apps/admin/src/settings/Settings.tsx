@@ -7,38 +7,35 @@ import { initialPageSave, pageSaveLabel, pageSaveReducer, type PageSaveStep } fr
 import { settingsRegistry } from "./registry.js";
 import { SECTION_HEADING_ID } from "./section-focus.js";
 import { sectionFromSearch, showSectionInAddress } from "./section-url.js";
-import type { SectionAnswer } from "./settings-answers.js";
 import { runSectionAction, saveSection } from "./settings-api.js";
 import { Overview, Problems, SectionLink, SectionList, type Open } from "./SettingsNav.js";
 import type { SectionChange, SettingsEntry, SettingsView } from "./types.js";
-import { useFocusOnMove, useSettings } from "./use-settings.js";
+import { useFocusOnMove, useSettings, type LoadedSettings } from "./use-settings.js";
 
-function OpenSection({ entry, settings, snapshot, bootstrap, onSection, onSave }: {
+function OpenSection({ entry, settings, snapshot, bootstrap, track, onSave }: {
   entry: SettingsEntry;
   settings: SettingsView;
   snapshot: AdminSnapshot;
   bootstrap: AdminBootstrap | undefined;
-  onSection: (id: string, answer: SectionAnswer) => void;
+  track: LoadedSettings["track"];
   onSave: (type: "started" | "saved" | "failed") => void;
 }) {
   // Every save a section makes goes through here, so the page's one indicator follows them all.
   const save = useCallback(async (change: SectionChange) => {
     onSave("started");
     try {
-      const saved = await saveSection(entry.id, change);
-      onSection(entry.id, saved);
+      const saved = await track(entry.id, saveSection(entry.id, change));
       onSave("saved");
       return saved.section;
     } catch (cause) {
       onSave("failed");
       throw cause;
     }
-  }, [entry.id, onSection, onSave]);
+  }, [entry.id, track, onSave]);
   const run = useCallback(async (action: string, input?: Record<string, unknown>) => {
-    const outcome = await runSectionAction(entry.id, action, input);
-    onSection(entry.id, outcome);
+    const outcome = await track(entry.id, runSectionAction(entry.id, action, input));
     return outcome.result;
-  }, [entry.id, onSection]);
+  }, [entry.id, track]);
   const props = {
     bootstrap,
     canEdit: settings.can_edit,
@@ -85,7 +82,7 @@ function SettingsHeader({ current, canEdit, saveLabel, open }: {
         </p>
       </div>
       {saveLabel ? (
-        <p className={`settings-page-save${saveLabel === "Could not save" ? " failed" : ""}`} role="status">{saveLabel}</p>
+        <p className={`settings-page-save${saveLabel === "Could not save" ? " failed" : saveLabel === "Not everything is saved" ? " held" : ""}`} role="status">{saveLabel}</p>
       ) : null}
     </header>
   );
@@ -100,7 +97,7 @@ function useSectionInAddress(shown: string): void {
 }
 
 export function Settings({ snapshot, bootstrap }: { snapshot: AdminSnapshot; bootstrap: AdminBootstrap | undefined }) {
-  const { settings, error, load, onSection } = useSettings();
+  const { settings, error, load, track } = useSettings();
   const [opened, setOpened] = useState(() => sectionFromSearch(window.location.search));
   const [pageSave, reportSave] = useReducer(pageSaveReducer, initialPageSave);
   const onSave = useCallback((type: PageSaveStep) => reportSave({ type }), []);
@@ -128,7 +125,7 @@ export function Settings({ snapshot, bootstrap }: { snapshot: AdminSnapshot; boo
           {overview && settings ? current && entry ? (
             <div className={entry.side ? "settings-layout with-side" : "settings-layout"}>
               <SectionList current={current.id} open={open} overview={overview} />
-              <OpenSection bootstrap={bootstrap} entry={entry} key={entry.id} onSave={onSave} onSection={onSection} settings={settings} snapshot={snapshot} />
+              <OpenSection bootstrap={bootstrap} entry={entry} key={entry.id} onSave={onSave} settings={settings} snapshot={snapshot} track={track} />
             </div>
           ) : <Overview open={open} overview={overview} /> : null}
         </div>

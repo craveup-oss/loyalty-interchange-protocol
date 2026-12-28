@@ -24,6 +24,14 @@
   roles see them read-only, without the last characters of saved secrets.
   Every answer carries the `revision` it was read at, and a save that keeps
   losing to another server answers 409 `settings_conflict`.
+- Add `LIP_PUBLIC_URL` and `LIP_AI_PRIVATE_ADDRESSES` for whoever runs the
+  server: the address people outside reach it at, and whether an AI provider
+  may be reached at a private address. A server on its own SQLite file
+  allows private addresses; set `LIP_AI_PRIVATE_ADDRESSES=false` when you run
+  it for other people. A server on Postgres needs `true` to allow them. See
+  [docs/reference-platform.md](docs/reference-platform.md#server-address-and-private-ai-addresses).
+- Fix Settings in a tab left open across a backup restore: later saves showed
+  the old switch position until the page was loaded again.
 - Settings can store provider passwords and keys encrypted. The key is
   `LIP_SECRET_KEY`, or a `.secret-key` file created beside a SQLite database.
   Postgres servers need `LIP_SECRET_KEY`. Back the key up: without it, saved

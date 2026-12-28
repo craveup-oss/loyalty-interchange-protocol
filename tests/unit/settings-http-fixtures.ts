@@ -63,6 +63,7 @@ export async function startSettingsServer(cleanups: Cleanups, options: {
   source?: SecretKeySource;
   more?: RegisteredSettingsSection[];
   store?: AsyncStateStore<SettingsState>;
+  server?: Partial<Parameters<typeof startReferenceServer>[1]>;
 } = {}): Promise<Harness> {
   const directory = mkdtempSync(join(tmpdir(), "lip-settings-http-"));
   const databasePath = join(directory, "reference.db");
@@ -72,16 +73,18 @@ export async function startSettingsServer(cleanups: Cleanups, options: {
     secrets: new SecretBox({ source: options.source ?? { kind: "environment", key: MASTER }, scope: "test" }),
     sections: [receipts, ...options.more ?? []]
   });
-  const running = await startReferenceServer(platform.engine, {
-    apiKey: API_KEY,
-    persistState: (state) => platform.store.save(state),
-    admin: { access: platform.access, settings, storage: platform.store.status }
-  });
+  let running: RunningServer | undefined;
   cleanups.push(async () => {
-    await running.close();
+    await running?.close();
     await settings.close();
     await platform.close();
     rmSync(directory, { recursive: true, force: true });
+  });
+  running = await startReferenceServer(platform.engine, {
+    apiKey: API_KEY,
+    persistState: (state) => platform.store.save(state),
+    admin: { access: platform.access, settings, storage: platform.store.status },
+    ...options.server
   });
   return { platform, running, settings, url: `${running.url}/admin/api/v1` };
 }

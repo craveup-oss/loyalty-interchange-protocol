@@ -42,6 +42,7 @@ import {
   type ProgramPublisher
 } from "./program-management.js";
 import { sqliteDatabaseBytes } from "./about-section.js";
+import type { AiUsageState } from "./ai-usage-store.js";
 import { createPlatformSettings } from "./settings-sections.js";
 import type { SettingsService, SettingsState } from "./settings.js";
 import { TelemetryService, type TelemetryState } from "./telemetry.js";
@@ -105,6 +106,10 @@ export interface DemoPlatformOptions {
   };
   /** Master key for secrets saved in Settings. Defaults to LIP_SECRET_KEY. */
   secretKey?: string;
+  /** The address people outside reach this server at. See SettingsSectionContext. */
+  publicUrl?: string;
+  /** Only for a server run by the people who use it. See SettingsSectionContext. */
+  allowPrivateAiAddresses?: boolean;
 }
 
 export interface DemoPlatform {
@@ -174,6 +179,10 @@ export interface PostgresProtocolPlatformOptions {
   };
   /** Master key for secrets saved in Settings. Defaults to LIP_SECRET_KEY. */
   secretKey?: string;
+  /** The address people outside reach this server at. See SettingsSectionContext. */
+  publicUrl?: string;
+  /** Only for a server run by the people who use it. See SettingsSectionContext. */
+  allowPrivateAiAddresses?: boolean;
 }
 
 export function webhookSubscriptionsFromEnv(
@@ -407,12 +416,18 @@ async function openDemoPlatform(options: DemoPlatformOptions): Promise<DemoPlatf
         path: options.databasePath,
         key: `${program.program_id}:settings`
       }),
+      aiUsageStore: new AsyncSqliteStateStore<AiUsageState>({
+        path: options.databasePath,
+        key: `${program.program_id}:ai-usage`
+      }),
       driver: "sqlite",
       scope: "sqlite",
       databasePath: store.status.location,
       storage: store.status,
       databaseBytes: async () => sqliteDatabaseBytes(store.status.location),
       telemetry,
+      ...(options.publicUrl !== undefined ? { publicUrl: options.publicUrl } : {}),
+      ...(options.allowPrivateAiAddresses ? { allowPrivateAiAddresses: true } : {}),
       ...(options.secretKey !== undefined ? { secretKey: options.secretKey } : {}),
       ...(options.reset ? { reset: true } : {})
     });
@@ -706,12 +721,15 @@ export async function createPostgresProtocolPlatform(
     });
     settings = await createPlatformSettings({
       store: stateStore<SettingsState>("settings"),
+      aiUsageStore: stateStore<AiUsageState>("ai-usage"),
       driver: "postgres",
       scope: tenantId,
       storage: store.status,
       // A shared pool serves many tenants, so the database's size is not this tenant's.
       ...(sharedPool ? {} : { databaseBytes: () => postgresDatabaseBytes(pool) }),
       telemetry,
+      ...(options.publicUrl !== undefined ? { publicUrl: options.publicUrl } : {}),
+      ...(options.allowPrivateAiAddresses ? { allowPrivateAiAddresses: true } : {}),
       ...(options.secretKey !== undefined ? { secretKey: options.secretKey } : {}),
       ...(options.reset ? { reset: true } : {})
     });

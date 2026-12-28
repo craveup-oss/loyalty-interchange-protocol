@@ -101,9 +101,10 @@ export function sendAiRequest({ url, addresses, method, headers, body, signal, c
   });
 }
 
-function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+/** The work's own result, or the signal's reason as soon as it stops. */
+export function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const stop = (): void => reject(new AiError("timeout"));
+    const stop = (): void => reject(signal.reason);
     signal.addEventListener("abort", stop, { once: true });
     work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
   });

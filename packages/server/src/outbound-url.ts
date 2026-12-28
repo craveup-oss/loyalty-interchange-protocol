@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { embeddedIpv4, groupsOf } from "./ip-address.js";
 
 export type OutboundAddressResolver = (hostname: string) => Promise<readonly string[]>;
 
@@ -37,12 +38,16 @@ function unsafeIpv4(address: string): boolean {
 
 function unsafeIpv6(address: string): boolean {
   const normalized = address.toLowerCase().replace(/^\[|\]$/g, "");
-  if (normalized === "::" || normalized === "::1") return true;
-  if (normalized.startsWith("::ffff:")) return true;
-  if (normalized.startsWith("2001:db8:")) return true;
-  const first = Number.parseInt(normalized.split(":", 1)[0] ?? "", 16);
+  if (normalized.startsWith("::")) return true;
+  const groups = groupsOf(normalized) ?? [];
+  const inside = embeddedIpv4(groups);
+  if (inside !== undefined) return unsafeIpv4(inside);
+  const [first = 0, second = 0, third = 0] = groups;
   return (
-    !Number.isInteger(first) ||
+    first === 0 ||
+    (first === 0x2001 && second === 0xdb8) ||
+    // NAT64 for local use: where it leads is up to the network.
+    (first === 0x64 && second === 0xff9b && third === 1) ||
     (first >= 0xfc00 && first <= 0xfdff) ||
     (first >= 0xfe80 && first <= 0xfebf) ||
     first >= 0xff00

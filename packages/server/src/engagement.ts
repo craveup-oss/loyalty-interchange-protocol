@@ -200,7 +200,7 @@ export class WebhookMessagingAdapter implements MessagingConnectorAdapter {
     if (!input.secret) {
       throw new EngineError("invalid_state", "Webhook connector secret is not configured", 422);
     }
-    const send = await checkedSender(url, { ...this.policy, fetch: this.fetchImpl });
+    const send = await checkedSender(url, AbortSignal.timeout(5_000), { ...this.policy, fetch: this.fetchImpl });
     input.recheck?.();
     const body = JSON.stringify(input.delivery);
     const occurredAt = timestamp();
@@ -214,8 +214,7 @@ export class WebhookMessagingAdapter implements MessagingConnectorAdapter {
         "x-lip-message-timestamp": occurredAt,
         "x-lip-message-signature": `v1=${signature}`
       },
-      body,
-      signal: AbortSignal.timeout(5_000)
+      body
     });
     if (!response.ok) {
       throw new Error(`Connector returned HTTP ${response.status}`);
@@ -317,14 +316,18 @@ export class EngagementService {
     if (!this.adapters.has(input.type)) {
       throw new EngineError("validation_failed", `Connector type ${input.type} is not registered`, 422);
     }
-    if (input.type === "webhook") validateUrl(input.configuration["url"], this.policy);
     if (input.secret !== undefined && input.secret.length < 16) {
       throw new EngineError("validation_failed", "Connector secret must contain at least 16 characters", 422);
     }
     const existing = input.connector_id
       ? this.state.connectors.find(({ connector_id }) => connector_id === input.connector_id)
       : undefined;
+    const active = input.active ?? existing?.active ?? true;
     const moved = existing !== undefined && connectorAddress(existing) !== connectorAddress(input);
+    // A connector can always be switched off as it is, also when its URL is no longer allowed.
+    if (input.type === "webhook" && (active || moved || existing?.type !== input.type)) {
+      validateUrl(input.configuration["url"], this.policy);
+    }
     const keptSecret = moved ? undefined : existing?.secret;
     if (!input.secret && !keptSecret && this.adapters.get(input.type)?.requiresSecret !== false) {
       throw new EngineError("validation_failed", existing?.secret
@@ -336,7 +339,7 @@ export class EngagementService {
       connector_id: existing?.connector_id ?? input.connector_id ?? `connector_${randomUUID()}`,
       name: input.name.trim(),
       type: input.type,
-      active: input.active ?? existing?.active ?? true,
+      active,
       configuration: structuredClone(input.configuration),
       ...(input.secret ? { secret: input.secret } : keptSecret ? { secret: keptSecret } : {}),
       created_at: existing?.created_at ?? now,
@@ -580,8 +583,14 @@ export class EngagementService {
           !this.engine.isErased(delivery.member_id)
         )
       );
-      for (const job of due) await this.runJob(job.job_id);
-      return due.length;
+      let ran = 0;
+      for (const job of due) {
+        // Its messages wait until the connector is switched on again.
+        if (!this.state.connectors.some(({ connector_id, active }) => connector_id === job.connector_id && active)) continue;
+        await this.runJob(job.job_id);
+        ran += 1;
+      }
+      return ran;
     } finally {
       this.running = false;
     }

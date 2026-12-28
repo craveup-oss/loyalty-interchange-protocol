@@ -51,12 +51,13 @@ afterEach(() => {
 const switching = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: other\r\n\r\n";
 
 async function receiver(...statuses: Array<number | "silent">) {
-  const received: Array<{ url: string; host: string; body: string; message: string }> = [];
+  const received: Array<{ url: string; host: string; body: string; message: string; agent: string | undefined; accept: string | undefined }> = [];
   const server = createServer(authority.serverFor("receiver.example"), (request, response) => {
     let body = "";
     request.on("data", (chunk: Buffer) => { body += chunk.toString(); });
     request.on("end", () => {
-      received.push({ url: request.url!, host: request.headers.host!, body, message: String(request.headers["x-lip-message-id"] ?? "") });
+      received.push({ url: request.url!, host: request.headers.host!, body, message: String(request.headers["x-lip-message-id"] ?? ""),
+        agent: request.headers["user-agent"], accept: request.headers.accept });
       const status = statuses[received.length - 1] ?? 200;
       if (status === "silent") return;
       if (status === 101) { request.socket.write(switching); return; }
@@ -81,7 +82,7 @@ describe("deliveries to a named receiver", () => {
     await adapter.deliver({ configuration: { url }, secret: "sixteen-byte-secret", delivery });
     expect(lookups).toBe(1);
     expect(dialled).toMatchObject({ names: ["receiver.example"], addresses: pinned });
-    expect(received).toEqual([{ url: "/in?a=1", host: `receiver.example:${port}`, body: JSON.stringify(delivery), message: "message-1" }]);
+    expect(received).toMatchObject([{ url: "/in?a=1", host: `receiver.example:${port}`, body: JSON.stringify(delivery), message: "message-1" }]);
 
     await expect(adapter.deliver({
       configuration: { url: url.replace("receiver.example", "other.example") }, secret: "sixteen-byte-secret", delivery
@@ -142,9 +143,27 @@ describe("deliveries to a named receiver", () => {
 
   it("gives up at the timeout when the receiver never answers", async () => {
     const { received, url } = await receiver("silent");
-    const send = await checkedSender(url, { resolver: async () => ["8.8.8.8"] });
-    await expect(send({ headers: {}, body: "{}", signal: AbortSignal.timeout(300) })).rejects.toMatchObject({ name: "TimeoutError" });
+    const send = await checkedSender(url, AbortSignal.timeout(300), { resolver: async () => ["8.8.8.8"] });
+    await expect(send({ headers: {}, body: "{}" })).rejects.toMatchObject({ name: "TimeoutError" });
     expect(received).toHaveLength(1);
+  });
+
+  it("counts the name lookup in a webhook's timeout", async () => {
+    const dispatcher = await WebhookDispatcher.create({
+      subscriptions: [{ url: "https://receiver.example/in", secret: "sixteen-byte-secret" }], maxAttempts: 1, timeoutMs: 50,
+      resolve: () => new Promise(() => undefined)
+    });
+    dispatcher.emit({ specversion: "1.0", id: "event-1", source: "urn:test", type: "org.loyalty-interchange.member.enrolled.v1" } as unknown as LoyaltyEvent);
+    await dispatcher.flush();
+    expect(dispatcher.deliveries()).toEqual([expect.objectContaining({ status: "failed", last_error: expect.stringMatching(/timeout/) })]);
+  });
+
+  it("says who is calling, unless the caller says otherwise", async () => {
+    const { received, url } = await receiver();
+    const send = await checkedSender(url, AbortSignal.timeout(2_000), { resolver: async () => ["8.8.8.8"] });
+    await send({ headers: {}, body: "{}" });
+    await send({ headers: { "User-Agent": "Another", Accept: "text/plain" }, body: "{}" });
+    expect(received.map(({ agent, accept }) => [agent, accept])).toEqual([["OpenRegulars", "*/*"], ["Another", "text/plain"]]);
   });
 
   it("uses plain HTTP for a named local receiver when private networks are allowed", async () => {
@@ -156,8 +175,8 @@ describe("deliveries to a named receiver", () => {
     await once(server, "listening");
     closers.push(() => { server.closeAllConnections(); server.close(); });
     const host = `localhost:${(server.address() as AddressInfo).port}`;
-    const send = await checkedSender(`http://${host}/in`, { allowPrivateNetworks: true });
-    expect(await send({ headers: {}, body: "{}", signal: AbortSignal.timeout(2_000) })).toMatchObject({ ok: true });
+    const send = await checkedSender(`http://${host}/in`, AbortSignal.timeout(2_000), { allowPrivateNetworks: true });
+    expect(await send({ headers: {}, body: "{}" })).toMatchObject({ ok: true });
     expect(received).toEqual([host]);
     expect(dialled.names).toEqual([]);
   });

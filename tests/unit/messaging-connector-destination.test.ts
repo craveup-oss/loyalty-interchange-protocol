@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AsyncSqliteStateStore } from "@loyalty-interchange/storage-sqlite";
 import {
   DeliveryStopped,
@@ -48,6 +48,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   receiver.close();
   rmSync(directory, { recursive: true, force: true });
 });
@@ -131,6 +132,51 @@ describe("messaging connector destinations", () => {
     }
   });
 
+  it("lets a refused connector be switched off as it is, but not back on", async () => {
+    const before = await open(true);
+    await before.engagement.upsertConnector(connector(`${receiverUrl}/in`));
+    await before.close();
+
+    const { engagement, close } = await open();
+    try {
+      const refused = { code: "validation_failed", status: 422, message: expect.stringMatching(/^Connector URL is not allowed/) };
+      const saved = connector(`${receiverUrl}/in`, false);
+      await expect(engagement.upsertConnector({ ...saved, name: "Still on" })).rejects.toMatchObject(refused);
+      await expect(engagement.upsertConnector({ ...connector(`${receiverUrl}/other`), active: false })).rejects.toMatchObject(refused);
+      await expect(engagement.upsertConnector({ ...connector(`${receiverUrl}/in`), connector_id: "new", active: false })).rejects.toMatchObject(refused);
+      expect(await engagement.upsertConnector({ ...saved, active: false })).toMatchObject({ active: false });
+      expect(engagement.snapshot().connectors).toEqual([expect.objectContaining({ active: false, secret_configured: true })]);
+      await expect(engagement.upsertConnector({ ...saved, active: true })).rejects.toMatchObject(refused);
+    } finally {
+      await close();
+    }
+  });
+
+  it("leaves the jobs of a switched-off connector waiting and runs the others", async () => {
+    const platform = await open(true);
+    const { engagement } = platform;
+    try {
+      const url = `${receiverUrl}/in`;
+      await engagement.upsertConnector(connector(url));
+      await queue(platform);
+      await engagement.upsertConnector({ ...connector(`${receiverUrl}/off`), connector_id: "off" });
+      const facts = { connector_id: "off", segment_id: "solo", template_id: "hello", content: {}, purpose: "transactional" as const };
+      // The newest job runs first, so this one is ahead of the healthy one.
+      const waiting = await engagement.enqueue({ ...facts, idempotency_key: "off" });
+      await engagement.upsertConnector({ ...connector(`${receiverUrl}/off`), connector_id: "off", active: false });
+
+      expect(await engagement.runDueJobs()).toBe(1);
+      expect(received).toEqual(["/in"]);
+      expect(engagement.snapshot().jobs.find(({ job_id }) => job_id === waiting.job_id)).toEqual(waiting);
+
+      await engagement.upsertConnector({ ...connector(`${receiverUrl}/off`), connector_id: "off", active: true });
+      expect(await engagement.runDueJobs()).toBe(1);
+      expect(received).toEqual(["/in", "/off"]);
+    } finally {
+      await platform.close();
+    }
+  });
+
   it("does not follow a redirect", async () => {
     redirectTo = `${receiverUrl}/elsewhere`;
     const adapter = new WebhookMessagingAdapter(undefined, { allowPrivateNetworks: true });
@@ -146,6 +192,14 @@ describe("messaging connector destinations", () => {
     await expect(adapter.deliver({ configuration: { url: "https://receiver.example/in" }, secret, delivery }))
       .rejects.toThrow(/private, reserved/);
     expect(sent).toBe(0);
+  });
+
+  it("gives up when the name lookup never answers", async () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(20));
+    const adapter = new WebhookMessagingAdapter(undefined, { resolver: () => new Promise(() => undefined) });
+    await expect(adapter.deliver({ configuration: { url: "https://receiver.example/in" }, secret, delivery }))
+      .rejects.toMatchObject({ name: "TimeoutError" });
   });
 
   it("asks again whether the guest may be messaged after the name was looked up", async () => {

@@ -596,7 +596,7 @@ export class WebhookDispatcher {
       }) !== "active") return;
       const timestamp = Math.floor(this.now().getTime() / 1000);
       try {
-        const send = await checkedSender(subscription.url, {
+        const send = await checkedSender(subscription.url, AbortSignal.timeout(timeoutMs), {
           allowPrivateNetworks: this.allowPrivateNetworks,
           ...(this.resolve ? { resolver: this.resolve } : {}),
           fetch: this.fetchImpl
@@ -608,8 +608,7 @@ export class WebhookDispatcher {
             "lip-webhook-timestamp": `${timestamp}`,
             "lip-webhook-signature": signWebhookPayload(subscription.secret, timestamp, body)
           },
-          body,
-          signal: AbortSignal.timeout(timeoutMs)
+          body
         });
         if (response.ok) {
           if (run.stopped) return;

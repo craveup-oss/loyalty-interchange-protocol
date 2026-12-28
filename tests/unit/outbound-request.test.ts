@@ -1,10 +1,22 @@
-import type { IncomingMessage } from "node:http";
+import { createServer as createHttpServer, type IncomingMessage } from "node:http";
 import type { RequestOptions } from "node:https";
 import type { AddressInfo } from "node:net";
 import { once } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LoyaltyEvent } from "@loyalty-interchange/protocol";
-import { WebhookDispatcher, WebhookMessagingAdapter, type ConnectorDelivery } from "@loyalty-interchange/server";
+import { LoyaltyEngine } from "@loyalty-interchange/reference";
+import {
+  CampaignService,
+  EngagementService,
+  WebhookDispatcher,
+  WebhookMessagingAdapter,
+  type CampaignState,
+  type ConnectorDelivery,
+  type EngagementState
+} from "@loyalty-interchange/server";
+import { AsyncSqliteStateStore } from "@loyalty-interchange/storage-sqlite";
+import { checkedSender } from "../../packages/server/src/outbound-request.js";
+import { makeEnroll, makeProgram } from "../fixtures.js";
 import { createTestAuthority } from "./ai-test-certificates.js";
 
 const dialled = vi.hoisted(() => ({ names: [] as string[], addresses: [] as unknown[], ca: "" }));
@@ -36,13 +48,18 @@ afterEach(() => {
   for (const close of closers.splice(0)) close();
 });
 
-async function receiver(status = 200) {
+const switching = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: other\r\n\r\n";
+
+async function receiver(...statuses: Array<number | "silent">) {
   const received: Array<{ url: string; host: string; body: string; message: string }> = [];
   const server = createServer(authority.serverFor("receiver.example"), (request, response) => {
     let body = "";
     request.on("data", (chunk: Buffer) => { body += chunk.toString(); });
     request.on("end", () => {
       received.push({ url: request.url!, host: request.headers.host!, body, message: String(request.headers["x-lip-message-id"] ?? "") });
+      const status = statuses[received.length - 1] ?? 200;
+      if (status === "silent") return;
+      if (status === 101) { request.socket.write(switching); return; }
       response.writeHead(status, status === 307 ? { location: "https://receiver.example/elsewhere" } : {});
       response.end();
     });
@@ -90,5 +107,58 @@ describe("deliveries to a named receiver", () => {
     expect(dispatcher.deliveries()).toEqual([expect.objectContaining({ status: "delivered" })]);
     expect(dialled).toMatchObject({ names: ["receiver.example"], addresses: pinned });
     expect(received[0]!.body).toBe(JSON.stringify(event));
+  });
+
+  it("fails a delivery the receiver answers by switching protocols, and goes on to the next guest", async () => {
+    const { received, url } = await receiver(101, 200);
+    const engine = new LoyaltyEngine(makeProgram());
+    for (const id of ["first", "second"]) {
+      engine.enroll({ ...makeEnroll(`switching-${id}`), member_id: id, identity: { type: "token", value: id } });
+    }
+    const campaigns = await CampaignService.create({
+      store: new AsyncSqliteStateStore<CampaignState>({ path: ":memory:", key: "campaigns" }), engine, persistEngine: () => undefined
+    });
+    const engagement = await EngagementService.create({
+      store: new AsyncSqliteStateStore<EngagementState>({ path: ":memory:", key: "engagement" }), engine, campaigns, schedulerIntervalMs: false,
+      adapters: [new WebhookMessagingAdapter(undefined, { resolver: async () => ["8.8.8.8"] })]
+    });
+    try {
+      await campaigns.upsertSegment({ segment_id: "both", name: "Both", member_ids: ["first", "second"] });
+      await engagement.upsertConnector({ connector_id: "crm", name: "CRM", type: "webhook", configuration: { url }, secret: "sixteen-byte-secret" });
+      await engagement.enqueue({
+        idempotency_key: "once", connector_id: "crm", segment_id: "both", template_id: "hello", content: {}, purpose: "transactional"
+      });
+      expect(await engagement.runDueJobs()).toBe(1);
+      expect(received).toHaveLength(2);
+      expect(engagement.snapshot().jobs[0]!.deliveries).toEqual([
+        expect.objectContaining({ member_id: "first", status: "failed", attempts: 1, error: "The receiver closed the connection without a response" }),
+        expect.objectContaining({ member_id: "second", status: "delivered" })
+      ]);
+    } finally {
+      await engagement.close();
+      await campaigns.close();
+    }
+  });
+
+  it("gives up at the timeout when the receiver never answers", async () => {
+    const { received, url } = await receiver("silent");
+    const send = await checkedSender(url, { resolver: async () => ["8.8.8.8"] });
+    await expect(send({ headers: {}, body: "{}", signal: AbortSignal.timeout(300) })).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(received).toHaveLength(1);
+  });
+
+  it("uses plain HTTP for a named local receiver when private networks are allowed", async () => {
+    const received: string[] = [];
+    const server = createHttpServer((request, response) => {
+      received.push(request.headers.host!);
+      response.end();
+    }).listen(0, "localhost");
+    await once(server, "listening");
+    closers.push(() => { server.closeAllConnections(); server.close(); });
+    const host = `localhost:${(server.address() as AddressInfo).port}`;
+    const send = await checkedSender(`http://${host}/in`, { allowPrivateNetworks: true });
+    expect(await send({ headers: {}, body: "{}", signal: AbortSignal.timeout(2_000) })).toMatchObject({ ok: true });
+    expect(received).toEqual([host]);
+    expect(dialled.names).toEqual([]);
   });
 });

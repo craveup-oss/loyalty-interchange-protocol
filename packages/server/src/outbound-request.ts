@@ -31,6 +31,8 @@ function postPinned(url: URL, addresses: readonly string[], { headers, body, sig
       }
     );
     request.on("error", (error) => reject(signal.aborted ? signal.reason : error));
+    // Any other ending, such as a switch of protocol, reports neither a response nor an error.
+    request.on("close", () => reject(signal.aborted ? signal.reason : new Error("The receiver closed the connection without a response")));
     request.end(body);
   });
 }

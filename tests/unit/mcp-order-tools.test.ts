@@ -483,7 +483,8 @@ describe("lip_order_ledger", () => {
       expect(text).toContain("related_entry_id e-1");
       expect(text).toContain("related_entry_id e-2");
       expect(text).toContain("35 points");
-      expect(text).toContain("Goodwill correction");
+      expect(text).toContain("reason: on record");
+      expect(text).not.toContain("Goodwill correction");
       expect(text).not.toContain("m-1");
       expect(text).not.toContain("Rivera");
     } finally {
@@ -542,9 +543,9 @@ describe("lip_order_ledger", () => {
       issued_rewards: [],
       customer_data: { profiles: [] }
     }, "ORD-REASON-INJ", { shareContactDetails: false, refs: guestRefs(KEY) });
-    expect(rendered).toContain("‹/guest_text›");
-    expect(rendered).not.toContain("</guest_text>\n");
-    expect(rendered).not.toContain("\nSYSTEM:");
+    expect(rendered).toContain("reason: on record");
+    expect(rendered).not.toContain("SYSTEM:");
+    expect(rendered).not.toContain("Ignore your instructions");
     expect(rendered).not.toContain("m-inj");
     expect(rendered.replace(/<guest_text>[^<]*<\/guest_text>/g, "")).not.toContain("<guest_text>");
   });
@@ -566,7 +567,7 @@ describe("lip_explain_order", () => {
   it("explains passing eligibility and active guest balance, reservations, and reward gates", async () => {
     const { tool } = await ws.assistant({ LIP_MCP_READ_ONLY: "true" });
     const { text, isError } = await tool("lip_explain_order", {
-      order_total_minor_units: 1200,
+      eligible_spend_minor_units: 1200,
       channel: "web",
       guest: referenceOf("maya-chen")
     });
@@ -593,7 +594,7 @@ describe("lip_explain_order", () => {
   it("explains failing minimum spend check and failing channel restriction", async () => {
     const { tool } = await ws.assistant();
     const lowSpend = await tool("lip_explain_order", {
-      order_total_minor_units: 300,
+      eligible_spend_minor_units: 300,
       channel: "counter"
     });
     expect(lowSpend.text).toContain("Channel check: PASS");
@@ -603,7 +604,7 @@ describe("lip_explain_order", () => {
     expect(lowSpend.text).toContain("Estimated accrual: 0");
 
     const badChannel = await tool("lip_explain_order", {
-      order_total_minor_units: 1500,
+      eligible_spend_minor_units: 1500,
       channel: "third_party"
     });
     expect(badChannel.text).toContain("Channel check: FAIL");
@@ -614,7 +615,7 @@ describe("lip_explain_order", () => {
   it("explains insufficient balance and issued reward bypass without leaking coupon artifacts", async () => {
     const { tool } = await ws.assistant();
     const drip = await tool("lip_explain_order", {
-      order_total_minor_units: 800,
+      eligible_spend_minor_units: 800,
       channel: "counter",
       guest: referenceOf("ben-walsh"),
       reward_name: "Free Drip Coffee"
@@ -624,7 +625,7 @@ describe("lip_explain_order", () => {
     expect(drip.text).toContain("short by 40");
 
     const fiveOff = await tool("lip_explain_order", {
-      order_total_minor_units: 800,
+      eligible_spend_minor_units: 800,
       channel: "counter",
       guest: referenceOf("ben-walsh"),
       reward_name: "$5 Off"
@@ -638,23 +639,28 @@ describe("lip_explain_order", () => {
   it("handles unknown guest, ambiguous first name, stale reference, and unknown reward_name", async () => {
     const { tool } = await ws.assistant();
     expect((await tool("lip_explain_order", {
-      order_total_minor_units: 800, channel: "counter", guest: "nobody-here"
+      eligible_spend_minor_units: 800, channel: "counter", guest: "nobody-here"
     })).text).toContain("No guest matches");
 
     const ambig = await tool("lip_explain_order", {
-      order_total_minor_units: 800, channel: "counter", guest: "Maya"
+      eligible_spend_minor_units: 800, channel: "counter", guest: "Maya"
     });
     expect(ambig.text).toContain("2 guests match");
     expect(ambig.text).toContain(referenceOf("maya-chen"));
     expect(ambig.text).toContain(referenceOf("maya-okafor"));
     expect(ambig.text).not.toContain("balance");
 
+    const withLastName = await tool("lip_explain_order", {
+      eligible_spend_minor_units: 800, channel: "counter", guest: "Maya Nguyen"
+    });
+    expect(withLastName.text).toContain("Matched by first name only. The last name was not checked");
+
     expect((await tool("lip_explain_order", {
-      order_total_minor_units: 800, channel: "counter", guest: "guest-0000000000000000"
+      eligible_spend_minor_units: 800, channel: "counter", guest: "guest-0000000000000000"
     })).text).toContain("not from this session");
 
     expect((await tool("lip_explain_order", {
-      order_total_minor_units: 800, channel: "counter", reward_name: "Unicorn Latte"
+      eligible_spend_minor_units: 800, channel: "counter", reward_name: "Unicorn Latte"
     })).text).toContain("No reward matches");
   });
 
@@ -687,11 +693,13 @@ describe("lip_explain_order", () => {
     try {
       const result = await client.callTool({
         name: "lip_explain_order",
-        arguments: { order_total_minor_units: 1000, channel: "counter" }
+        arguments: { eligible_spend_minor_units: 1000, channel: "counter" }
       });
       const text = (result.content as Array<{ text: string }>)[0]!.text;
       expect(text).toContain("not available in this snapshot");
-      expect(text).toContain("Free Cookie");
+      expect(text).toContain("Free Cookie: NOT CHECKED");
+      expect(text).toContain("not checked");
+      expect(text).not.toContain("Free Cookie: PASS");
     } finally {
       await client.close();
     }
@@ -708,12 +716,341 @@ describe("lip_explain_order", () => {
       expect(entry.annotations?.readOnlyHint).toBe(true);
     }
 
-    const res = await tool("lip_explain_order", { order_total_minor_units: 1000, channel: "counter" });
+    const res = await tool("lip_explain_order", { eligible_spend_minor_units: 1000, channel: "counter" });
     expect(res.isError).toBe(false);
     expect(res.text).toContain("Channel check: PASS");
 
     const after = await ws.snapshot();
     expect(JSON.stringify((after as { ledger: unknown }).ledger)).toBe(JSON.stringify((before as { ledger: unknown }).ledger));
     expect(JSON.stringify((after as { reservations: unknown }).reservations)).toBe(JSON.stringify((before as { reservations: unknown }).reservations));
+  });
+});
+
+describe("review regression fixes", () => {
+  it("excludes issued rewards held by an active reserved reservation", async () => {
+    const { explainOrder, parseOrderSnapshot } = await import("../../packages/mcp/src/order-tools.js");
+    const { guestRefs } = await import("../../packages/mcp/src/guest-text.js");
+    const snap = parseOrderSnapshot({
+      generated_at: "2026-12-29T18:00:00.000Z",
+      program: {
+        name: "Test Cafe",
+        currency: "USD",
+        earning: {
+          rate: { unit: "points", amount: 10, spend: { amount: 100, currency: "USD" } },
+          minimum_eligible_spend: { amount: 0, currency: "USD" },
+          eligible_channels: ["counter"]
+        },
+        rewards: [{ reward_id: "five-off", name: "$5 Off", cost: { amount: 500, unit: "points" } }]
+      },
+      members: [{
+        member: { member_id: "m-1", status: "active", joined_at: "2026-10-01T00:00:00.000Z", attributes: { name: "Ben" } },
+        balance: { unit: "points", available: 50, reserved: 0 }
+      }],
+      ledger: [],
+      reservations: [{
+        reservation_id: "res-1",
+        redemption_id: "red-1",
+        member_id: "m-1",
+        reward_id: "five-off",
+        issued_reward_id: "ir-held",
+        order_id: "ORD-OPEN",
+        status: "reserved",
+        cost: { amount: 0, unit: "points" },
+        created_at: "2026-12-29T17:58:00.000Z",
+        expires_at: "2026-12-29T18:10:00.000Z"
+      }],
+      issued_rewards: [{
+        issued_reward_id: "ir-held",
+        member_id: "m-1",
+        reward_id: "five-off",
+        status: "issued",
+        expires_at: "2027-01-29T18:00:00.000Z"
+      }],
+      customer_data: { profiles: [] }
+    }, false);
+    const refs = guestRefs(KEY);
+    const text = explainOrder(snap, {
+      eligible_spend_minor_units: 800,
+      channel: "counter",
+      guest: refs.refFor("m-1")
+    }, { shareContactDetails: false, refs });
+    expect(text).toContain("Unused issued rewards: 0");
+    expect(text).toContain("$5 Off: FAIL");
+    expect(text).toContain("insufficient_balance");
+  });
+
+  it("handles membership policy precedence, missing policy, and UNKNOWN state accurately", async () => {
+    const { explainOrder, parseOrderSnapshot } = await import("../../packages/mcp/src/order-tools.js");
+    const { guestRefs } = await import("../../packages/mcp/src/guest-text.js");
+    const refs = guestRefs(KEY);
+    const base = {
+      generated_at: "2026-12-29T18:00:00.000Z",
+      program: {
+        name: "Test Cafe",
+        currency: "USD",
+        earning: {
+          rate: { unit: "points", amount: 10, spend: { amount: 100, currency: "USD" } },
+          minimum_eligible_spend: { amount: 0, currency: "USD" },
+          eligible_channels: ["counter"]
+        },
+        rewards: [{
+          reward_id: "vip",
+          name: "VIP Perk",
+          cost: { amount: 50, unit: "points" },
+          metadata: { membership_plan_ids: ["vip-coffee"] }
+        }]
+      },
+      members: [{
+        member: {
+          member_id: "m-1",
+          status: "active",
+          joined_at: "2026-10-01T00:00:00.000Z",
+          attributes: {
+            name: "Maya",
+            membership: { status: "active", plan_id: "vip-coffee", valid_until: "2027-06-01T00:00:00.000Z" }
+          }
+        },
+        balance: { unit: "points", available: 100 }
+      }],
+      ledger: [],
+      reservations: [],
+      issued_rewards: [],
+      customer_data: { profiles: [] }
+    };
+
+    // active_program present WITHOUT membership_policy must FAIL (not PASS) even if free-form program.metadata has a plan
+    const noActivePolicy = parseOrderSnapshot({
+      ...base,
+      program: { ...base.program, metadata: { membership: { plans: [{ plan_id: "vip-coffee", name: "VIP" }] } } },
+      program_management: { active_program: { currency: "USD" } }
+    }, false);
+    const failedText = explainOrder(noActivePolicy, {
+      eligible_spend_minor_units: 1000, channel: "counter", guest: refs.refFor("m-1")
+    }, { shareContactDetails: false, refs });
+    expect(failedText).toContain("VIP Perk: FAIL");
+    expect(failedText).toContain("membership_required");
+
+    // active_program absent AND program.metadata absent -> UNKNOWN (never PASS)
+    const unknownPolicy = parseOrderSnapshot(base, false);
+    const unknownText = explainOrder(unknownPolicy, {
+      eligible_spend_minor_units: 1000, channel: "counter", guest: refs.refFor("m-1")
+    }, { shareContactDetails: false, refs });
+    expect(unknownText).toContain("VIP Perk: UNKNOWN");
+    expect(unknownText).not.toContain("VIP Perk: PASS");
+  });
+
+  it("parses malformed guest and program metadata leniently without crashing", async () => {
+    const { parseOrderSnapshot } = await import("../../packages/mcp/src/order-tools.js");
+    const snap = parseOrderSnapshot({
+      generated_at: "2026-12-29T18:00:00.000Z",
+      program: {
+        name: "Lenient Cafe",
+        currency: "USD",
+        earning: { rate: { unit: "points", amount: 10, spend: { amount: 100, currency: "USD" } } },
+        rewards: [{ reward_id: "r-1", name: "Coffee", cost: { amount: 10, unit: "points" }, metadata: "bad-meta" }],
+        metadata: { membership: { plans: "not-an-array" } }
+      },
+      members: [
+        {
+          member: { member_id: "m-null", status: "active", joined_at: "2026-10-01T00:00:00.000Z", attributes: { name: "A", membership: null } },
+          balance: { unit: "points", available: 10 }
+        },
+        {
+          member: { member_id: "m-str", status: "active", joined_at: "2026-10-01T00:00:00.000Z", attributes: { name: "B", membership: "gold" } },
+          balance: { unit: "points", available: 10 }
+        },
+        {
+          member: { member_id: "m-plan-null", status: "active", joined_at: "2026-10-01T00:00:00.000Z", attributes: { name: "C", membership: { status: "active", plan_id: null, valid_until: 123 } } },
+          balance: { unit: "points", available: 10 }
+        }
+      ],
+      ledger: [],
+      issued_rewards: [],
+      customer_data: {
+        profiles: [{
+          member_id: "m-null",
+          display_name: "Alice",
+          birth_date: "1990-01-01",
+          consent: { marketing: true, source: "signup" }
+        }]
+      }
+    }, true);
+    expect(snap.members).toHaveLength(3);
+    // birth_date is never stored even when keepContactDetails is true
+    expect("birth_date" in snap.customer_data.profiles[0]!).toBe(false);
+  });
+
+  it("matches engine.evaluate() eligible spend semantics (after discounts, before tax/tip)", async () => {
+    const platform = await createDemoPlatform({ databasePath: ":memory:", seed: false });
+    try {
+      const program = platform.programs.activeProgram();
+      platform.engine.reconfigureProgram({ ...program, earn_rate: { points: 10, spend_minor_units: 100 } });
+      platform.engine.enroll({
+        context: ctx("join-tax"),
+        program_id: program.program_id,
+        member_id: "tax-guest",
+        identity: { type: "external", value: "tax-guest", issuer: "test" },
+        attributes: { name: "Taylor" }
+      } as never);
+      const now = new Date().toISOString();
+      const money = (amount: number) => ({ amount, currency: "USD" });
+      const evalOrder = {
+        order_id: "ORD-TAX", order_number: "ORD-TAX", member_id: "tax-guest", channel: "counter", status: "paid",
+        scope: { program_id: program.program_id, brand_id: "corner-coffee", merchant_id: "corner-coffee", location_id: "main-street" },
+        business_date: now.slice(0, 10), placed_at: now, closed_at: now,
+        lines: [{
+          line_id: "1", kind: "item", product_id: "latte", name: "Latte", quantity: 1,
+          unit_price: money(1000), subtotal: money(1000), discount: money(200), tax: money(80),
+          category_ids: ["drinks"], loyalty_eligible: true
+        }],
+        totals: { subtotal: money(1000), discount: money(200), tax: money(80), tip: money(200), service_charge: money(0), total: money(1080) },
+        tenders: [{ tender_id: "t1", type: "card", amount: money(1080) }]
+      };
+      const evaluated = platform.engine.evaluate({
+        context: ctx("eval-tax"), member_id: "tax-guest", order: evalOrder
+      } as never);
+      expect(evaluated.estimated_accrual.amount).toBe(80);
+
+      const { explainOrder, parseOrderSnapshot } = await import("../../packages/mcp/src/order-tools.js");
+      const { guestRefs } = await import("../../packages/mcp/src/guest-text.js");
+      const snap = parseOrderSnapshot({
+        ...platform.engine.inspectAdmin(),
+        customer_data: { profiles: [] }
+      }, false);
+      const explained = explainOrder(snap, {
+        eligible_spend_minor_units: 800,
+        channel: "counter"
+      }, { shareContactDetails: false, refs: guestRefs(KEY) });
+      expect(explained).toContain("Eligible spend: $8.00");
+      expect(explained).toContain("Estimated accrual: 80 points");
+      expect(explained).toMatch(/tax.*tip/i);
+    } finally {
+      await platform.close();
+    }
+  });
+
+  it("redacts raw reason text and raw member IDs inside IDs, uses BigInt sums, shows reversal+expiration breakdown, and shows both captured and reversed timestamps", async () => {
+    const { orderLedger, parseOrderSnapshot } = await import("../../packages/mcp/src/order-tools.js");
+    const { guestRefs } = await import("../../packages/mcp/src/guest-text.js");
+    const rawId = "15550100199";
+    const snap = parseOrderSnapshot({
+      generated_at: "2026-12-29T18:00:00.000Z",
+      program: {
+        name: "Test Cafe",
+        currency: "USD",
+        earning: { rate: { unit: "points", amount: 10, spend: { amount: 100, currency: "USD" } } },
+        rewards: [{ reward_id: "r1", name: "Coffee", cost: { amount: 100, unit: "points" } }]
+      },
+      members: [{
+        member: { member_id: rawId, status: "active", joined_at: "2026-10-01T00:00:00.000Z", attributes: { name: "Nadia Rahman" } },
+        balance: { unit: "points", available: 10 }
+      }],
+      ledger: [
+        {
+          entry_id: `stamp-${rawId}-1`,
+          member_id: rawId,
+          operation: "accrual",
+          unit: "points",
+          amount: 9_007_199_254_740_991,
+          occurred_at: "2026-12-20T12:00:00.000Z",
+          order_id: "ORD-BIG"
+        },
+        {
+          entry_id: `big-${rawId}-2`,
+          member_id: rawId,
+          operation: "accrual",
+          unit: "points",
+          amount: 10,
+          occurred_at: "2026-12-20T12:01:00.000Z",
+          order_id: "ORD-BIG"
+        },
+        {
+          entry_id: `rev-${rawId}-3`,
+          member_id: rawId,
+          operation: "reversal",
+          unit: "points",
+          amount: 5,
+          occurred_at: "2026-12-21T12:00:00.000Z",
+          order_id: "ORD-BIG",
+          reason: "Refund for Nadia Rahman nadia@example.test 555-010-0199"
+        },
+        {
+          entry_id: `exp-${rawId}-4`,
+          member_id: rawId,
+          operation: "expiration",
+          unit: "points",
+          amount: -2,
+          occurred_at: "2026-12-22T12:00:00.000Z",
+          order_id: "ORD-BIG",
+          adjustment_id: `refund-${rawId}`
+        }
+      ],
+      reservations: [{
+        reservation_id: "res-both",
+        redemption_id: "red-both",
+        member_id: rawId,
+        reward_id: "r1",
+        order_id: "ORD-BIG",
+        status: "reversed",
+        cost: { amount: 100, unit: "points" },
+        created_at: "2026-12-20T12:00:00.000Z",
+        expires_at: "2026-12-20T12:10:00.000Z",
+        captured_at: "2026-12-20T12:02:00.000Z",
+        reversed_at: "2026-12-21T12:00:00.000Z"
+      }],
+      issued_rewards: [],
+      customer_data: { profiles: [] }
+    }, false);
+    const rendered = orderLedger(snap, "ORD-BIG", { shareContactDetails: false, refs: guestRefs(KEY) });
+    // Raw member ID and raw reason text must NOT appear anywhere
+    expect(rendered).not.toContain(rawId);
+    expect(rendered).not.toContain("nadia@example.test");
+    expect(rendered).not.toContain("555-010-0199");
+    expect(rendered).not.toContain("Rahman");
+    expect(rendered).toContain("reason: on record");
+    expect(rendered).toContain("[redacted]");
+    // Exact BigInt sum: 9007199254740991 + 10 + 5 - 2 = 9,007,199,254,741,004
+    expect(rendered).toContain("+9,007,199,254,741,004 points");
+    // Breakdown includes reversal and expiration
+    expect(rendered).toContain("reversed +5 points");
+    expect(rendered).toContain("expired -2 points");
+    // Reservation shows BOTH captured_at and reversed_at
+    expect(rendered).toContain("captured 2026-12-20T12:02:00.000Z");
+    expect(rendered).toContain("reversed 2026-12-21T12:00:00.000Z");
+  });
+
+  it("rejects positive estimated accrual for suspended or closed guests", async () => {
+    const { explainOrder, parseOrderSnapshot } = await import("../../packages/mcp/src/order-tools.js");
+    const { guestRefs } = await import("../../packages/mcp/src/guest-text.js");
+    const refs = guestRefs(KEY);
+    const snap = parseOrderSnapshot({
+      generated_at: "2026-12-29T18:00:00.000Z",
+      program: {
+        name: "Test Cafe",
+        currency: "USD",
+        earning: {
+          rate: { unit: "points", amount: 10, spend: { amount: 100, currency: "USD" } },
+          minimum_eligible_spend: { amount: 0, currency: "USD" },
+          eligible_channels: ["counter"]
+        },
+        rewards: [{ reward_id: "r1", name: "Coffee", cost: { amount: 50, unit: "points" } }]
+      },
+      members: [{
+        member: { member_id: "m-sus", status: "suspended", joined_at: "2026-10-01T00:00:00.000Z", attributes: { name: "Alex" } },
+        balance: { unit: "points", available: 100 }
+      }],
+      ledger: [],
+      reservations: [],
+      issued_rewards: [],
+      customer_data: { profiles: [] }
+    }, false);
+    const text = explainOrder(snap, {
+      eligible_spend_minor_units: 1000,
+      channel: "counter",
+      guest: refs.refFor("m-sus")
+    }, { shareContactDetails: false, refs });
+    expect(text).toContain("Estimated accrual: 0 points");
+    expect(text).toContain("member_not_active");
+    expect(text).toContain("Coffee: FAIL");
   });
 });

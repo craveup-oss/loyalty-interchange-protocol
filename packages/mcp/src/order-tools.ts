@@ -28,9 +28,15 @@ const balanceSchema = z.object({
 const membershipPolicySchema = z.object({
   plans: z.array(z.object({ plan_id: z.string(), name: z.string().transform(inert) }))
 });
+const optionalMembershipPolicy = membershipPolicySchema.optional().catch(undefined);
+const optionalStringArray = z.array(z.unknown())
+  .transform((items) => items.filter((item): item is string => typeof item === "string"))
+  .optional()
+  .catch(undefined);
 
 // Strict allow-list for the Admin snapshot: staff accounts, API keys, webhook
-// addresses, guest notes, and coupon/QR artifacts are dropped before any tool runs.
+// addresses, guest notes, birth dates, and coupon/QR artifacts are dropped before any tool runs.
+// Free-form guest/program metadata uses .catch(undefined) so malformed values never break the whole snapshot.
 const orderSnapshotSchema = z.object({
   generated_at: time,
   program: z.object({
@@ -65,13 +71,13 @@ const orderSnapshotSchema = z.object({
       available_from: time.optional(),
       available_until: time.optional(),
       metadata: z.object({
-        membership_plan_ids: z.array(z.string()).optional()
-      }).optional()
+        membership_plan_ids: optionalStringArray
+      }).optional().catch(undefined)
     })),
     metadata: z.object({
-      membership: membershipPolicySchema.optional(),
-      membership_policy: membershipPolicySchema.optional()
-    }).optional()
+      membership: optionalMembershipPolicy,
+      membership_policy: optionalMembershipPolicy
+    }).optional().catch(undefined)
   }),
   program_management: z.object({
     active_program: z.object({
@@ -84,7 +90,7 @@ const orderSnapshotSchema = z.object({
         excluded_tags: z.array(z.string()).optional(),
         excluded_line_kinds: z.array(z.string()).optional()
       }).optional(),
-      membership_policy: membershipPolicySchema.optional()
+      membership_policy: optionalMembershipPolicy
     }).optional()
   }).optional(),
   members: z.array(z.object({
@@ -102,8 +108,8 @@ const orderSnapshotSchema = z.object({
           status: z.string().optional(),
           plan_id: z.string().optional(),
           valid_until: z.string().optional()
-        }).optional()
-      }).optional()
+        }).optional().catch(undefined)
+      }).optional().catch(undefined)
     }),
     balance: balanceSchema,
     balances: z.array(balanceSchema).optional()
@@ -112,7 +118,7 @@ const orderSnapshotSchema = z.object({
     entry_id: z.string(),
     member_id: z.string(),
     operation: z.string(),
-    amount: z.number(),
+    amount: z.number().int(),
     unit: z.string().optional(),
     occurred_at: time,
     related_entry_id: z.string().optional(),
@@ -150,7 +156,6 @@ const orderSnapshotSchema = z.object({
       display_name: z.string().optional(),
       email: z.string().optional(),
       phone: z.string().optional(),
-      birth_date: z.string().optional(),
       consent: z.object({ marketing: z.boolean(), source: z.string() })
     }))
   })
@@ -166,7 +171,7 @@ export interface OrderToolOptions {
 }
 
 export interface ExplainOrderInput {
-  order_total_minor_units: number;
+  eligible_spend_minor_units: number;
   channel: (typeof ORDER_CHANNELS)[number];
   guest?: string | undefined;
   reward_name?: string | undefined;
@@ -205,9 +210,6 @@ type OrderProfile = OrderSnapshot["customer_data"]["profiles"][number];
 
 const count = (amount: number, one: string, many: string) =>
   `${new Intl.NumberFormat("en-US").format(amount)} ${amount === 1 ? one : many}`;
-
-const signed = (amount: number, unit: string) =>
-  `${amount > 0 ? "+" : ""}${amountOf(amount, unit)}`;
 
 function formatMoney(minorUnits: number, currency: string): string {
   try {
@@ -254,18 +256,46 @@ function guestLabel(
   return `${nameForMember(member, profile)} (reference ${refs.refFor(memberId)})`;
 }
 
-function unitDeltas(entries: Array<{ unit?: string | undefined; amount: number }>, defaultUnit: string): Map<string, number> {
-  const totals = new Map<string, number>();
+function formatBigIntAmount(amount: bigint, unit: string): string {
+  const label = amount === 1n || amount === -1n ? unit.replace(/s$/, "") : unit;
+  return `${new Intl.NumberFormat("en-US").format(amount)} ${label}`;
+}
+
+const signedBigInt = (amount: bigint, unit: string) =>
+  `${amount > 0n ? "+" : ""}${formatBigIntAmount(amount, unit)}`;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Replaces raw member IDs embedded in entry/adjustment/reservation IDs with [redacted]. */
+function redactMemberIds(value: string, sortedMemberIds: string[]): string {
+  let result = value;
+  for (const id of sortedMemberIds) {
+    if (!id) continue;
+    const escaped = escapeRegExp(id);
+    const pattern = id.length >= 4
+      ? new RegExp(escaped, "gi")
+      : new RegExp(`(^|[^A-Za-z0-9])${escaped}(?=$|[^A-Za-z0-9])`, "gi");
+    result = result.replace(pattern, (_match, prefix?: string) =>
+      id.length >= 4 ? "[redacted]" : `${prefix ?? ""}[redacted]`
+    );
+  }
+  return result;
+}
+
+function unitDeltas(entries: Array<{ unit?: string | undefined; amount: number }>, defaultUnit: string): Map<string, bigint> {
+  const totals = new Map<string, bigint>();
   for (const entry of entries) {
     const unit = entry.unit ?? defaultUnit;
-    totals.set(unit, (totals.get(unit) ?? 0) + entry.amount);
+    totals.set(unit, (totals.get(unit) ?? 0n) + BigInt(entry.amount));
   }
   return totals;
 }
 
-function formatDeltas(totals: Map<string, number>): string {
+function formatDeltas(totals: Map<string, bigint>): string {
   if (totals.size === 0) return "0";
-  return [...totals.entries()].map(([unit, amount]) => signed(amount, unit)).join(", ");
+  return [...totals.entries()].map(([unit, amount]) => signedBigInt(amount, unit)).join(", ");
 }
 
 /** Read-only ledger & reservation debugger for a single order ID. */
@@ -277,6 +307,13 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
   const membersById = new Map(snapshot.members.map((entry) => [entry.member.member_id, entry]));
   const profilesById = new Map(snapshot.customer_data.profiles.map((profile) => [profile.member_id, profile]));
   const rewardNames = new Map(snapshot.program.rewards.map(({ reward_id, name }) => [reward_id, name]));
+  const knownMemberIds = [...new Set([
+    ...snapshot.members.map((entry) => entry.member.member_id),
+    ...snapshot.ledger.map((entry) => entry.member_id),
+    ...snapshot.reservations.map((reservation) => reservation.member_id),
+    ...snapshot.customer_data.profiles.map((profile) => profile.member_id)
+  ])].sort((left, right) => right.length - left.length);
+  const safeId = (value: string) => redactMemberIds(inert(value), knownMemberIds);
 
   const matchedEntries = new Map(
     snapshot.ledger
@@ -320,7 +357,7 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
   }
 
   if (matchedEntries.size === 0 && matchedReservations.size === 0) {
-    return `No ledger entries or reservations found for order ${inert(wanted)}.`;
+    return `No ledger entries or reservations found for order ${safeId(wanted)}.`;
   }
 
   const entries = [...matchedEntries.values()].sort((left, right) => {
@@ -341,36 +378,53 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
   const adjustmentEntries = entries.filter((entry) => entry.operation === "adjustment");
   const redemptionEntries = entries.filter((entry) => entry.operation === "redemption");
   const accrualEntries = entries.filter((entry) => entry.operation === "accrual");
+  const expirationEntries = entries.filter((entry) => entry.operation === "expiration");
+  const manualEntries = entries.filter((entry) => entry.operation === "manual");
   const netDeltas = unitDeltas(entries, defaultUnit);
   const hasReversal = reversalEntries.length > 0 || reversedReservations.length > 0;
   const hasAdjustment = adjustmentEntries.length > 0;
 
   const lines: string[] = [
     GUEST_TEXT_NOTICE,
-    `Order ledger for ${inert(wanted)} (read-only snapshot as of ${snapshot.generated_at}):`,
+    `Order ledger for ${safeId(wanted)} (read-only snapshot as of ${snapshot.generated_at}):`,
     `Guest${memberIds.length === 1 ? "" : "s"}: ${memberIds.map((id) => guestLabel(id, membersById, profilesById, options.refs)).join("; ")}`,
     `Net delta: ${formatDeltas(netDeltas)}`,
     `Reversals: ${hasReversal ? `yes (${count(reversalEntries.length, "reversal entry", "reversal entries")}, ${count(reversedReservations.length, "reversed reservation", "reversed reservations")})` : "no"}`,
     `Adjustments: ${hasAdjustment ? `yes (${count(adjustmentEntries.length, "adjustment", "adjustments")}, delta ${formatDeltas(unitDeltas(adjustmentEntries, defaultUnit))})` : "no"}`
   ];
 
-  if (accrualEntries.length > 0 && redemptionEntries.length > 0) {
-    lines.push(
-      `Breakdown: earned/adjusted ${formatDeltas(unitDeltas([...accrualEntries, ...adjustmentEntries], defaultUnit))}; redeemed ${formatDeltas(unitDeltas(redemptionEntries, defaultUnit))}`
-    );
+  const breakdownParts: string[] = [];
+  if (accrualEntries.length > 0 || adjustmentEntries.length > 0) {
+    breakdownParts.push(`earned/adjusted ${formatDeltas(unitDeltas([...accrualEntries, ...adjustmentEntries], defaultUnit))}`);
+  }
+  if (redemptionEntries.length > 0) {
+    breakdownParts.push(`redeemed ${formatDeltas(unitDeltas(redemptionEntries, defaultUnit))}`);
+  }
+  if (reversalEntries.length > 0) {
+    breakdownParts.push(`reversed ${formatDeltas(unitDeltas(reversalEntries, defaultUnit))}`);
+  }
+  if (expirationEntries.length > 0) {
+    breakdownParts.push(`expired ${formatDeltas(unitDeltas(expirationEntries, defaultUnit))}`);
+  }
+  if (manualEntries.length > 0) {
+    breakdownParts.push(`manual ${formatDeltas(unitDeltas(manualEntries, defaultUnit))}`);
+  }
+  if (breakdownParts.length > 1) {
+    lines.push(`Breakdown: ${breakdownParts.join("; ")}`);
   }
 
   if (reservations.length > 0) {
     lines.push("", `Reservations (${reservations.length}):`);
     for (const reservation of reservations) {
-      const rewardName = rewardNames.get(reservation.reward_id) ?? inert(reservation.reward_id);
-      const timing = reservation.captured_at
-        ? `captured ${reservation.captured_at}`
-        : reservation.reversed_at
-          ? `reversed ${reservation.reversed_at}`
-          : `expires ${reservation.expires_at}`;
+      const rewardName = rewardNames.get(reservation.reward_id) ?? safeId(reservation.reward_id);
+      const timestamps = [
+        `created ${reservation.created_at}`,
+        ...(reservation.captured_at ? [`captured ${reservation.captured_at}`] : []),
+        ...(reservation.reversed_at ? [`reversed ${reservation.reversed_at}`] : []),
+        ...(!reservation.captured_at && !reservation.reversed_at ? [`expires ${reservation.expires_at}`] : [])
+      ];
       lines.push(
-        `- ${inert(reservation.reservation_id)} | status: ${inert(reservation.status)} | reward: ${rewardName} | cost: ${amountOf(reservation.cost.amount, reservation.cost.unit)} | created ${reservation.created_at} | ${timing}`
+        `- ${safeId(reservation.reservation_id)} | status: ${inert(reservation.status)} | reward: ${rewardName} | cost: ${amountOf(reservation.cost.amount, reservation.cost.unit)} | ${timestamps.join(" | ")}`
       );
     }
   }
@@ -380,17 +434,17 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
     for (const entry of entries) {
       const unit = entry.unit ?? defaultUnit;
       const details = [
-        inert(entry.entry_id),
+        safeId(entry.entry_id),
         `operation: ${inert(entry.operation)}`,
-        `amount: ${signed(entry.amount, unit)}`,
+        `amount: ${signedBigInt(BigInt(entry.amount), unit)}`,
         `occurred_at: ${entry.occurred_at}`,
         ...(entry.order_id === wanted ? [] : ["linked via related/reservation"]),
-        ...(entry.related_entry_id ? [`related_entry_id ${inert(entry.related_entry_id)}`] : []),
-        ...(entry.reservation_id ? [`reservation_id ${inert(entry.reservation_id)}`] : []),
-        ...(entry.adjustment_id ? [`adjustment_id ${inert(entry.adjustment_id)}`] : []),
-        ...(entry.location_id ? [`location: ${inert(entry.location_id)}`] : []),
+        ...(entry.related_entry_id ? [`related_entry_id ${safeId(entry.related_entry_id)}`] : []),
+        ...(entry.reservation_id ? [`reservation_id ${safeId(entry.reservation_id)}`] : []),
+        ...(entry.adjustment_id ? [`adjustment_id ${safeId(entry.adjustment_id)}`] : []),
+        ...(entry.location_id ? [`location: ${safeId(entry.location_id)}`] : []),
         ...(entry.classification ? [`classification: ${inert(entry.classification)}`] : []),
-        ...(entry.reason ? [`reason: ${guestText(entry.reason)}`] : [])
+        ...(entry.reason ? ["reason: on record"] : [])
       ];
       lines.push(`- ${details.join(" | ")}`);
     }
@@ -416,9 +470,9 @@ function resolveMember(
   snapshot: OrderSnapshot,
   query: string,
   options: OrderToolOptions
-): { member?: OrderMember; message?: string } {
+): { member?: OrderMember; caution: string[]; message?: string } {
   const wanted = plainText(query).toLowerCase();
-  if (!wanted) return { message: "No guest matches that reference or first name." };
+  if (!wanted) return { caution: [], message: "No guest matches that reference or first name." };
 
   const profilesById = new Map(snapshot.customer_data.profiles.map((profile) => [profile.member_id, profile]));
   const refused = snapshot.refused_contacts ?? refusedContacts(snapshot);
@@ -452,14 +506,21 @@ function resolveMember(
 
   if (byReference && found.length === 0) {
     return {
+      caution: [],
       message: "That guest reference is not from this session. References are made new each time the assistant connects. Look the guest up by first name or call lip_guests_worth_a_look."
     };
   }
-  if (found.length === 0) return { message: "No guest matches that reference or first name." };
+  if (found.length === 0) return { caution: [], message: "No guest matches that reference or first name." };
+  // Said whether or not the last name is right, so it tells the assistant nothing about it.
+  const caution = named.size > 0 && /[\s,]/.test(wanted)
+    ? ["Matched by first name only. The last name was not checked, so make sure this is the right guest."]
+    : [];
   if (found.length > 1) {
     return {
+      caution,
       message: [
         GUEST_TEXT_NOTICE,
+        ...caution,
         `${found.length} guests match. Which one?`,
         ...found.slice(0, 25).map((entry) => `- ${guestLabel(entry.member.member_id, new Map([[entry.member.member_id, entry]]), profilesById, options.refs)}`),
         ...(found.length > 25 ? [`and ${found.length - 25} more.`] : []),
@@ -467,7 +528,7 @@ function resolveMember(
       ].join("\n")
     };
   }
-  return { member: found[0]! };
+  return { member: found[0]!, caution };
 }
 
 function balancesByUnit(entry: OrderMember): Map<string, { available: number; reserved: number }> {
@@ -491,9 +552,11 @@ export function explainOrder(
   const eligibleChannels = earning.eligible_channels ?? activeProgram?.earning_policy?.eligible_channels;
   const minSpendMinor = earning.minimum_eligible_spend?.amount ?? activeProgram?.earning_policy?.minimum_eligible_spend_minor_units;
   const minSpendCurrency = earning.minimum_eligible_spend?.currency ?? currency;
-  const membershipPolicy = snapshot.program.metadata?.membership
-    ?? snapshot.program.metadata?.membership_policy
-    ?? activeProgram?.membership_policy;
+  // active_program is authoritative: if present without membership_policy, no plans exist (fail closed).
+  // Only fall back to program.metadata when active_program is absent.
+  const membershipPolicy = activeProgram
+    ? (activeProgram.membership_policy ?? { plans: [] })
+    : (snapshot.program.metadata?.membership ?? snapshot.program.metadata?.membership_policy);
   const exclusions = earning.exclusions ?? (activeProgram?.earning_policy ? {
     product_ids: activeProgram.earning_policy.excluded_product_ids,
     category_ids: activeProgram.earning_policy.excluded_category_ids,
@@ -504,9 +567,22 @@ export function explainOrder(
   const lines: string[] = [
     GUEST_TEXT_NOTICE,
     `Order explanation for ${snapshot.program.name} (as of ${snapshot.generated_at}, read-only):`,
-    `Order total: ${currency ? formatMoney(input.order_total_minor_units, currency) : `${input.order_total_minor_units} minor units (currency not available in this snapshot)`} | Channel: ${input.channel}`,
+    `Eligible spend: ${currency ? formatMoney(input.eligible_spend_minor_units, currency) : `${input.eligible_spend_minor_units} minor units (currency not available in this snapshot)`} (after discounts, before tax, tip, service charges, and excluded items) | Channel: ${input.channel}`,
     ""
   ];
+
+  // Resolve guest first so suspended/closed accounts mirror engine.evaluate() (member_not_active).
+  let selectedMember: OrderMember | undefined;
+  let guestCaution: string[] = [];
+  if (input.guest !== undefined) {
+    const resolved = resolveMember(snapshot, input.guest, options);
+    if (!resolved.member) {
+      lines.push(resolved.message ?? "No guest matches.");
+      return lines.join("\n");
+    }
+    selectedMember = resolved.member;
+    guestCaution = resolved.caution;
+  }
 
   // 1. Earning eligibility checks
   let channelPasses: boolean | undefined;
@@ -525,8 +601,8 @@ export function explainOrder(
   if (minSpendMinor === undefined) {
     lines.push("Minimum spend check: not available in this snapshot.");
   } else {
-    minSpendPasses = input.order_total_minor_units >= minSpendMinor;
-    const orderDisplay = minSpendCurrency ? formatMoney(input.order_total_minor_units, minSpendCurrency) : `${input.order_total_minor_units} minor units`;
+    minSpendPasses = input.eligible_spend_minor_units >= minSpendMinor;
+    const orderDisplay = minSpendCurrency ? formatMoney(input.eligible_spend_minor_units, minSpendCurrency) : `${input.eligible_spend_minor_units} minor units`;
     const minDisplay = minSpendCurrency ? formatMoney(minSpendMinor, minSpendCurrency) : `${minSpendMinor} minor units`;
     lines.push(
       minSpendPasses
@@ -535,7 +611,9 @@ export function explainOrder(
     );
   }
 
-  if (channelPasses === false || minSpendPasses === false) {
+  if (selectedMember && selectedMember.member.status !== "active") {
+    lines.push(`Estimated accrual: 0 ${earning.rate.unit} (rejected: member_not_active — account is ${inert(selectedMember.member.status)}).`);
+  } else if (channelPasses === false || minSpendPasses === false) {
     lines.push(`Estimated accrual: 0 ${earning.rate.unit} (order did not pass earning eligibility checks).`);
   } else if (channelPasses === undefined || minSpendPasses === undefined) {
     lines.push("Estimated accrual: not available in this snapshot (missing channel or minimum spend rules).");
@@ -554,7 +632,7 @@ export function explainOrder(
       lines.push("Estimated accrual: not available in this snapshot (missing earning rate details).");
     } else {
       const estimates = rules.map((rule) => {
-        const estimated = estimateUnitAmount(rule.unit, input.order_total_minor_units, rule.amount, rule.spend?.amount, rule.mode);
+        const estimated = estimateUnitAmount(rule.unit, input.eligible_spend_minor_units, rule.amount, rule.spend?.amount, rule.mode);
         return estimated === undefined ? `${rule.unit} (rate details missing)` : amountOf(estimated, rule.unit);
       });
       lines.push(`Estimated accrual: ${estimates.join(", ")} (before any line-item exclusions or tier/membership multipliers).`);
@@ -573,23 +651,17 @@ export function explainOrder(
     lines.push("Note: Program defines line-item exclusions, which cannot be checked without order line items.");
   }
 
-  // 2. Optional guest lookup
-  let selectedMember: OrderMember | undefined;
+  // 2. Guest details, reservations, and unheld unused issued rewards
   const membersById = new Map(snapshot.members.map((entry) => [entry.member.member_id, entry]));
   const profilesById = new Map(snapshot.customer_data.profiles.map((profile) => [profile.member_id, profile]));
   const rewardNames = new Map(snapshot.program.rewards.map(({ reward_id, name }) => [reward_id, name]));
   const activeReservations = [];
+  const heldIssuedRewardIds = new Set<string>();
   const unusedIssued = [];
   const unusedByRewardId = new Map<string, number>();
 
   lines.push("");
-  if (input.guest !== undefined) {
-    const resolved = resolveMember(snapshot, input.guest, options);
-    if (!resolved.member) {
-      lines.push(resolved.message ?? "No guest matches.");
-      return lines.join("\n");
-    }
-    selectedMember = resolved.member;
+  if (selectedMember) {
     const memberId = selectedMember.member.member_id;
     const balanceMap = balancesByUnit(selectedMember);
     const balanceSummary = [...balanceMap.entries()]
@@ -599,18 +671,25 @@ export function explainOrder(
       .join(", ");
 
     for (const reservation of snapshot.reservations) {
-      if (reservation.member_id === memberId && reservation.status === "reserved" && Date.parse(reservation.expires_at) > now) {
-        activeReservations.push(reservation);
+      if (reservation.status === "reserved" && Date.parse(reservation.expires_at) > now) {
+        if (reservation.issued_reward_id) heldIssuedRewardIds.add(reservation.issued_reward_id);
+        if (reservation.member_id === memberId) activeReservations.push(reservation);
       }
     }
     for (const issued of snapshot.issued_rewards) {
-      if (issued.member_id === memberId && issued.status === "issued" && (!issued.expires_at || Date.parse(issued.expires_at) > now)) {
+      if (
+        issued.member_id === memberId &&
+        issued.status === "issued" &&
+        (!issued.expires_at || Date.parse(issued.expires_at) > now) &&
+        !(issued.issued_reward_id && heldIssuedRewardIds.has(issued.issued_reward_id))
+      ) {
         unusedIssued.push(issued);
         unusedByRewardId.set(issued.reward_id, (unusedByRewardId.get(issued.reward_id) ?? 0) + 1);
       }
     }
 
     lines.push(
+      ...guestCaution,
       `Guest: ${guestLabel(memberId, membersById, profilesById, options.refs)} | Account status: ${inert(selectedMember.member.status)}`,
       `Balances: ${balanceSummary}`,
       activeReservations.length > 0
@@ -641,7 +720,7 @@ export function explainOrder(
   // 4. Evaluate each reward (note: in OpenRegulars, channel and min spend apply to earning, not redeeming)
   lines.push(
     "",
-    "Note: Eligible channels and minimum spend govern earning; reward redemption checks account status, availability window, membership requirement, and balance (unless covered by an unused issued reward).",
+    "Note: Eligible channels and minimum spend govern earning; reward redemption checks account status, availability window, membership requirement, and balance (unless covered by an unheld unused issued reward).",
     `Rewards (${rewards.length}):`
   );
 
@@ -655,17 +734,19 @@ export function explainOrder(
     const membership = selectedMember?.member.attributes?.membership;
     if (!membership || membership.status !== "active" || !membership.plan_id || !membership.valid_until) return undefined;
     if (Date.parse(membership.valid_until) <= now) return undefined;
-    if (!membershipPolicy) return { planId: membership.plan_id, verified: false };
+    if (!membershipPolicy) return undefined;
     const matched = membershipPolicy.plans.find((plan) => plan.plan_id === membership.plan_id);
-    return matched ? { planId: matched.plan_id, verified: true } : undefined;
+    return matched ? { planId: matched.plan_id } : undefined;
   })();
 
   for (const reward of rewards) {
     const failures: string[] = [];
+    const unknowns: string[] = [];
+    const notChecked: string[] = [];
     const notes: string[] = [];
 
     if (selectedMember && selectedMember.member.status !== "active") {
-      failures.push(`account_${selectedMember.member.status} (account must be active to redeem)`);
+      failures.push(`account_${inert(selectedMember.member.status)} (account must be active to redeem)`);
     }
 
     if (reward.available_from && now < Date.parse(reward.available_from)) {
@@ -684,12 +765,12 @@ export function explainOrder(
     const requiredPlans = reward.metadata?.membership_plan_ids;
     if (selectedMember && Array.isArray(requiredPlans) && requiredPlans.length > 0 && !hasIssuedReward) {
       if (!membershipPolicy) {
-        notes.push("membership policy not available in this snapshot");
-      } else if (!activeMembership || !activeMembership.verified || !requiredPlans.includes(activeMembership.planId)) {
+        unknowns.push("membership policy not available in this snapshot");
+      } else if (!activeMembership || !requiredPlans.includes(activeMembership.planId)) {
         failures.push(`membership_required (requires active plan: ${requiredPlans.map(inert).join(" or ")})`);
       }
     } else if (!selectedMember && Array.isArray(requiredPlans) && requiredPlans.length > 0) {
-      notes.push(`requires active membership plan: ${requiredPlans.map(inert).join(" or ")}`);
+      notChecked.push(`membership not checked (requires active plan: ${requiredPlans.map(inert).join(" or ")})`);
     }
 
     if (selectedMember && memberBalances) {
@@ -703,11 +784,17 @@ export function explainOrder(
         notes.push(`balance ${amountOf(balance, reward.cost.unit)} covers cost ${amountOf(reward.cost.amount, reward.cost.unit)}`);
       }
     } else {
-      notes.push(`cost ${amountOf(reward.cost.amount, reward.cost.unit)}`);
+      notChecked.push(`account status and balance not checked; cost ${amountOf(reward.cost.amount, reward.cost.unit)}`);
     }
 
-    const status = failures.length === 0 ? "PASS" : "FAIL";
-    const suffix = [...failures, ...notes].join("; ");
+    const status = failures.length > 0
+      ? "FAIL"
+      : unknowns.length > 0
+        ? "UNKNOWN"
+        : notChecked.length > 0
+          ? "NOT CHECKED"
+          : "PASS";
+    const suffix = [...failures, ...unknowns, ...notChecked, ...notes].join("; ");
     lines.push(`- ${reward.name}: ${status}${suffix ? ` (${suffix})` : ""}`);
   }
 
@@ -741,7 +828,7 @@ export function registerOrderTools(
       description:
         "Explain why a candidate order earns points or why each reward passes or fails against the live program rules (channel, minimum spend, availability window, membership requirement, and optional guest balance/reservations/issued rewards). Read-only. Never mutates state.",
       inputSchema: z.object({
-        order_total_minor_units: z.number().int().min(0).describe("Order total in minor units (for example, 1200 = $12.00 USD)"),
+        eligible_spend_minor_units: z.number().int().min(0).describe("Eligible spend in minor units after discounts and before tax, tip, service charges, and excluded items (for example, 1200 = $12.00 USD)"),
         channel: z.enum(ORDER_CHANNELS).describe("Order channel, for example counter, web, mobile, pickup, delivery, or third_party"),
         guest: z.string().max(200).optional().describe("Optional guest session reference or first name to check balance, reservations, and issued rewards"),
         reward_name: z.string().max(200).optional().describe("Optional reward name or reward ID to explain")

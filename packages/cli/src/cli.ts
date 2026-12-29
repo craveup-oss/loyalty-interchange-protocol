@@ -59,7 +59,7 @@ function positiveCount(value: string): number {
 const program = new Command()
   .name("lip")
   .description("Build, validate, and test OpenRegulars integrations")
-  .version("0.4.1")
+  .version("0.4.2")
   .configureOutput({
     // What was typed after a mistyped option, or as an extra argument, can be a key.
     outputError: (message, write) => write(message

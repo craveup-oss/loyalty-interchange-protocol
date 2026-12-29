@@ -382,8 +382,7 @@ Set `LIP_MCP_READ_ONLY=true` to hide every tool that writes. Today those are
 do not know this setting or the guest tools, and the seven newer tools
 (`lip_list_issued_rewards`, `lip_preview_gift_payload`, `lip_order_ledger`,
 `lip_explain_order`, `lip_check_account_conflicts`, `lip_list_rewards`, and
-`lip_add_reward_draft`) require a release newer than 0.4.1 (or running from
-source). With a `viewer` key, drafting is refused by the server whatever the
+`lip_add_reward_draft`) require 0.4.2 or newer (or running from source). With a `viewer` key, drafting is refused by the server whatever the
 version.
 
 Give the assistant its own key, made in Admin, so you can switch it off without

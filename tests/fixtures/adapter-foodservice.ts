@@ -55,7 +55,7 @@ export const referenceOrderingAdapter: FoodserviceOrderingAdapter<
   SourceAdjustment
 > = {
   name: "reference-ordering-bff",
-  version: "0.4.1",
+  version: "0.4.2",
   capabilities: [
     "modifiers",
     "combos",

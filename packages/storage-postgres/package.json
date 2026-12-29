@@ -1,6 +1,6 @@
 {
   "name": "@loyalty-interchange/storage-postgres",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Normalized PostgreSQL engine storage and coordination for OpenRegulars.",
   "license": "Apache-2.0",
   "repository": {
@@ -38,8 +38,8 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@loyalty-interchange/reference": "0.4.1",
-    "@loyalty-interchange/storage": "0.4.1",
+    "@loyalty-interchange/reference": "0.4.2",
+    "@loyalty-interchange/storage": "0.4.2",
     "pg": "^8.22.0"
   },
   "devDependencies": {

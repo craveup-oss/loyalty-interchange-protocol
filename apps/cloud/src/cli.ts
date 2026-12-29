@@ -2,7 +2,7 @@
 
 import { hostname } from "node:os";
 import { mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { OidcAuthenticator } from "./auth.js";
 import { StripeBillingProvider } from "./billing.js";
 import type { Pool } from "pg";
@@ -500,11 +500,20 @@ const running = await startCloudServer(controlPlane, {
             return { backup_id: backupId, checksum: backup.checksum.value };
           }
           const backupId = input.backup_id;
-          if (!backupId || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,200}$/.test(backupId)) {
-            throw new Error("backup_id is invalid");
+          if (
+            !backupId ||
+            !/^[A-Za-z0-9][A-Za-z0-9_-]{0,200}$/.test(backupId) ||
+            !backupId.startsWith(`${environmentId}-`)
+          ) {
+            throw new Error("backup_id is invalid or does not belong to this environment");
+          }
+          const backupPath = resolve(backupDirectory, `${backupId}.json`);
+          const rel = relative(backupDirectory, backupPath);
+          if (rel.startsWith("..") || rel.includes("/") || rel.includes("\\")) {
+            throw new Error("backup_id resolves outside the backup directory");
           }
           const runtime = await provisioner!.restoreBackup(
-            join(backupDirectory, `${backupId}.json`),
+            backupPath,
             { force: true }
           );
           return { api_url: runtime.api_url, admin_url: runtime.admin_url, backup_id: backupId };

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import {
   createServer,
@@ -11,7 +11,6 @@ import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
 const MAX_BODY_BYTES = 131_072;
 const SESSION_COOKIE = "lip_wallet_session";
 const STATE_COOKIE = "lip_wallet_oauth_state";
-const MAX_PENDING_LOGINS = 1_000;
 const MAX_SESSIONS = 10_000;
 const UPSTREAM_TIMEOUT_MS = 5_000;
 
@@ -23,9 +22,41 @@ interface OidcDiscovery {
 }
 
 interface PendingLogin {
+  state: string;
   verifier: string;
   nonce: string;
   expires_at: number;
+}
+
+function sealPendingLogin(key: Buffer, value: PendingLogin): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
+  return `${iv.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}.${encrypted.toString("base64url")}`;
+}
+
+function unsealPendingLogin(key: Buffer, token: string | undefined): PendingLogin | undefined {
+  if (!token) return undefined;
+  const parts = token.split(".");
+  if (parts.length !== 3) return undefined;
+  try {
+    const [ivB64, tagB64, dataB64] = parts as [string, string, string];
+    const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(ivB64, "base64url"));
+    decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
+    const plaintext = Buffer.concat([decipher.update(Buffer.from(dataB64, "base64url")), decipher.final()]).toString("utf8");
+    const parsed = JSON.parse(plaintext) as Partial<PendingLogin>;
+    if (
+      typeof parsed.state !== "string" ||
+      typeof parsed.verifier !== "string" ||
+      typeof parsed.nonce !== "string" ||
+      typeof parsed.expires_at !== "number"
+    ) {
+      return undefined;
+    }
+    return parsed as PendingLogin;
+  } catch {
+    return undefined;
+  }
 }
 
 interface WalletSession {
@@ -60,7 +91,13 @@ function base64Url(value: Buffer): string {
 function cookie(request: IncomingMessage, name: string): string | undefined {
   for (const entry of request.headers.cookie?.split(";") ?? []) {
     const [key, ...parts] = entry.trim().split("=");
-    if (key === name) return decodeURIComponent(parts.join("="));
+    if (key === name) {
+      try {
+        return decodeURIComponent(parts.join("="));
+      } catch {
+        return undefined;
+      }
+    }
   }
   return undefined;
 }
@@ -168,16 +205,13 @@ export async function startWalletServer(options: WalletServerOptions): Promise<R
     safeServiceUrl(new URL(options.oidcIssuer), "WALLET_OIDC_ISSUER");
   }
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const pending = new Map<string, PendingLogin>();
+  const stateKey = randomBytes(32);
   const sessions = new Map<string, WalletSession>();
   let discoveryCache: OidcDiscovery | undefined;
   let htmlCache: string | undefined;
 
   const pruneExpired = (): void => {
     const now = Date.now();
-    for (const [state, login] of pending) {
-      if (login.expires_at <= now) pending.delete(state);
-    }
     for (const [id, session] of sessions) {
       if (session.expires_at <= now) sessions.delete(id);
     }
@@ -272,16 +306,16 @@ export async function startWalletServer(options: WalletServerOptions): Promise<R
           return;
         }
         const document = await discovery();
-        pruneExpired();
-        if (pending.size >= MAX_PENDING_LOGINS) {
-          sendProblem(response, 503, "login_capacity", "Too many login attempts are pending");
-          return;
-        }
         const state = base64Url(randomBytes(24));
         const nonce = base64Url(randomBytes(24));
         const verifier = base64Url(randomBytes(48));
         const challenge = base64Url(createHash("sha256").update(verifier).digest());
-        pending.set(state, { verifier, nonce, expires_at: Date.now() + 10 * 60_000 });
+        const sealed = sealPendingLogin(stateKey, {
+          state,
+          verifier,
+          nonce,
+          expires_at: Date.now() + 10 * 60_000
+        });
         const authorization = new URL(document.authorization_endpoint);
         authorization.searchParams.set("client_id", options.oidcClientId!);
         authorization.searchParams.set("redirect_uri", new URL("/auth/callback", publicBaseUrl).toString());
@@ -293,7 +327,7 @@ export async function startWalletServer(options: WalletServerOptions): Promise<R
         authorization.searchParams.set("code_challenge_method", "S256");
         response.writeHead(302, {
           location: authorization.toString(),
-          "set-cookie": `${STATE_COOKIE}=${encodeURIComponent(state)}${cookieAttributes(publicBaseUrl.toString())}; Max-Age=600`,
+          "set-cookie": `${STATE_COOKIE}=${sealed}${cookieAttributes(publicBaseUrl.toString())}; Max-Age=600`,
           "cache-control": "no-store"
         });
         response.end();
@@ -303,13 +337,12 @@ export async function startWalletServer(options: WalletServerOptions): Promise<R
       if (method === "GET" && url.pathname === "/auth/callback") {
         const state = url.searchParams.get("state");
         const code = url.searchParams.get("code");
-        const cookieState = cookie(request, STATE_COOKIE);
-        const login = state ? pending.get(state) : undefined;
-        if (!state || !code || !cookieState || state !== cookieState || !login || login.expires_at <= Date.now()) {
+        const login = unsealPendingLogin(stateKey, cookie(request, STATE_COOKIE));
+        if (!state || !code || !login || login.state !== state || login.expires_at <= Date.now()) {
+          response.setHeader("set-cookie", `${STATE_COOKIE}=${cookieAttributes(publicBaseUrl.toString())}; Max-Age=0`);
           sendProblem(response, 400, "invalid_oauth_state", "The login response could not be verified");
           return;
         }
-        pending.delete(state);
         const document = await discovery();
         const tokenBody = new URLSearchParams({
           grant_type: "authorization_code",

@@ -738,6 +738,7 @@ export class PostgresCloudRepository implements CloudRepository {
       api_key_fingerprint?: string;
       status: ProvisioningStatus;
       status_message?: string;
+      allowedStatuses?: ProvisioningStatus[];
     }
   ): Promise<CloudEnvironment> {
     const result = await this.pool.query(`
@@ -749,6 +750,7 @@ export class PostgresCloudRepository implements CloudRepository {
           api_key_fingerprint = $6,
           updated_at = now()
       WHERE environment_id = $1
+        AND ($7::text[] IS NULL OR status = ANY($7::text[]))
       RETURNING *
     `, [
       environmentId,
@@ -756,10 +758,19 @@ export class PostgresCloudRepository implements CloudRepository {
       binding.status_message ?? null,
       binding.api_url,
       binding.admin_url ?? null,
-      binding.api_key_fingerprint ?? null
+      binding.api_key_fingerprint ?? null,
+      binding.allowedStatuses ?? null
     ]);
     const row = result.rows[0];
-    if (!row) throw new Error(`Environment ${environmentId} was not found`);
+    if (!row) {
+      const existing = await this.environmentById(environmentId);
+      if (existing) {
+        throw new CloudRepositoryConflictError(
+          `An environment in status ${existing.status} cannot be attached`
+        );
+      }
+      throw new Error(`Environment ${environmentId} was not found`);
+    }
     return environment(row);
   }
 

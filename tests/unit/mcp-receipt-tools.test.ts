@@ -316,7 +316,7 @@ describe("lip_check_receipt_claim unit behavior", () => {
       opts()
     );
     expect(out).toContain("Verdict: NEEDS VERIFICATION");
-    expect(out).toContain("no accrual entry found");
+    expect(out).toContain("no positive earning delta found");
   });
 
   it("rejects future, expired, and invalid dates, and allows 5-minute clock-skew grace", () => {
@@ -570,6 +570,249 @@ describe("lip_check_receipt_claim unit behavior", () => {
     expect(out).toContain("‹/guest_text›");
     expect(out).toContain("[redacted]");
   });
+
+  it("flags manual credits referencing order_id, summarizes guest manual credits, and explains undetectable unreferenced credits", () => {
+    const snap = baseSnapshot({
+      ledger: [
+        {
+          entry_id: "ent-manual-match",
+          member_id: "maya-chen",
+          operation: "manual",
+          amount: 120,
+          unit: "points",
+          occurred_at: isoOffset(-2 * DAY),
+          adjustment_id: "adj-missed-receipt-1",
+          reason: "Missed purchase credit for order #RCPT−1001"
+        },
+        {
+          entry_id: "ent-manual-other",
+          member_id: "maya-chen",
+          operation: "manual",
+          amount: 50,
+          unit: "points",
+          occurred_at: isoOffset(-1 * DAY),
+          adjustment_id: "adj-goodwill",
+          reason: "Customer apology"
+        }
+      ]
+    });
+
+    const matched = checkReceiptClaim(
+      snap,
+      {
+        order_id: "rcpt-1001",
+        eligible_spend_minor_units: 1200,
+        channel: "counter",
+        occurred_at: isoOffset(-2 * DAY),
+        guest: referenceOf("maya-chen")
+      },
+      opts()
+    );
+    expect(matched).toContain("Verdict: NEEDS VERIFICATION");
+    expect(matched).toContain("ent-manual-match");
+    expect(matched).toContain("adj-missed-receipt-1");
+    expect(matched).not.toContain("Missed purchase credit");
+    expect(matched).toContain("Recent manual credits for guest");
+    expect(matched).toContain("ent-manual-other");
+    expect(matched).not.toContain("Customer apology");
+    expect(matched).toContain("POST /lip/v1/ledger/manual-adjustments");
+    expect(matched).not.toContain("apply any manual adjustment in Admin");
+
+    const pass = checkReceiptClaim(
+      baseSnapshot(),
+      {
+        order_id: "rcpt-clean",
+        eligible_spend_minor_units: 1200,
+        channel: "counter",
+        occurred_at: isoOffset(-2 * DAY)
+      },
+      opts()
+    );
+    expect(pass).toContain("manual credits without an order_id reference cannot be detected");
+    expect(pass).toContain("include the order_id in the manual adjustment reason");
+    expect(pass).toContain("POST /lip/v1/ledger/manual-adjustments");
+  });
+
+  it("does not treat redemption reversals as duplicate earnings and flags positive earning adjustments as duplicate", () => {
+    const redemptionRevSnap = baseSnapshot({
+      reservations: [
+        {
+          reservation_id: "res-rev-1",
+          redemption_id: "red-rev-1",
+          member_id: "maya-chen",
+          reward_id: "free-drip",
+          order_id: "ord-red-rev",
+          status: "reversed",
+          cost: { amount: 100, unit: "points" },
+          created_at: isoOffset(-2 * DAY),
+          expires_at: isoOffset(-1 * DAY),
+          reversed_at: isoOffset(-2 * DAY + 60_000)
+        }
+      ],
+      ledger: [
+        {
+          entry_id: "ent-red-1",
+          member_id: "maya-chen",
+          operation: "redemption",
+          amount: -100,
+          unit: "points",
+          occurred_at: isoOffset(-2 * DAY),
+          order_id: "ord-red-rev",
+          reservation_id: "res-rev-1"
+        },
+        {
+          entry_id: "ent-red-reversal-1",
+          member_id: "maya-chen",
+          operation: "reversal",
+          amount: 100,
+          unit: "points",
+          occurred_at: isoOffset(-2 * DAY + 60_000),
+          order_id: "ord-red-rev",
+          reservation_id: "res-rev-1"
+        }
+      ]
+    });
+
+    const redRevOut = checkReceiptClaim(
+      redemptionRevSnap,
+      {
+        order_id: "ord-red-rev",
+        eligible_spend_minor_units: 1200,
+        channel: "counter",
+        occurred_at: isoOffset(-2 * DAY)
+      },
+      opts()
+    );
+    expect(redRevOut).not.toContain("DUPLICATE — ALREADY POSTED");
+    expect(redRevOut).toContain("Verdict: NEEDS VERIFICATION");
+    expect(redRevOut).toContain("redemption reversals: +100 points");
+
+    const positiveAdjSnap = baseSnapshot({
+      ledger: [
+        {
+          entry_id: "ent-pos-adj-1",
+          member_id: "maya-chen",
+          operation: "adjustment",
+          amount: 125,
+          unit: "points",
+          occurred_at: isoOffset(-1 * DAY),
+          order_id: "ord-pos-adj"
+        }
+      ]
+    });
+
+    const posAdjOut = checkReceiptClaim(
+      positiveAdjSnap,
+      {
+        order_id: "ord-pos-adj",
+        eligible_spend_minor_units: 1250,
+        channel: "counter",
+        occurred_at: isoOffset(-1 * DAY)
+      },
+      opts()
+    );
+    expect(posAdjOut).toContain("Verdict: DUPLICATE — ALREADY POSTED");
+    expect(posAdjOut).toContain("DO NOT CREDIT — already posted");
+  });
+
+  it("flags near-identical order IDs ignoring case, Unicode/ASCII dashes, spaces, and leading #", () => {
+    const snap = baseSnapshot({
+      ledger: [
+        {
+          entry_id: "ent-near-1",
+          member_id: "maya-chen",
+          operation: "accrual",
+          amount: 100,
+          unit: "points",
+          occurred_at: isoOffset(-2 * DAY),
+          order_id: "#RCPT\u22121001"
+        }
+      ]
+    });
+
+    const out = checkReceiptClaim(
+      snap,
+      {
+        order_id: "rcpt 1001",
+        eligible_spend_minor_units: 1000,
+        channel: "counter",
+        occurred_at: isoOffset(-2 * DAY)
+      },
+      opts()
+    );
+    expect(out).toContain("Verdict: NEEDS VERIFICATION");
+    expect(out).toContain("near-identical order_id already exists");
+    expect(out).toContain("#RCPT-1001");
+  });
+
+  it("normalizes U+2212, redacts invalid occurred_at echo, rejects out-of-range offsets, and handles date-only UTC note", () => {
+    const badOffset = checkReceiptClaim(
+      baseSnapshot(),
+      {
+        order_id: "rcpt-bad-tz",
+        eligible_spend_minor_units: 1000,
+        channel: "counter",
+        occurred_at: "2026-06-15T12:00:00+15:00"
+      },
+      opts()
+    );
+    expect(badOffset).toContain("Verdict: REJECTED (invalid_occurred_at)");
+
+    const badOffsetWest = checkReceiptClaim(
+      baseSnapshot(),
+      {
+        order_id: "rcpt-bad-tz-w",
+        eligible_spend_minor_units: 1000,
+        channel: "counter",
+        occurred_at: "2026-06-15T12:00:00-13:00"
+      },
+      opts()
+    );
+    expect(badOffsetWest).toContain("Verdict: REJECTED (invalid_occurred_at)");
+
+    const redactedBadDate = checkReceiptClaim(
+      baseSnapshot(),
+      {
+        order_id: "rcpt-bad-date-pii",
+        eligible_spend_minor_units: 1000,
+        channel: "counter",
+        occurred_at: `bad-${PHONE_ID}\u2212x`
+      },
+      opts()
+    );
+    expect(redactedBadDate).toContain("Verdict: REJECTED (invalid_occurred_at)");
+    expect(redactedBadDate).not.toContain(PHONE_ID);
+    expect(redactedBadDate).not.toContain("\u2212");
+    expect(redactedBadDate).toContain("[redacted]-x");
+
+    // Date-only receipt evaluated at midnight UTC with ±1 day note
+    const dateOnly = checkReceiptClaim(
+      baseSnapshot(),
+      {
+        order_id: "rcpt-date-only",
+        eligible_spend_minor_units: 1000,
+        channel: "counter",
+        occurred_at: "2026-06-14"
+      },
+      opts()
+    );
+    expect(dateOnly).toContain("midnight UTC");
+    expect(dateOnly).toContain("±1 day");
+
+    // Date-only "tomorrow" within UTC+14 east-of-UTC window -> NEEDS VERIFICATION, not hard reject
+    const dateOnlyEast = checkReceiptClaim(
+      baseSnapshot({ generated_at: "2026-06-15T20:00:00.000Z" }),
+      {
+        order_id: "rcpt-date-east",
+        eligible_spend_minor_units: 1000,
+        channel: "counter",
+        occurred_at: "2026-06-16"
+      },
+      opts()
+    );
+    expect(dateOnlyEast).toContain("Verdict: NEEDS VERIFICATION");
+    expect(dateOnlyEast).toContain("east of UTC");
+  });
 });
 
 describe("lip_summarize_unlinked_orders unit behavior", () => {
@@ -690,6 +933,62 @@ describe("lip_summarize_unlinked_orders unit behavior", () => {
     expect(filtered).toContain("rev-order-02");
     expect(filtered).not.toContain("rev-order-01");
     expect(filtered).not.toContain("rev-order-12");
+  });
+
+  it("uses reference-only disambiguation for ambiguous guest filters without leaking first names", () => {
+    const out = summarizeUnlinkedOrders(baseSnapshot(), { days: 30, guest: "Maya" }, opts());
+    expect(out).toContain("2 guests match");
+    expect(out).toContain(`reference ${referenceOf("maya-chen")}`);
+    expect(out).toContain(`reference ${referenceOf("maya-patel")}`);
+    expect(out).not.toContain("Maya");
+    expect(out).not.toContain("<guest_text>Maya</guest_text>");
+    expect(out).not.toContain("maya-chen");
+    expect(out).not.toContain("maya-patel");
+  });
+
+  it("includes linked parent accruals when only a child adjustment carries order_id", () => {
+    const snap = baseSnapshot({
+      ledger: [
+        {
+          entry_id: "ent-parent-no-order",
+          member_id: "maya-chen",
+          operation: "accrual",
+          amount: 100,
+          unit: "points",
+          occurred_at: isoOffset(-2 * DAY)
+        },
+        {
+          entry_id: "ent-child-with-order",
+          member_id: "maya-chen",
+          operation: "adjustment",
+          amount: -100,
+          unit: "points",
+          occurred_at: isoOffset(-1 * DAY),
+          related_entry_id: "ent-parent-no-order",
+          order_id: "ord-child-linked"
+        }
+      ],
+      reservations: [
+        {
+          reservation_id: "res-child-linked",
+          redemption_id: "red-child-linked",
+          member_id: "maya-chen",
+          reward_id: "free-drip",
+          order_id: "ord-child-linked",
+          status: "reserved",
+          cost: { amount: 100, unit: "points" },
+          created_at: isoOffset(-2 * DAY),
+          expires_at: isoOffset(2 * DAY)
+        }
+      ]
+    });
+
+    const out = summarizeUnlinkedOrders(snap, { days: 30 }, opts());
+    expect(out).toContain("ord-child-linked");
+    expect(out).toContain("net delta: 0 points");
+    expect(out).toContain("1 adjustment, 1 accrual");
+    // Because the parent accrual is linked to ord-child-linked, the reservation has a matching accrual.
+    expect(out).not.toContain("res-child-linked");
   });
 });
 

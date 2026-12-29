@@ -4,13 +4,15 @@ import { amountOf } from "./guest-rules.js";
 import { GUEST_TEXT_NOTICE, inert } from "./guest-text.js";
 import {
   ORDER_CHANNELS,
+  buildActivityIndex,
+  collectOrderActivity,
   estimateUnitAmount,
+  findNearOrderIds,
   formatDeltas,
   formatMoney,
   guestLabel,
   isErased,
   knownMemberIdsOf,
-  matchOrderActivity,
   normalizeForInert,
   redactMemberIds,
   resolveMember,
@@ -24,16 +26,19 @@ import { plainText } from "./plain-text.js";
 
 const DAY_MS = 86_400_000;
 const CLOCK_SKEW_MS = 5 * 60_000;
+const EAST_OF_UTC_MS = 14 * 60 * 60_000;
 const DEFAULT_MAX_AGE_DAYS = 30;
 const DEFAULT_LOOKBACK_DAYS = 30;
 const MAX_ANOMALY_ORDERS = 25;
+const MAX_MANUAL_CREDITS_SHOWN = 5;
 
 const ISO_DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/i;
 
 const READ_ONLY_REMINDER =
   "Read-only check: no points were credited and nothing was modified. " +
-  "Staff must verify the physical or POS receipt and apply any manual adjustment in Admin.";
+  "There is no manual-adjustment form in Admin UI today; after verifying the physical or POS receipt, " +
+  "apply any manual adjustment via POST /lip/v1/ledger/manual-adjustments and include the order_id in the reason.";
 
 const count = (amount: number, one: string, many: string) =>
   `${new Intl.NumberFormat("en-US").format(amount)} ${amount === 1 ? one : many}`;
@@ -92,15 +97,38 @@ function parseStrictIsoDate(value: string): ParsedIsoDate | undefined {
     if (!validCalendarDate(year, month, day)) return undefined;
     if (hour > 23 || minute > 59 || second > 59) return undefined;
     if (tz!.toUpperCase() !== "Z") {
+      const sign = tz!.slice(0, 1) === "-" ? -1 : 1;
       const tzh = Number(tz!.slice(1, 3));
       const tzm = Number(tz!.slice(4, 6));
       if (tzh > 23 || tzm > 59) return undefined;
+      const offsetMinutes = sign * (tzh * 60 + tzm);
+      if (offsetMinutes < -12 * 60 || offsetMinutes > 14 * 60) return undefined;
     }
     const ms = Date.parse(trimmed);
     if (!Number.isFinite(ms)) return undefined;
     return { ms, dateOnly: false, normalized: new Date(ms).toISOString() };
   }
   return undefined;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizeForOrderScan(value: string): string {
+  return plainText(value)
+    .replace(/[\p{Pd}\u2212]/gu, "-")
+    .replace(/[\s-]+/g, "-")
+    .toLowerCase();
+}
+
+function buildOrderReferenceRegex(orderId: string): RegExp | undefined {
+  const core = normalizeForOrderScan(orderId).replace(/^#-?/, "").replace(/-$/, "");
+  if (!core) return undefined;
+  const parts = core.split("-").filter(Boolean);
+  if (parts.length === 0) return undefined;
+  const pattern = parts.map(escapeRegExp).join("-?");
+  return new RegExp(`(?:^|[^a-z0-9])#?${pattern}(?=$|[^a-z0-9])`, "i");
 }
 
 function makeSafeId(snapshot: OrderSnapshot): (value: string) => string {
@@ -118,6 +146,26 @@ function hasPositiveDelta(totals: Map<string, bigint>): boolean {
 function formatAgeDays(ms: number): string {
   const days = ms / DAY_MS;
   return days < 1 ? "< 1 day" : `${Math.floor(days)} day${Math.floor(days) === 1 ? "" : "s"}`;
+}
+
+function isRedemptionReversal(
+  entry: OrderSnapshot["ledger"][number],
+  entryById: Map<string, OrderSnapshot["ledger"][number]>
+): boolean {
+  if (entry.operation !== "reversal") return false;
+  if (entry.reservation_id !== undefined) return true;
+  if (entry.classification?.toLowerCase().includes("redemption")) return true;
+  const visited = new Set<string>();
+  let current: OrderSnapshot["ledger"][number] | undefined = entry;
+  while (current && !visited.has(current.entry_id)) {
+    visited.add(current.entry_id);
+    if (!current.related_entry_id) break;
+    const parent = entryById.get(current.related_entry_id);
+    if (!parent) break;
+    if (parent.operation === "redemption") return true;
+    current = parent;
+  }
+  return false;
 }
 
 /** Read-only validator for a candidate missed-purchase receipt claim. */
@@ -157,87 +205,152 @@ export function checkReceiptClaim(
 
   if (!wantedOrderId) rejections.push("empty_order_id");
 
-  // 1. Duplicate check (exact order_id + linked related_entry_id / reservation_id chains)
+  // 1. Duplicate check (exact order_id, linked chains, near-identical IDs, and manual credit references)
+  const index = buildActivityIndex(snapshot);
   const membersById = new Map(snapshot.members.map((entry) => [entry.member.member_id, entry]));
   const profilesById = new Map(snapshot.customer_data.profiles.map((profile) => [profile.member_id, profile]));
-  const matched = wantedOrderId ? matchOrderActivity(snapshot, wantedOrderId) : { entries: [], reservations: [] };
-  const duplicateLines: string[] = [];
+  const matched = wantedOrderId ? collectOrderActivity(index, wantedOrderId) : { entries: [], reservations: [] };
+  const nearOrderIds = wantedOrderId ? findNearOrderIds(index, wantedOrderId) : [];
+  const orderRefRegex = wantedOrderId ? buildOrderReferenceRegex(wantedOrderId) : undefined;
+  const matchedManuals: Array<{ entry: OrderSnapshot["ledger"][number]; matchedIn: string[] }> = [];
+  if (orderRefRegex) {
+    const matchedIds = new Set(matched.entries.map((entry) => entry.entry_id));
+    for (const entry of snapshot.ledger) {
+      if (entry.operation !== "manual" || matchedIds.has(entry.entry_id)) continue;
+      const matchedIn: string[] = [];
+      if (entry.adjustment_id && orderRefRegex.test(normalizeForOrderScan(entry.adjustment_id))) {
+        matchedIn.push("adjustment_id");
+      }
+      if (entry.reason && orderRefRegex.test(normalizeForOrderScan(entry.reason))) {
+        matchedIn.push("reason");
+      }
+      if (matchedIn.length > 0) matchedManuals.push({ entry, matchedIn });
+    }
+  }
 
+  const duplicateLines: string[] = [];
   if (!wantedOrderId) {
     duplicateLines.push("Duplicate check: SKIPPED (empty order_id).");
-  } else if (matched.entries.length === 0 && matched.reservations.length === 0) {
-    duplicateLines.push(`Duplicate check: PASS (no existing ledger entries or reservations match order ${displayOrderId}).`);
+  } else if (matched.entries.length === 0 && matched.reservations.length === 0 && nearOrderIds.length === 0 && matchedManuals.length === 0) {
+    duplicateLines.push(
+      `Duplicate check: PASS (no existing ledger entries, reservations, near-identical order IDs, or referencing manual credits match order ${displayOrderId}). ` +
+      "Note: manual credits without an order_id reference cannot be detected automatically — include the order_id in the manual adjustment reason."
+    );
   } else {
-    const accrualEntries = matched.entries.filter((entry) => entry.operation === "accrual");
-    const reversalEntries = matched.entries.filter((entry) => entry.operation === "reversal");
-    const adjustmentEntries = matched.entries.filter((entry) => entry.operation === "adjustment");
-    const redemptionEntries = matched.entries.filter((entry) => entry.operation === "redemption");
-    const reversedReservations = matched.reservations.filter((reservation) => reservation.status === "reversed");
-    const allDeltas = unitDeltas(matched.entries, defaultUnit);
-    const earnedDeltas = unitDeltas([...accrualEntries, ...adjustmentEntries, ...reversalEntries], defaultUnit);
-    const locationsSeen = [...new Set(matched.entries.map((entry) => entry.location_id).filter((id): id is string => Boolean(id)))];
-    const safeLocations = locationsSeen.map((id) => safeId(id));
+    if (matched.entries.length > 0 || matched.reservations.length > 0) {
+      const accrualEntries = matched.entries.filter((entry) => entry.operation === "accrual");
+      const adjustmentEntries = matched.entries.filter((entry) => entry.operation === "adjustment");
+      const redemptionEntries = matched.entries.filter((entry) => entry.operation === "redemption");
+      const redemptionReversalEntries = matched.entries.filter((entry) => isRedemptionReversal(entry, index.entryById));
+      const earningReversalEntries = matched.entries.filter(
+        (entry) => entry.operation === "reversal" && !isRedemptionReversal(entry, index.entryById)
+      );
+      const reversedReservations = matched.reservations.filter((reservation) => reservation.status === "reversed");
+      const earnedEntries = [...accrualEntries, ...adjustmentEntries, ...earningReversalEntries];
+      const allDeltas = unitDeltas(matched.entries, defaultUnit);
+      const earnedDeltas = unitDeltas(earnedEntries, defaultUnit);
+      const locationsSeen = [...new Set(matched.entries.map((entry) => entry.location_id).filter((id): id is string => Boolean(id)))];
+      const safeLocations = locationsSeen.map((id) => safeId(id));
 
-    const summaryParts = [
-      count(matched.entries.length, "ledger entry", "ledger entries"),
-      count(matched.reservations.length, "reservation", "reservations"),
-      `net delta ${formatDeltas(allDeltas)}`
-    ];
-    if (reversalEntries.length > 0 || reversedReservations.length > 0) {
-      summaryParts.push(`reversals: ${count(reversalEntries.length, "entry", "entries")}, ${count(reversedReservations.length, "reversed reservation", "reversed reservations")}`);
-    }
-    if (adjustmentEntries.length > 0) {
-      summaryParts.push(`adjustments: ${count(adjustmentEntries.length, "entry", "entries")} (${formatDeltas(unitDeltas(adjustmentEntries, defaultUnit))})`);
-    }
-    if (redemptionEntries.length > 0) {
-      summaryParts.push(`redemptions: ${count(redemptionEntries.length, "entry", "entries")} (${formatDeltas(unitDeltas(redemptionEntries, defaultUnit))})`);
-    }
-    if (accrualEntries.length > 0) {
-      summaryParts.push(`accruals: ${formatDeltas(unitDeltas(accrualEntries, defaultUnit))}`);
-    }
-    if (locationsSeen.length > 0) {
-      if (wantedLocationId) {
-        const matchesLoc = locationsSeen.includes(wantedLocationId);
-        summaryParts.push(
-          matchesLoc
-            ? `recorded location matches ${safeId(wantedLocationId)}`
-            : `recorded location (${safeLocations.join(", ")}) differs from claimed location (${safeId(wantedLocationId)})`
+      const summaryParts = [
+        count(matched.entries.length, "ledger entry", "ledger entries"),
+        count(matched.reservations.length, "reservation", "reservations"),
+        `net delta ${formatDeltas(allDeltas)}`
+      ];
+      if (earningReversalEntries.length > 0 || reversedReservations.length > 0) {
+        summaryParts.push(`reversals: ${count(earningReversalEntries.length, "entry", "entries")}, ${count(reversedReservations.length, "reversed reservation", "reversed reservations")}`);
+      }
+      if (redemptionReversalEntries.length > 0) {
+        summaryParts.push(`redemption reversals: ${formatDeltas(unitDeltas(redemptionReversalEntries, defaultUnit))}`);
+      }
+      if (adjustmentEntries.length > 0) {
+        summaryParts.push(`adjustments: ${count(adjustmentEntries.length, "entry", "entries")} (${formatDeltas(unitDeltas(adjustmentEntries, defaultUnit))})`);
+      }
+      if (redemptionEntries.length > 0) {
+        summaryParts.push(`redemptions: ${count(redemptionEntries.length, "entry", "entries")} (${formatDeltas(unitDeltas(redemptionEntries, defaultUnit))})`);
+      }
+      if (accrualEntries.length > 0) {
+        summaryParts.push(`accruals: ${formatDeltas(unitDeltas(accrualEntries, defaultUnit))}`);
+      }
+      if (locationsSeen.length > 0) {
+        if (wantedLocationId) {
+          const matchesLoc = locationsSeen.includes(wantedLocationId);
+          summaryParts.push(
+            matchesLoc
+              ? `recorded location matches ${safeId(wantedLocationId)}`
+              : `recorded location (${safeLocations.join(", ")}) differs from claimed location (${safeId(wantedLocationId)})`
+          );
+        } else {
+          summaryParts.push(`recorded location: ${safeLocations.join(", ")}`);
+        }
+      }
+
+      if (hasPositiveDelta(earnedDeltas)) {
+        alreadyPosted = true;
+        duplicateLines.push(
+          `Duplicate check: FAIL — DO NOT CREDIT — already posted (${summaryParts.join("; ")}).`
+        );
+      } else if (earnedEntries.length > 0) {
+        verifications.push("existing accrual or earning adjustment was reversed or adjusted to zero/negative");
+        duplicateLines.push(
+          `Duplicate check: NEEDS VERIFICATION (order ${displayOrderId} already has earning activity that was reversed/adjusted; verify reason before issuing any credit — ${summaryParts.join("; ")}).`
         );
       } else {
-        summaryParts.push(`recorded location: ${safeLocations.join(", ")}`);
+        verifications.push("existing redemption or reservation on order_id without earning delta");
+        duplicateLines.push(
+          `Duplicate check: NEEDS VERIFICATION (no positive earning delta found, but order ${displayOrderId} already has redemption/reservation activity — ${summaryParts.join("; ")}).`
+        );
+      }
+
+      for (const entry of matched.entries.slice(0, 10)) {
+        const unit = entry.unit ?? defaultUnit;
+        const entryParts = [
+          safeId(entry.entry_id),
+          `operation: ${inert(entry.operation)}`,
+          `amount: ${formatDeltas(unitDeltas([entry], unit))}`,
+          `occurred_at: ${entry.occurred_at}`,
+          ...(entry.location_id ? [`location: ${safeId(entry.location_id)}`] : [])
+        ];
+        duplicateLines.push(`  - ${entryParts.join(" | ")}`);
+      }
+      if (matched.entries.length > 10) {
+        duplicateLines.push(`  - and ${matched.entries.length - 10} more ledger entries.`);
+      }
+    } else {
+      duplicateLines.push(`Duplicate check: NEEDS VERIFICATION (no exact order_id match for ${displayOrderId}; review related matches below).`);
+    }
+
+    if (nearOrderIds.length > 0) {
+      verifications.push("near-identical order_id already exists");
+      duplicateLines.push(`Near-identical order IDs (${nearOrderIds.length}):`);
+      for (const candidate of nearOrderIds.slice(0, 10)) {
+        const activity = collectOrderActivity(index, candidate);
+        duplicateLines.push(
+          `  - ${safeId(candidate)} | ${count(activity.entries.length, "entry", "entries")}, ${count(activity.reservations.length, "reservation", "reservations")} | net delta: ${formatDeltas(unitDeltas(activity.entries, defaultUnit))} (inspect with lip_order_ledger)`
+        );
+      }
+      if (nearOrderIds.length > 10) {
+        duplicateLines.push(`  - and ${nearOrderIds.length - 10} more near-identical order IDs.`);
       }
     }
 
-    if (accrualEntries.length > 0 && hasPositiveDelta(earnedDeltas)) {
-      alreadyPosted = true;
-      duplicateLines.push(
-        `Duplicate check: FAIL — DO NOT CREDIT — already posted (${summaryParts.join("; ")}).`
-      );
-    } else if (accrualEntries.length > 0) {
-      verifications.push("existing accrual was reversed or adjusted to zero/negative");
-      duplicateLines.push(
-        `Duplicate check: NEEDS VERIFICATION (order ${displayOrderId} already has an accrual that was reversed/adjusted; verify reason in Admin before issuing any credit — ${summaryParts.join("; ")}).`
-      );
-    } else {
-      verifications.push("existing redemption or reservation on order_id without accrual");
-      duplicateLines.push(
-        `Duplicate check: NEEDS VERIFICATION (no accrual entry found, but order ${displayOrderId} already has activity — ${summaryParts.join("; ")}).`
-      );
-    }
-
-    for (const entry of matched.entries.slice(0, 10)) {
-      const unit = entry.unit ?? defaultUnit;
-      const entryParts = [
-        safeId(entry.entry_id),
-        `operation: ${inert(entry.operation)}`,
-        `amount: ${formatDeltas(unitDeltas([entry], unit))}`,
-        `occurred_at: ${entry.occurred_at}`,
-        ...(entry.location_id ? [`location: ${safeId(entry.location_id)}`] : [])
-      ];
-      duplicateLines.push(`  - ${entryParts.join(" | ")}`);
-    }
-    if (matched.entries.length > 10) {
-      duplicateLines.push(`  - and ${matched.entries.length - 10} more ledger entries.`);
+    if (matchedManuals.length > 0) {
+      verifications.push("matching manual credit references this order_id");
+      duplicateLines.push(`Manual credits referencing ${displayOrderId} (${matchedManuals.length}):`);
+      for (const { entry, matchedIn } of matchedManuals.slice(0, 10)) {
+        const unit = entry.unit ?? defaultUnit;
+        const parts = [
+          safeId(entry.entry_id),
+          ...(entry.adjustment_id ? [`adjustment_id: ${safeId(entry.adjustment_id)}`] : []),
+          `amount: ${formatDeltas(unitDeltas([entry], unit))}`,
+          `occurred_at: ${entry.occurred_at}`,
+          `matched in: ${matchedIn.join(", ")}`
+        ];
+        duplicateLines.push(`  - ${parts.join(" | ")}`);
+      }
+      if (matchedManuals.length > 10) {
+        duplicateLines.push(`  - and ${matchedManuals.length - 10} more matching manual credits.`);
+      }
     }
   }
 
@@ -246,11 +359,16 @@ export function checkReceiptClaim(
   let timestampLine: string;
   if (!parsedDate) {
     rejections.push("invalid_occurred_at");
-    timestampLine = `Timestamp check: FAIL (invalid ISO-8601 date/time: "${inert(input.occurred_at)}").`;
+    timestampLine = `Timestamp check: FAIL (invalid ISO-8601 date/time: "${safeId(input.occurred_at)}").`;
   } else {
     const ageMs = now - parsedDate.ms;
-    const dateNote = parsedDate.dateOnly ? " (date-only input interpreted as 00:00:00Z)" : "";
-    if (parsedDate.ms > now + CLOCK_SKEW_MS) {
+    const dateNote = parsedDate.dateOnly
+      ? " (date-only input evaluated at midnight UTC 00:00:00Z; stores east/west of UTC may differ by ±1 day)"
+      : "";
+    if (parsedDate.dateOnly && parsedDate.ms > now + CLOCK_SKEW_MS && parsedDate.ms <= now + EAST_OF_UTC_MS) {
+      verifications.push("date-only receipt is ahead of UTC midnight within UTC+14");
+      timestampLine = `Timestamp check: NEEDS VERIFICATION (occurred_at ${parsedDate.normalized}${dateNote} is within 14 hours ahead of snapshot ${snapshot.generated_at} — may be today east of UTC; provide a full ISO-8601 timestamp with timezone offset to confirm).`;
+    } else if (parsedDate.ms > now + CLOCK_SKEW_MS) {
       rejections.push("future_timestamp");
       timestampLine = `Timestamp check: FAIL (occurred_at ${parsedDate.normalized}${dateNote} is in the future relative to ${snapshot.generated_at}, beyond the 5-minute clock-skew grace).`;
     } else if (ageMs > maxAgeDays * DAY_MS) {
@@ -294,6 +412,27 @@ export function checkReceiptClaim(
       if (parsedDate && parsedDate.ms < Date.parse(selectedMember.member.joined_at)) {
         verifications.push("receipt occurred before guest joined");
         guestLines.push(`Joined-date note: receipt timestamp (${parsedDate.normalized}) is before the guest's joined_at (${selectedMember.member.joined_at}). Verify whether pre-enrollment receipts qualify.`);
+      }
+
+      const cutoffMs = now - maxAgeDays * DAY_MS;
+      const recentManuals = snapshot.ledger
+        .filter((entry) => entry.operation === "manual" && entry.member_id === memberId && Date.parse(entry.occurred_at) >= cutoffMs)
+        .sort((left, right) => Date.parse(right.occurred_at) - Date.parse(left.occurred_at));
+      if (recentManuals.length > 0) {
+        guestLines.push(`Recent manual credits for guest (last ${maxAgeDays} days: ${recentManuals.length}, verify none covers this receipt):`);
+        for (const entry of recentManuals.slice(0, MAX_MANUAL_CREDITS_SHOWN)) {
+          const unit = entry.unit ?? defaultUnit;
+          const parts = [
+            safeId(entry.entry_id),
+            ...(entry.adjustment_id ? [`adjustment_id: ${safeId(entry.adjustment_id)}`] : []),
+            `amount: ${formatDeltas(unitDeltas([entry], unit))}`,
+            `occurred_at: ${entry.occurred_at}`
+          ];
+          guestLines.push(`  - ${parts.join(" | ")}`);
+        }
+        if (recentManuals.length > MAX_MANUAL_CREDITS_SHOWN) {
+          guestLines.push(`  - and ${recentManuals.length - MAX_MANUAL_CREDITS_SHOWN} more manual credits.`);
+        }
       }
 
       const membership = selectedMember.member.attributes?.membership;
@@ -479,7 +618,7 @@ export function summarizeUnlinkedOrders(
   let filterMemberId: string | undefined;
   let guestHeader = "Guest filter: all guests";
   if (input.guest !== undefined) {
-    const resolved = resolveMember(snapshot, input.guest, options, "lip_summarize_unlinked_orders");
+    const resolved = resolveMember(snapshot, input.guest, options, "lip_summarize_unlinked_orders", true);
     if (!resolved.member) {
       return [
         GUEST_TEXT_NOTICE,
@@ -491,55 +630,21 @@ export function summarizeUnlinkedOrders(
     guestHeader = `Guest filter: ${options.refs.refFor(filterMemberId)}`;
   }
 
-  const entryById = new Map(snapshot.ledger.map((entry) => [entry.entry_id, entry]));
-  const reservationById = new Map(snapshot.reservations.map((reservation) => [reservation.reservation_id, reservation]));
-
-  // Map entries without order_id back to their chain's order_id when linked via related_entry_id or reservation_id.
-  const resolveOrderId = (entry: OrderSnapshot["ledger"][number]): string | undefined => {
-    const visited = new Set<string>();
-    let current: OrderSnapshot["ledger"][number] | undefined = entry;
-    while (current && !visited.has(current.entry_id)) {
-      if (current.order_id) return current.order_id;
-      if (current.reservation_id) {
-        const res = reservationById.get(current.reservation_id);
-        if (res?.order_id) return res.order_id;
-      }
-      visited.add(current.entry_id);
-      current = current.related_entry_id ? entryById.get(current.related_entry_id) : undefined;
-    }
-    return undefined;
-  };
-
-  const entriesByOrder = new Map<string, OrderSnapshot["ledger"]>();
+  const index = buildActivityIndex(snapshot);
   const capturedOrAccruedOrders = new Set<string>();
   const capturedOrAccruedReservations = new Set<string>();
-  for (const entry of snapshot.ledger) {
-    const orderId = resolveOrderId(entry);
-    if (orderId) {
-      const list = entriesByOrder.get(orderId);
-      if (list) list.push(entry);
-      else entriesByOrder.set(orderId, [entry]);
-    }
-    if (entry.operation === "accrual" || entry.operation === "redemption") {
-      if (orderId) capturedOrAccruedOrders.add(orderId);
-      if (entry.reservation_id) capturedOrAccruedReservations.add(entry.reservation_id);
-    }
-  }
-
-  const reservationsByOrder = new Map<string, OrderSnapshot["reservations"]>();
-  for (const reservation of snapshot.reservations) {
-    const list = reservationsByOrder.get(reservation.order_id);
-    if (list) list.push(reservation);
-    else reservationsByOrder.set(reservation.order_id, [reservation]);
-  }
-
   const anomalies: OrderAnomaly[] = [];
 
-  // 1. Orders with reversals or adjustments
-  const allOrderIds = new Set([...entriesByOrder.keys(), ...reservationsByOrder.keys()]);
-  for (const orderId of allOrderIds) {
-    const entries = entriesByOrder.get(orderId) ?? [];
-    const reservations = reservationsByOrder.get(orderId) ?? [];
+  // 1. Orders with reversals or adjustments, using full parent/child/reservation chains.
+  for (const orderId of index.orderIds) {
+    const { entries, reservations } = collectOrderActivity(index, orderId);
+    for (const entry of entries) {
+      if (entry.operation === "accrual" || entry.operation === "redemption") {
+        capturedOrAccruedOrders.add(orderId);
+        if (entry.reservation_id) capturedOrAccruedReservations.add(entry.reservation_id);
+      }
+    }
+
     const reversalEntries = entries.filter((entry) => entry.operation === "reversal").length;
     const adjustmentEntries = entries.filter((entry) => entry.operation === "adjustment").length;
     const reversedReservations = reservations.filter((reservation) => reservation.status === "reversed").length;
@@ -551,11 +656,15 @@ export function summarizeUnlinkedOrders(
     ])];
     if (filterMemberId && !memberIds.includes(filterMemberId)) continue;
 
-    const timestamps = [
-      ...entries.map((entry) => Date.parse(entry.occurred_at)),
-      ...reservations.map((reservation) => Date.parse(reservation.reversed_at ?? reservation.captured_at ?? reservation.created_at))
-    ].filter(Number.isFinite);
-    const latestMs = timestamps.length > 0 ? Math.max(...timestamps) : Number.NaN;
+    let latestMs = Number.NEGATIVE_INFINITY;
+    for (const entry of entries) {
+      const ts = Date.parse(entry.occurred_at);
+      if (Number.isFinite(ts) && ts > latestMs) latestMs = ts;
+    }
+    for (const reservation of reservations) {
+      const ts = Date.parse(reservation.reversed_at ?? reservation.captured_at ?? reservation.created_at);
+      if (Number.isFinite(ts) && ts > latestMs) latestMs = ts;
+    }
     if (!Number.isFinite(latestMs) || latestMs < cutoff) continue;
 
     anomalies.push({
@@ -675,7 +784,7 @@ export function registerReceiptTools(
     "lip_check_receipt_claim",
     {
       description:
-        "Validate a candidate missed-purchase receipt claim without mutating or crediting points. Checks duplicate order_id posting (including reversals/adjustments), ISO-8601 timestamp window and clock skew, optional guest status/joined_at/membership policy, optional location status when available, channel, minimum spend, and estimated accrual. Read-only; staff must verify the physical/POS receipt and apply any manual adjustment in Admin.",
+        "Validate a candidate missed-purchase receipt claim without mutating or crediting points. Checks duplicate order_id posting (exact, near-identical, reversals/adjustments, and manual credits referencing order_id), ISO-8601 timestamp window and clock skew, optional guest status/joined_at/recent manual credits/membership policy, optional location status when available, channel, minimum spend, and estimated accrual. Read-only; apply manual adjustments via POST /lip/v1/ledger/manual-adjustments with order_id in reason.",
       inputSchema: z.object({
         order_id: z.string().min(1).max(200).describe("Receipt or order ID to check for duplicate posting"),
         eligible_spend_minor_units: z.number().int().min(0).refine(Number.isSafeInteger, "Must be a safe integer")

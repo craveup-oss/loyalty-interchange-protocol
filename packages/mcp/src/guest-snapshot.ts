@@ -64,8 +64,12 @@ const snapshotSchema = z.object({
   }))),
   reservations: z.array(z.object({
     member_id: z.string().optional(),
+    reward_id: z.string().optional(),
     issued_reward_id: z.string().optional(),
+    order_id: z.string().optional(),
+    location_id: z.string().optional(),
     status: z.string(),
+    created_at: time.optional(),
     expires_at: z.string().optional().transform((value) =>
       value !== undefined && Number.isFinite(Date.parse(value)) ? value : undefined
     )

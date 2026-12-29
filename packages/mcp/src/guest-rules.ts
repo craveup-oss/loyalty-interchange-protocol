@@ -67,8 +67,12 @@ export interface GuestSnapshot {
   }>;
   reservations?: Array<{
     member_id?: string | undefined;
+    reward_id?: string | undefined;
     issued_reward_id?: string | undefined;
+    order_id?: string | undefined;
+    location_id?: string | undefined;
     status: string;
+    created_at?: string | undefined;
     expires_at?: string | undefined;
   }> | undefined;
   customer_data: {

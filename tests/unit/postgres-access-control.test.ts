@@ -65,13 +65,16 @@ postgresDescribe("API keys on Postgres", () => {
     try {
       const { secret } = await mint(server.access);
       expect(await server.status(secret)).toBe(200);
-      // Terminate an idle pool connection so pg emits pool "error"; retry if it was still closing or busy.
+      // Terminate an idle pool connection so pg emits pool "error"; reconnect if a background save was dropped instead.
       await vi.waitFor(async () => {
         if (lines.length === 0) {
-          await admin.query(
+          const droppedIdle = await admin.query(
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1 AND state = 'idle'",
             [application]
           );
+          if (!droppedIdle.rowCount) {
+            await server.access.recordAudit(server.access.rootPrincipal(), "test.ping", "test").catch(() => undefined);
+          }
         }
         expect(lines.length).toBeGreaterThan(0);
       }, { timeout: 3_000 });
@@ -87,6 +90,8 @@ postgresDescribe("API keys on Postgres", () => {
         const busy = Array.from({ length: 2 }, () => server.access.recordAudit(server.access.rootPrincipal(), "test.write", "test"));
         settled = Promise.allSettled(busy);
         await vi.waitFor(async () => {
+          // Postgres caches pg_stat_activity for the lifetime of a transaction unless cleared.
+          await admin.query("SELECT pg_stat_clear_snapshot()");
           const droppedBusy = await admin.query(
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1 AND state = 'active' AND wait_event_type = 'Lock'",
             [application]

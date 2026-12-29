@@ -19,11 +19,11 @@ const LONGEST_ID = 80;
 const PREVIEW_MEMBER_PLACEHOLDER = "guest-placeholder-001";
 const REDACTED_TOKEN_PLACEHOLDER = "<SINGLE_USE_TOKEN_GENERATED_SERVER_SIDE>";
 const SESSION_REF_GLOBAL = /guest-[0-9a-f]{16}/gi;
-const PHONE_DIGITS_RUN = /\d{10,}/g;
+const FORMATTED_PHONE_PATTERN = /(?<!\d)(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}(?!\d)/g;
 const EMAIL_SUBSTRING = /[^\s@]+@[^\s@]+/g;
 const WHERE_RESULTS_GO = "Results go to the AI app you use and to whoever runs it.";
 const OMITTED_FOOTER =
-  "Read-only: no rewards were reserved, released, redeemed, or cancelled. Known member IDs and issued reward IDs are omitted/redacted, and coupon/QR values are stripped during snapshot parsing (already-stripped values cannot be matched inside arbitrary order/location/reward ID text).";
+  "Read-only: no rewards were reserved, released, redeemed, or cancelled. Known member IDs (length >= 4 as substrings, shorter on token boundaries), issued reward IDs, email-like substrings, and formatted phone patterns are redacted outside exact catalog reward_ids; coupon/QR values and unformatted phone numbers stripped during snapshot parsing cannot be matched inside arbitrary order/location/reward ID text.";
 
 const IN_STORE_CHANNELS = ["counter", "in_store", "kiosk"] as const;
 export type InStoreChannel = (typeof IN_STORE_CHANNELS)[number];
@@ -54,7 +54,7 @@ interface ClassifiedItem {
   render(redact: IdRedactor): string;
 }
 
-type IdRedactor = (value: string, maxLen?: number) => string;
+type IdRedactor = (value: string, options?: { maxLen?: number; isRewardId?: boolean }) => string;
 
 const text = (body: string) => ({ content: [{ type: "text" as const, text: body }] });
 const count = (amount: number, one: string, many: string) =>
@@ -93,15 +93,24 @@ function isPastDue(expiresAt: string | undefined, nowMs: number): boolean {
  * Builds a single redactor for ONLY the sensitive tokens that actually appear in
  * the capped rows, avoiding O(members × rows) regex compilation on large snapshots.
  */
-function buildTargetedRedactor(snapshot: GuestSnapshot, shownItems: ClassifiedItem[]): IdRedactor {
+function buildTargetedRedactor(
+  snapshot: GuestSnapshot,
+  shownItems: ClassifiedItem[],
+  exactCatalogIds: Set<string>
+): IdRedactor {
   const rawParts: string[] = [];
   for (const item of shownItems) {
-    if (item.rawRewardId) rawParts.push(inertId(item.rawRewardId));
+    if (item.rawRewardId && !exactCatalogIds.has(item.rawRewardId)) rawParts.push(inertId(item.rawRewardId));
     if (item.rawOrderId) rawParts.push(inertId(item.rawOrderId));
     if (item.rawLocationId) rawParts.push(inertId(item.rawLocationId));
   }
   const haystack = rawParts.join("\0").toLowerCase();
-  if (!haystack) return (value, maxLen) => maxLen ? truncateId(inertId(value), maxLen) : inertId(value);
+  if (!haystack) {
+    return (value, opts) => {
+      const flat = inertId(value);
+      return opts?.maxLen ? truncateId(flat, opts.maxLen) : flat;
+    };
+  }
 
   const candidates = new Set<string>();
   const add = (value: string | undefined) => {
@@ -141,7 +150,8 @@ function buildTargetedRedactor(snapshot: GuestSnapshot, shownItems: ClassifiedIt
       : new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(token)}(?=$|[^A-Za-z0-9])`, "gi")
   }));
 
-  return (value: string, maxLen?: number): string => {
+  return (value: string, opts): string => {
+    if (opts?.isRewardId && exactCatalogIds.has(value)) return inertId(value);
     let result = inertId(value);
     for (const { isLong, pattern } of compiled) {
       result = result.replace(pattern, (_match, prefix?: string) =>
@@ -149,8 +159,8 @@ function buildTargetedRedactor(snapshot: GuestSnapshot, shownItems: ClassifiedIt
       );
     }
     result = result.replace(EMAIL_SUBSTRING, "[redacted]");
-    result = result.replace(PHONE_DIGITS_RUN, "[redacted]");
-    return maxLen ? truncateId(result, maxLen) : result;
+    result = result.replace(FORMATTED_PHONE_PATTERN, "[redacted]");
+    return opts?.maxLen ? truncateId(result, opts.maxLen) : result;
   };
 }
 
@@ -160,8 +170,8 @@ function formatReservationMeta(
   redact: IdRedactor
 ): string[] {
   const parts: string[] = [];
-  if (reservation.order_id) parts.push(`order: ${redact(reservation.order_id, LONGEST_ID)}`);
-  if (reservation.location_id) parts.push(`location: ${redact(reservation.location_id, LONGEST_ID)}`);
+  if (reservation.order_id) parts.push(`order: ${redact(reservation.order_id, { maxLen: LONGEST_ID })}`);
+  if (reservation.location_id) parts.push(`location: ${redact(reservation.location_id, { maxLen: LONGEST_ID })}`);
   if (reservation.created_at) parts.push(`held since ${utcTimestamp(reservation.created_at)}`);
   if (reservation.expires_at) {
     parts.push(
@@ -218,7 +228,8 @@ export function checkRedemptionConflicts(
     ? `No name on record (reference ${options.refs.refFor(guest.memberId)})`
     : labelOf(guest, options);
 
-  const rewardNames = new Map(snapshot.program.rewards.map(({ reward_id, name }) => [reward_id, name]));
+  const rewardsById = new Map(snapshot.program.rewards.map((reward) => [reward.reward_id, reward]));
+  const exactCatalogIds = new Set(rewardsById.keys());
   const reservationsMissing = snapshot.reservations === undefined;
   const reservations = snapshot.reservations ?? [];
   const activeReservationsByIssuedId = new Map<string, ReservationRecord[]>();
@@ -244,7 +255,9 @@ export function checkRedemptionConflicts(
     if (!belongsToGuest && !matchesGuestIssued) {
       if (
         reservation.status === "reserved" &&
-        (!reservation.member_id || (reservation.issued_reward_id !== undefined && !allKnownIssuedIds.has(reservation.issued_reward_id)))
+        (!reservation.member_id
+          ? (reservation.issued_reward_id === undefined || !allKnownIssuedIds.has(reservation.issued_reward_id))
+          : (reservation.issued_reward_id !== undefined && !allKnownIssuedIds.has(reservation.issued_reward_id)))
       ) {
         unattributableActiveHoldCount += 1;
       }
@@ -272,8 +285,9 @@ export function checkRedemptionConflicts(
   const handledIssuedHoldIds = new Set<string>();
 
   for (const reward of guestRewards) {
-    const inCatalog = rewardNames.has(reward.reward_id);
-    const title = rewardNames.get(reward.reward_id) ?? "Reward";
+    const catalogReward = rewardsById.get(reward.reward_id);
+    const inCatalog = catalogReward !== undefined;
+    const title = catalogReward?.name ?? "Reward";
     const holds = reward.issued_reward_id ? activeReservationsByIssuedId.get(reward.issued_reward_id) : undefined;
 
     if (holds && holds.length > 0 && reward.issued_reward_id) {
@@ -304,7 +318,7 @@ export function checkRedemptionConflicts(
             ...(rewardPastDue ? [`reward expiry passed ${dateOf(reward.expires_at!)}, still held by reservation`] : []),
             ...formatReservationMeta(primary, nowMs, redact)
           ];
-          return `- ${tag} ${title} (reward_id: ${redact(reward.reward_id)}) — ${details.join("; ")}`;
+          return `- ${tag} ${title} (reward_id: ${redact(reward.reward_id, { isRewardId: true })}) — ${details.join("; ")}`;
         }
       });
       continue;
@@ -326,7 +340,7 @@ export function checkRedemptionConflicts(
               ...(reward.issued_at ? [`issued ${dateOf(reward.issued_at)}`] : []),
               ...(reward.expires_at ? [`expires ${dateOf(reward.expires_at)}`] : [])
             ];
-            return `- [blocked — account ${reason}] ${title} (reward_id: ${redact(reward.reward_id)}) — ${details.join("; ")}`;
+            return `- [blocked — account ${reason}] ${title} (reward_id: ${redact(reward.reward_id, { isRewardId: true })}) — ${details.join("; ")}`;
           }
         });
         continue;
@@ -346,7 +360,32 @@ export function checkRedemptionConflicts(
               ...(reward.issued_at ? [`issued ${dateOf(reward.issued_at)}`] : []),
               ...(reward.expires_at ? [`expires ${dateOf(reward.expires_at)}`] : [])
             ];
-            return `- [blocked — reward_not_found] ${title} (reward_id: ${redact(reward.reward_id)}) — ${details.join("; ")}`;
+            return `- [blocked — reward_not_found] ${title} (reward_id: ${redact(reward.reward_id, { isRewardId: true })}) — ${details.join("; ")}`;
+          }
+        });
+        continue;
+      }
+
+      const windowReason = catalogReward.available_from && nowMs < Date.parse(catalogReward.available_from)
+        ? { code: "not_yet_available", detail: `available from ${utcTimestamp(catalogReward.available_from)}` }
+        : catalogReward.available_until && nowMs > Date.parse(catalogReward.available_until)
+          ? { code: "no_longer_available", detail: `availability ended ${utcTimestamp(catalogReward.available_until)}` }
+          : undefined;
+      if (windowReason) {
+        items.push({
+          bucket: "unavailable",
+          priority: 4,
+          sortTime: -(reward.issued_at ? Date.parse(reward.issued_at) : 0),
+          sortKey: reward.reward_id,
+          rawRewardId: reward.reward_id,
+          render: (redact) => {
+            const details = [
+              windowReason.detail,
+              formatArtifact(reward),
+              ...(reward.issued_at ? [`issued ${dateOf(reward.issued_at)}`] : []),
+              ...(reward.expires_at ? [`expires ${dateOf(reward.expires_at)}`] : [])
+            ];
+            return `- [blocked — ${windowReason.code}] ${title} (reward_id: ${redact(reward.reward_id, { isRewardId: true })}) — ${details.join("; ")}`;
           }
         });
         continue;
@@ -369,7 +408,7 @@ export function checkRedemptionConflicts(
               ...(reward.issued_at ? [`issued ${dateOf(reward.issued_at)}`] : []),
               ...(reward.expires_at ? [`expires ${dateOf(reward.expires_at)}`] : [])
             ];
-            return `- [unknown — cannot verify holds] ${title} (reward_id: ${redact(reward.reward_id)}) — ${details.join("; ")}`;
+            return `- [unknown — cannot verify holds] ${title} (reward_id: ${redact(reward.reward_id, { isRewardId: true })}) — ${details.join("; ")}`;
           }
         });
         continue;
@@ -387,7 +426,7 @@ export function checkRedemptionConflicts(
             ...(reward.issued_at ? [`issued ${dateOf(reward.issued_at)}`] : []),
             ...(reward.expires_at ? [`expires ${dateOf(reward.expires_at)}`] : [])
           ];
-          return `- [ready in-store] ${title} (reward_id: ${redact(reward.reward_id)}) — ${details.join("; ")}`;
+          return `- [ready in-store] ${title} (reward_id: ${redact(reward.reward_id, { isRewardId: true })}) — ${details.join("; ")}`;
         }
       });
       continue;
@@ -412,7 +451,7 @@ export function checkRedemptionConflicts(
           ...(effectiveStatus === "expired" && reward.expires_at ? [`expired ${dateOf(reward.expires_at)}`] : []),
           ...(reward.has_cancellation_reason ? ["cancellation reason on record"] : [])
         ];
-        return `- [${effectiveStatus}] ${title} (reward_id: ${redact(reward.reward_id)}) — ${details.join("; ")}`;
+        return `- [${effectiveStatus}] ${title} (reward_id: ${redact(reward.reward_id, { isRewardId: true })}) — ${details.join("; ")}`;
       }
     });
   }
@@ -421,7 +460,7 @@ export function checkRedemptionConflicts(
     if (handledIssuedHoldIds.has(issuedRewardId)) continue;
     for (const hold of holds) {
       const holdPastDue = isPastDue(hold.expires_at, nowMs);
-      const title = hold.reward_id ? (rewardNames.get(hold.reward_id) ?? "Reward") : "Issued reward";
+      const title = hold.reward_id ? (rewardsById.get(hold.reward_id)?.name ?? "Reward") : "Issued reward";
       items.push({
         bucket: holdPastDue ? "past_due_reservation" : "reserved_online",
         priority: holdPastDue ? 0 : 1,
@@ -435,7 +474,7 @@ export function checkRedemptionConflicts(
             "no matching issued reward row on record for this guest",
             ...formatReservationMeta(hold, nowMs, redact)
           ];
-          return `- ${holdPastDue ? "[past-due hold]" : "[reserved online — do NOT scan in-store]"} ${title} (reward_id: ${hold.reward_id ? redact(hold.reward_id) : "unknown"}) — ${details.join("; ")}`;
+          return `- ${holdPastDue ? "[past-due hold]" : "[reserved online — do NOT scan in-store]"} ${title} (reward_id: ${hold.reward_id ? redact(hold.reward_id, { isRewardId: true }) : "unknown"}) — ${details.join("; ")}`;
         }
       });
     }
@@ -443,7 +482,7 @@ export function checkRedemptionConflicts(
 
   for (const hold of standaloneGuestHolds) {
     const holdPastDue = isPastDue(hold.expires_at, nowMs);
-    const title = hold.reward_id ? (rewardNames.get(hold.reward_id) ?? "Reward") : "Reward";
+    const title = hold.reward_id ? (rewardsById.get(hold.reward_id)?.name ?? "Reward") : "Reward";
     items.push({
       bucket: holdPastDue ? "past_due_reservation" : "reserved_online",
       priority: holdPastDue ? 0 : 1,
@@ -457,7 +496,7 @@ export function checkRedemptionConflicts(
           "balance reservation (no issued coupon)",
           ...formatReservationMeta(hold, nowMs, redact)
         ];
-        return `- ${holdPastDue ? "[past-due hold]" : "[reserved online — do NOT scan in-store]"} ${title} (reward_id: ${hold.reward_id ? redact(hold.reward_id) : "unknown"}) — ${details.join("; ")}`;
+        return `- ${holdPastDue ? "[past-due hold]" : "[reserved online — do NOT scan in-store]"} ${title} (reward_id: ${hold.reward_id ? redact(hold.reward_id, { isRewardId: true }) : "unknown"}) — ${details.join("; ")}`;
       }
     });
   }
@@ -480,7 +519,7 @@ export function checkRedemptionConflicts(
 
   const shown = items.slice(0, MAX_ITEMS_SHOWN);
   const omittedCount = items.length - shown.length;
-  const redact = buildTargetedRedactor(snapshot, shown);
+  const redact = buildTargetedRedactor(snapshot, shown, exactCatalogIds);
 
   const header = [
     `${GUEST_TEXT_NOTICE}\nAs of ${dateOf(summary.at)}, read-only redemption conflict check.\n`,
@@ -539,9 +578,6 @@ export function checkRedemptionConflicts(
     ...warnings,
     ...(bucketCounts.past_due_reservation > 0 || bucketCounts.reserved_online > 0
       ? ["Note: OpenRegulars RedemptionReservation records do not store channel, so any active reservation is treated as a possible online-checkout conflict."]
-      : []),
-    ...(bucketCounts.available_in_store > 0 || bucketCounts.unverified > 0
-      ? ["Note: Reward availability windows (available_from / available_until) are not checked from this snapshot."]
       : [])
   ];
 

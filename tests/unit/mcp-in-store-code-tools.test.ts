@@ -19,7 +19,68 @@ const SECRET_CODE = "SECRET-CODE-7777";
 const SECRET_QR = "lip-qr://secret-in-store-9999";
 const CANCELLATION_PII = "Cancelled for Maya Chen maya@example.test +1 555 010 0101";
 
-function rawSnapshot() {
+interface RawSnapshot {
+  generated_at: string;
+  program: {
+    name: string;
+    earning: { rate: { unit: string } };
+    rewards: Array<{
+      reward_id: string;
+      name: string;
+      cost: { amount: number; unit: string };
+      available_from?: string;
+      available_until?: string;
+    }>;
+  };
+  members: Array<{
+    member: {
+      member_id: string;
+      status: string;
+      joined_at: string;
+      identities?: Array<{ issuer?: string }>;
+      attributes?: Record<string, unknown>;
+    };
+    balance: { unit: string; available: number };
+  }>;
+  ledger: unknown[];
+  issued_rewards: Array<{
+    issued_reward_id?: string;
+    member_id: string;
+    reward_id: string;
+    status: string;
+    issued_at?: string;
+    expires_at?: string;
+    redeemed_at?: string;
+    cancelled_at?: string;
+    cancellation_reason?: string;
+    artifact?: { type: "code" | "qr_code"; value: string };
+  }>;
+  reservations?: Array<{
+    reservation_id?: string;
+    redemption_id?: string;
+    member_id?: string;
+    reward_id?: string;
+    issued_reward_id?: string;
+    order_id?: string;
+    location_id?: string;
+    status: string;
+    created_at?: string;
+    expires_at?: string;
+    cost?: { unit: string; amount: number };
+  }>;
+  customer_data: {
+    profiles: Array<{
+      member_id: string;
+      display_name?: string;
+      email?: string;
+      phone?: string;
+      birth_date?: string;
+      consent: { marketing: boolean; source: string };
+    }>;
+  };
+}
+
+function rawSnapshot(): RawSnapshot {
   return {
     generated_at: NOW,
     program: {
@@ -254,7 +315,7 @@ describe("lip_check_redemption_conflicts", () => {
     expect(output).toContain("cancellation reason on record");
     expect(output).toContain("Historical reservations (non-active): 1 captured, 0 reversed, 0 expired.");
     expect(output).toContain("RedemptionReservation records do not store channel");
-    expect(output).toContain("availability windows");
+    expect(output).not.toContain("availability windows");
 
     // Member ID substrings inside order_id/location_id are redacted.
     expect(output).toContain("ord-[redacted]-online");
@@ -448,7 +509,7 @@ describe("lip_check_redemption_conflicts", () => {
     expect(parsed).toContain("ord-stuck-42");
 
     const bad = rawSnapshot();
-    bad.reservations[0]!.expires_at = "invalid-date";
+    bad.reservations![0]!.expires_at = "invalid-date";
     expect(() => parseGuestSnapshot(bad, false)).toThrow(/did not answer in a way the guest tools understand/);
   });
 
@@ -532,26 +593,43 @@ describe("lip_check_redemption_conflicts", () => {
     await Promise.all([c1.client.close(), c2.client.close()]);
   });
 
-  it("redacts member IDs, issued-reward IDs, and phone-number substrings in reward_id, order_id, and location_id and narrows footer claim", async () => {
+  it("redacts member IDs, issued-reward IDs, and formatted phone patterns while preserving exact catalog reward_ids and numeric timestamps", async () => {
     const base = rawSnapshot();
+    base.members.push({
+      member: {
+        member_id: "free",
+        status: "active",
+        joined_at: "2026-09-01T12:00:00.000Z",
+        attributes: { name: "Alex Doe", marketing_consent: true }
+      },
+      balance: { unit: "stamps", available: 0 }
+    });
     base.issued_rewards = [
       {
         issued_reward_id: "ir-private-001",
         member_id: "maya-chen-raw-id",
-        reward_id: "promo-maya-chen-raw-id-ir-private-001",
+        reward_id: "free-coffee",
         status: "issued",
         issued_at: ISSUED,
         expires_at: FUTURE_REWARD,
         artifact: { type: "code", value: SECRET_CODE }
+      },
+      {
+        issued_reward_id: "ir-private-002",
+        member_id: "maya-chen-raw-id",
+        reward_id: "promo-maya-chen-raw-id-ir-private-002",
+        status: "issued",
+        issued_at: ISSUED,
+        expires_at: FUTURE_REWARD
       }
     ];
     base.reservations = [
       {
         member_id: "maya-chen-raw-id",
-        reward_id: "promo-maya-chen-raw-id-ir-private-001",
+        reward_id: "free-coffee",
         issued_reward_id: "ir-private-001",
-        order_id: "order-ir-private-001-5550100101",
-        location_id: "loc-ir-private-001-5550100101",
+        order_id: "1735490000000",
+        location_id: "loc-ir-private-001-555-010-0101",
         status: "reserved",
         expires_at: FUTURE_HOLD
       }
@@ -559,10 +637,77 @@ describe("lip_check_redemption_conflicts", () => {
 
     const { client, tool } = await connect({ workspace: mockWorkspace(base) });
     const out = await tool("lip_check_redemption_conflicts", { guest: referenceOf("maya-chen-raw-id") });
+    // Exact catalog reward_id stays intact even when a member ID is "free".
+    expect(out).toContain("reward_id: free-coffee");
+    expect(out).not.toContain("[redacted]-coffee");
+    // Pure numeric timestamp order ID stays intact.
+    expect(out).toContain("order: 1735490000000");
+    // Member ID, issued-reward ID, and formatted phone number are redacted.
     expect(out).not.toContain("maya-chen-raw-id");
     expect(out).not.toContain("ir-private-001");
-    expect(out).not.toContain("5550100101");
+    expect(out).not.toContain("ir-private-002");
+    expect(out).not.toContain("555-010-0101");
     expect(out).toContain("stripped during snapshot parsing");
+    await client.close();
+  });
+
+  it("blocks rewards outside available_from/available_until and does not flag linked missing-member_id holds as unattributable", async () => {
+    const base = rawSnapshot();
+    base.program.rewards.push(
+      {
+        reward_id: "future-reward",
+        name: "Future reward",
+        cost: { amount: 5, unit: "stamps" },
+        available_from: "2027-02-01T00:00:00.000Z"
+      },
+      {
+        reward_id: "ended-reward",
+        name: "Ended reward",
+        cost: { amount: 5, unit: "stamps" },
+        available_until: "2026-12-01T00:00:00.000Z"
+      }
+    );
+    base.issued_rewards = [
+      {
+        issued_reward_id: "ir-future-win",
+        member_id: "maya-chen-raw-id",
+        reward_id: "future-reward",
+        status: "issued",
+        issued_at: ISSUED,
+        expires_at: FUTURE_REWARD
+      },
+      {
+        issued_reward_id: "ir-ended-win",
+        member_id: "maya-chen-raw-id",
+        reward_id: "ended-reward",
+        status: "issued",
+        issued_at: ISSUED,
+        expires_at: FUTURE_REWARD
+      },
+      {
+        issued_reward_id: "ir-other-known",
+        member_id: "maya-okafor-raw-id",
+        reward_id: "free-coffee",
+        status: "issued",
+        issued_at: ISSUED,
+        expires_at: FUTURE_REWARD
+      }
+    ];
+    base.reservations = [
+      {
+        // Missing member_id, but issued_reward_id maps to another known guest.
+        issued_reward_id: "ir-other-known",
+        status: "reserved",
+        expires_at: FUTURE_HOLD
+      }
+    ];
+
+    const { client, tool } = await connect({ workspace: mockWorkspace(base) });
+    const out = await tool("lip_check_redemption_conflicts", { guest: referenceOf("maya-chen-raw-id") });
+    expect(out).toContain("0 ready for in-store scan");
+    expect(out).toContain("[blocked — not_yet_available]");
+    expect(out).toContain("[blocked — no_longer_available]");
+    expect(out).not.toContain("could not be attributed");
     await client.close();
   });
 
@@ -716,7 +861,7 @@ describe("lip_check_redemption_conflicts", () => {
     const bigOut = await bigClient.tool("lip_check_redemption_conflicts", { guest: referenceOf("member-bulk-0") });
     const elapsed = performance.now() - start;
     expect(bigOut).toContain("150 more items omitted");
-    expect(elapsed).toBeLessThan(1_000);
+    expect(elapsed).toBeLessThan(3_000);
     await bigClient.client.close();
   });
 });

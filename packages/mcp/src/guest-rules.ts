@@ -30,7 +30,13 @@ export interface GuestSnapshot {
   program: {
     name: string;
     earning: { rate: { unit: string } };
-    rewards: Array<{ reward_id: string; name: string; cost: { amount: number; unit: string } }>;
+    rewards: Array<{
+      reward_id: string;
+      name: string;
+      cost: { amount: number; unit: string };
+      available_from?: string | undefined;
+      available_until?: string | undefined;
+    }>;
   };
   members: Array<{
     member: {

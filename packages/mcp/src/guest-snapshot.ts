@@ -7,6 +7,7 @@ import { inert } from "./guest-text.js";
 // snapshot never reach a tool.
 // Day counts and dates are worked out from these, so a time nobody can read stops here.
 const time = z.string().refine((value) => Number.isFinite(Date.parse(value)));
+const optionalTime = time.optional().catch(undefined);
 
 const snapshotSchema = z.object({
   generated_at: time,
@@ -16,7 +17,9 @@ const snapshotSchema = z.object({
     rewards: z.array(z.object({
       reward_id: z.string(),
       name: z.string().transform(inert),
-      cost: z.object({ amount: z.number(), unit: z.string() })
+      cost: z.object({ amount: z.number(), unit: z.string() }),
+      available_from: optionalTime,
+      available_until: optionalTime
     }))
   }),
   members: z.array(z.object({

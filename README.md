@@ -149,7 +149,7 @@ Retries with the same `idempotency_key` return the original response instead of 
 
 ### Ask Your AI (MCP)
 
-Preview a program rule or save a draft from Claude Code, Claude Desktop, or Cursor. A human always reviews and publishes drafts in Admin.
+Ask guest, campaign, receipt, or order-debugging questions—or preview a program rule and save a draft—from Claude Code, Claude Desktop, or Cursor. 31 MCP tools on `main` (29 read-only, 2 draft writes; 20 in published `0.4.2`). A human always reviews and publishes drafts in Admin.
 
 [MCP guide &rarr;](docs/using-lip-with-ai.md)
 
@@ -176,18 +176,23 @@ Start from a responsive web wallet showing balance, tier progress, and ready rew
 
 ## Works With Your AI Assistant (MCP)
 
-OpenRegulars ships an official MCP server (`@loyalty-interchange/mcp`) for both everyday operator questions and integration development. It never publishes a program, changes a guest's balance, or sends a message.
+OpenRegulars ships an official MCP server (`@loyalty-interchange/mcp`) with **31 tools on `main`** (29 read-only, 2 write tools hidden by `LIP_MCP_READ_ONLY=true`; 20 in published `0.4.2`) for everyday operator questions, support checks, campaign review, and integration development. It never publishes a program, changes a guest's balance, merges accounts, or sends a message.
 
 | Ask | Tool | What it does |
 | --- | --- | --- |
 | "Who should I reach out to this week?" | `lip_guests_worth_a_look` | Lists regulars close to a reward, gone quiet (21 days), or holding an unused reward, with marketing consent status |
 | "How is Maya doing?" | `lip_guest` | Shows visit history, reward progress, and consent for one guest |
 | "Was this week better than last?" | `lip_week_summary` | Compares the last 7 days with the prior 7, plus 8-week first vs. return visits and attention-group totals (no guest details) |
-| "What's live right now?" | `lip_workspace_status` | Shows active rules, guest count, and any unpublished draft |
+| "Was this receipt already credited?" | `lip_check_receipt_claim` | Validates a missed-purchase claim against duplicate postings, adjustments, manual credits, timestamps, and program rules (read-only) |
+| "Is this reward stuck online or ready at the counter?" | `lip_check_redemption_conflicts` | Separates active and overdue online checkout holds from rewards ready for in-store scan, and `lip_preview_in_store_token` previews a single-use token spec |
+| "What campaigns and audiences are live?" | `lip_list_campaigns`, `lip_list_segments`, `lip_preview_segment` | Inspects campaign run counts, segment rules, and sample matching guests with consent honored |
+| "What happens if we merge or erase this account?" | `lip_plan_member_merge`, `lip_member_lifecycle_plan` | Rehearses duplicate merges and suspend, reactivate, close, or erase flows without mutating anything |
+| "Could this referral pair be abused?" | `lip_preview_referral_rules`, `lip_check_referral_eligibility` | Simulates referral caps and liability offline, and checks an advocate/referee pair for self-referral, status, or shared-contact risk |
+| "What's live right now?" | `lip_workspace_status`, `lip_list_rewards` | Shows active rules, guest count, reward catalog, and any unpublished draft |
 | "What if we did buy 10, get 1 free?" | `lip_preview_program` | Simulates the rule without saving anything (requires `operator` key) |
-| "Save that as a draft" | `lip_draft_program` | Replaces the whole program with one earning rule and one reward as an unpublished draft (requires `operator` key; hidden when `LIP_MCP_READ_ONLY=true`). Edit multi-reward or tiered programs in Admin Configure |
+| "Save that as a draft" | `lip_draft_program` | Replaces the whole program with one earning rule and one reward as an unpublished draft (requires `operator` key; hidden when `LIP_MCP_READ_ONLY=true`). Use `lip_add_reward_draft` to append one reward without replacing others |
 
-First names, visit dates, earnings, reward progress, and marketing answers go to your AI app and its provider. Last names, email addresses, phone numbers, birth dates, and raw guest IDs are held back by default, and guests are addressed by ephemeral session references. Use a tenant-wide `viewer` key for guest and status questions (keep it private: the key itself can read all guest contact details). `lip_preview_program` and `lip_draft_program` require a tenant-wide `operator` key (which has broader server permissions); `LIP_MCP_READ_ONLY` only hides write tools without narrowing the key itself. See [Using OpenRegulars with AI](docs/using-lip-with-ai.md) for setup, key scope, and the full list of spec/SDK tools.
+First names, visit dates, earnings, reward progress, marketing answers, and safe campaign/segment summaries go to your AI app and its provider. Last names, raw email addresses, phone numbers, birth dates, coupon/QR values, and raw guest IDs are held back by default, and guests are addressed by ephemeral session references. Use a tenant-wide `viewer` key for read-only guest, support, order, receipt, campaign, lifecycle, and referral checks (keep it private: the key itself can read all guest contact details). `lip_preview_program`, `lip_add_reward_draft`, and `lip_draft_program` require a tenant-wide `operator` key; `LIP_MCP_READ_ONLY=true` hides the two write tools without narrowing the key itself. The 11 newest tools (receipt claims, in-store codes, campaigns/segments, lifecycle/merge plans, and referrals) are on `main` and require a release after `0.4.2` (or running from source). See [Using OpenRegulars with AI](docs/using-lip-with-ai.md) for setup, key scope, privacy disclosures, and the full 31-tool table.
 
 ## Also Included
 

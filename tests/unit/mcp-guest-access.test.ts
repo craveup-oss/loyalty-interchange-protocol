@@ -35,7 +35,7 @@ describe("read-only mode", () => {
   it("marks every writing tool, so a new one cannot slip past the switch", async () => {
     const { client } = await assistant();
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(17);
+    expect(tools).toHaveLength(19);
     expect(tools.filter(({ annotations }) => annotations?.readOnlyHint !== true).map(({ name }) => name)).toEqual(["lip_add_reward_draft", "lip_draft_program"]);
     expect(tools.find(({ name }) => name === "lip_add_reward_draft")?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(tools.find(({ name }) => name === "lip_draft_program")?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });

@@ -9,6 +9,7 @@ import {
   type AddRewardDraftInput,
   type RewardDraftInfo
 } from "./reward-tools.js";
+import { parseOrderSnapshot, type OrderSnapshot } from "./order-tools.js";
 
 const LOCAL_DEVELOPMENT_KEY = "lip-dev-key";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -97,6 +98,11 @@ export class WorkspaceClient {
   /** Guests as Admin sees them, cut down to what the guest tools read. Nothing is kept between calls. */
   public async guests(keepContactDetails: boolean): Promise<GuestSnapshot> {
     return parseGuestSnapshot(await this.request("GET", "snapshot"), keepContactDetails);
+  }
+
+  /** Order ledger, reservations, balances, and earning/reward rules for read-only debugging. */
+  public async orders(keepContactDetails: boolean): Promise<OrderSnapshot> {
+    return parseOrderSnapshot(await this.request("GET", "snapshot"), keepContactDetails);
   }
 
   public async preview(answers: SetupAnswers): Promise<string> {

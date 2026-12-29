@@ -1102,6 +1102,42 @@ describe("review regression fixes", () => {
     expect(rendered).toContain("[redacted]");
   });
 
+  it("normalizes Unicode dashes before redacting so en-dash variants cannot slip past redaction", async () => {
+    const { orderLedger, parseOrderSnapshot } = await import("../../packages/mcp/src/order-tools.js");
+    const { guestRefs } = await import("../../packages/mcp/src/guest-text.js");
+    const rawId = "1555-010-0199";
+    const enDashEntryId = "refund-1555\u2013010\u20130199";
+    const snap = parseOrderSnapshot({
+      generated_at: "2026-12-29T18:00:00.000Z",
+      program: {
+        name: "Test Cafe",
+        currency: "USD",
+        earning: { rate: { unit: "points", amount: 10, spend: { amount: 100, currency: "USD" } } },
+        rewards: []
+      },
+      members: [{
+        member: { member_id: rawId, status: "active", joined_at: "2026-10-01T00:00:00.000Z", attributes: { name: "Nadia" } },
+        balance: { unit: "points", available: 10 }
+      }],
+      ledger: [{
+        entry_id: enDashEntryId,
+        member_id: rawId,
+        operation: "adjustment",
+        unit: "points",
+        amount: -10,
+        occurred_at: "2026-12-20T12:00:00.000Z",
+        order_id: "ORD-DASH"
+      }],
+      reservations: [],
+      issued_rewards: [],
+      customer_data: { profiles: [] }
+    }, false);
+    const rendered = orderLedger(snap, "ORD-DASH", { shareContactDetails: false, refs: guestRefs(KEY) });
+    expect(rendered).not.toContain(rawId);
+    expect(rendered).not.toContain("1555\u2013010\u20130199");
+    expect(rendered).toContain("refund-[redacted]");
+  });
+
   it("preserves non-empty malformed membership_plan_ids and fails closed with membership_required", async () => {
     const { explainOrder, parseOrderSnapshot } = await import("../../packages/mcp/src/order-tools.js");
     const { guestRefs } = await import("../../packages/mcp/src/guest-text.js");

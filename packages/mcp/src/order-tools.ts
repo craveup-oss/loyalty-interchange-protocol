@@ -265,6 +265,14 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const LONGEST_ID = 80;
+const normalizeForInert = (value: string) =>
+  plainText(value).replace(/\p{Pd}/gu, "-").replace(/</g, "‹").replace(/>/g, "›");
+const truncateId = (value: string) => {
+  const chars = [...value];
+  return chars.length > LONGEST_ID ? `${chars.slice(0, LONGEST_ID).join("")}…` : value;
+};
+
 /** Replaces raw member IDs embedded in entry/adjustment/reservation IDs with [redacted]. */
 function redactMemberIds(value: string, sortedMemberIds: string[]): string {
   let result = value;
@@ -309,8 +317,8 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
     ...snapshot.ledger.map((entry) => entry.member_id),
     ...snapshot.reservations.map((reservation) => reservation.member_id),
     ...snapshot.customer_data.profiles.map((profile) => profile.member_id)
-  ].flatMap((id) => [id, plainText(id)]).filter(Boolean))].sort((left, right) => right.length - left.length);
-  const safeId = (value: string) => inert(redactMemberIds(plainText(value), knownMemberIds));
+  ].flatMap((id) => [id, normalizeForInert(id)]).filter(Boolean))].sort((left, right) => right.length - left.length);
+  const safeId = (value: string) => truncateId(redactMemberIds(normalizeForInert(value), knownMemberIds));
 
   const matchedEntries = new Map(
     snapshot.ledger
@@ -354,7 +362,7 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
   }
 
   if (matchedEntries.size === 0 && matchedReservations.size === 0) {
-    return `No ledger entries or reservations found for order ${safeId(wanted)}.`;
+    return `No ledger entries or reservations found for order ${inert(wanted)}.`;
   }
 
   const entries = [...matchedEntries.values()].sort((left, right) => {
@@ -383,7 +391,7 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
 
   const lines: string[] = [
     GUEST_TEXT_NOTICE,
-    `Order ledger for ${safeId(wanted)} (read-only snapshot as of ${snapshot.generated_at}):`,
+    `Order ledger for ${inert(wanted)} (read-only snapshot as of ${snapshot.generated_at}):`,
     `Guest${memberIds.length === 1 ? "" : "s"}: ${memberIds.map((id) => guestLabel(id, membersById, profilesById, options.refs)).join("; ")}`,
     `Net delta: ${formatDeltas(netDeltas)}`,
     `Reversals: ${hasReversal ? `yes (${count(reversalEntries.length, "reversal entry", "reversal entries")}, ${count(reversedReservations.length, "reversed reservation", "reversed reservations")})` : "no"}`,

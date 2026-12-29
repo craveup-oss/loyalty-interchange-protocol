@@ -5,7 +5,7 @@
  * apps/admin/src/home/assistant-rules.test.ts fails as soon as the two disagree.
  * It imports only plain-text.ts, so the browser can use this file too.
  */
-import { addressesIn, digitsOf, numbersIn, plainText } from "./plain-text.js";
+import { addressesIn, digitsOf, numbersIn, plainText, westernDigits } from "./plain-text.js";
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -228,15 +228,15 @@ function profileFinder({ customer_data: { profiles } }: GuestSnapshot): (guest: 
   return (guest) => isErasedMember(guest) ? undefined : byId.get(guest.member.member_id);
 }
 
-const PHONE_EXTENSION = /(?<=\d)(?:;\s*ext\s*=\s*\d+|\s*(?:\bext(?:ension)?\.?|\bex\.?|x)\s*[:=]?\s*\d+|#\s*\d+|,\s*\d+).*$/iu;
+const PHONE_EXTENSION = /(?<=\d)\s*\(?\s*(?:(?:;\s*)?(?:ext(?:ension)?|ex|x)[#\-.:=\s]*\d+|#\s*\d+|,\s*\d+).*$/iu;
 
 /**
- * Last ten digits of a single phone number after stripping extensions, or ""
- * when shorter than 10 digits, longer than E.164 (15 digits), or all one
- * repeated placeholder digit (such as 0000000000).
+ * Last ten digits of a single phone number after normalizing digits and
+ * stripping extensions, or "" when shorter than 10 digits, longer than E.164
+ * (15 digits), or all one repeated placeholder digit (such as 0000000000).
  */
 export function normalizedPhone(phone: string | undefined): string {
-  const withoutExtension = plainText(phone).replace(PHONE_EXTENSION, "");
+  const withoutExtension = westernDigits(plainText(phone)).replace(PHONE_EXTENSION, "");
   const digits = digitsOf(withoutExtension);
   if (digits.length < 10 || digits.length > 15) return "";
   const key = digits.slice(-10);

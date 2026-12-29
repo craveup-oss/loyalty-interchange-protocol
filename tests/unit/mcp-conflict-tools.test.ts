@@ -448,21 +448,26 @@ describe("lip_check_account_conflicts", () => {
     }
   });
 
-  it("never leaks held-back guests via email/phone query or exact field signal when shareContactDetails=true (P1)", async () => {
+  it("excludes held-back guests from strong contact checks and hides apple_private_relay when shareContactDetails=true (P1)", async () => {
     const raw = makeRawSnapshot({
       members: [
         makeMember("consent-a", { name: "Dana Park" }),
         makeMember("unasked-b", { name: "Dana P" }),
-        makeMember("closed-c", { name: "Dana Old", status: "closed" })
+        makeMember("closed-c", { name: "Dana Old", status: "closed" }),
+        makeMember("held-relay-d", { name: "Dana Relay" })
       ],
       customer_data: {
         profiles: [
           makeProfile("consent-a", { displayName: "Dana Park", email: "dana@example.test", phone: "+1 555 222 3333", marketing: true, source: "signup" }),
           makeProfile("unasked-b", { displayName: "Dana P", phone: "555-222-3333", marketing: false, source: "not_asked" }),
-          makeProfile("closed-c", { displayName: "Dana Old", email: "dana@example.test", marketing: true, source: "signup" })
+          makeProfile("closed-c", { displayName: "Dana Old", email: "dana@example.test", marketing: true, source: "signup" }),
+          makeProfile("held-relay-d", { displayName: "Dana Relay", email: "r@privaterelay.appleid.com", phone: "555-222-3333", marketing: false, source: "not_asked" })
         ]
       }
     });
+
+    const omissionNote =
+      "When contact sharing is on, guests who have not agreed to marketing are omitted from email/phone conflict checks to protect their contact details. Review them in Admin or turn contact sharing off to scan everyone.";
 
     const { call, close } = await connectSnapshot(raw, { shareContactDetails: true });
     try {
@@ -471,21 +476,34 @@ describe("lip_check_account_conflicts", () => {
       expect(byEmail).toContain(referenceOf("consent-a"));
       expect(byEmail).not.toContain(referenceOf("unasked-b"));
       expect(byEmail).not.toContain(referenceOf("closed-c"));
+      expect(byEmail).not.toContain(referenceOf("held-relay-d"));
       expect(byEmail).toMatch(/no conflicting profiles/i);
+      expect(byEmail).toContain(omissionNote);
 
       const byPhone = await call({ guest: "(555) 222-3333" });
       expect(byPhone).toContain(referenceOf("consent-a"));
       expect(byPhone).not.toContain(referenceOf("unasked-b"));
       expect(byPhone).not.toContain(referenceOf("closed-c"));
+      expect(byPhone).toContain(omissionNote);
 
-      // Scan / non-contact lookup masks exact strong field on mixed shareable + held-back cluster.
+      // Mixed name+phone query cannot bypass whole-query contact matching / exclusion.
+      const mixed = await call({ guest: "a 555-222-3333" });
+      expect(mixed).not.toContain("shared_phone");
+      expect(mixed).not.toContain("shared_email");
+      expect(mixed).toContain(omissionNote);
+
+      // Scan excludes held-back guests from strong contact-based clusters entirely.
       const scan = await call();
-      expect(scan).toContain(referenceOf("consent-a"));
-      expect(scan).toContain(referenceOf("unasked-b"));
-      expect(scan).toContain(referenceOf("closed-c"));
-      expect(scan).toContain("shared_contact_detail");
+      expect(scan).toContain("Found 0 strong-signal cluster(s)");
       expect(scan).not.toContain("shared_phone");
       expect(scan).not.toContain("shared_email");
+      expect(scan).toContain(omissionNote);
+
+      // Held-back guest's apple_private_relay is never revealed when shareContactDetails=true.
+      const heldRelay = await call({ guest: referenceOf("held-relay-d") });
+      expect(heldRelay).not.toContain("apple_private_relay: true");
+      expect(heldRelay).toContain("apple_private_relay: not shown");
+      expect(heldRelay).toContain(omissionNote);
     } finally {
       await close();
     }
@@ -501,7 +519,14 @@ describe("lip_check_account_conflicts", () => {
         makeMember("zero-a", { name: "Gabe E" }),
         makeMember("zero-b", { name: "Harper F" }),
         makeMember("real-a", { name: "Indie G" }),
-        makeMember("real-b", { name: "Jules H" })
+        makeMember("real-b", { name: "Jules H" }),
+        makeMember("ext-hash", { name: "Kai I" }),
+        makeMember("ext-glued", { name: "Lux J" }),
+        makeMember("ext-paren", { name: "Max K" }),
+        makeMember("ext-space-hash", { name: "Neo L" }),
+        makeMember("ext-dash", { name: "Ora M" }),
+        makeMember("ext-semi", { name: "Paz N" }),
+        makeMember("ext-persian", { name: "Remy O" })
       ],
       customer_data: {
         profiles: [
@@ -512,7 +537,14 @@ describe("lip_check_account_conflicts", () => {
           makeProfile("zero-a", { displayName: "Gabe E", email: "gabe@example.test", phone: "000-000-0000", marketing: true, source: "signup" }),
           makeProfile("zero-b", { displayName: "Harper F", email: "harper@example.test", phone: "+1 000 000 0000", marketing: true, source: "signup" }),
           makeProfile("real-a", { displayName: "Indie G", email: "indie@example.test", phone: "tel:+1-415-203-4567;ext=12", marketing: true, source: "signup" }),
-          makeProfile("real-b", { displayName: "Jules H", email: "jules@example.test", phone: "(415) 203-4567 x99", marketing: true, source: "signup" })
+          makeProfile("real-b", { displayName: "Jules H", email: "jules@example.test", phone: "(415) 203-4567 x99", marketing: true, source: "signup" }),
+          makeProfile("ext-hash", { displayName: "Kai I", email: "kai@example.test", phone: "415-203-4567 #89", marketing: true, source: "signup" }),
+          makeProfile("ext-glued", { displayName: "Lux J", email: "lux@example.test", phone: "4152034567ext89", marketing: true, source: "signup" }),
+          makeProfile("ext-paren", { displayName: "Max K", email: "max@example.test", phone: "415-203-4567 (ext 89)", marketing: true, source: "signup" }),
+          makeProfile("ext-space-hash", { displayName: "Neo L", email: "neo@example.test", phone: "415-203-4567 ext #89", marketing: true, source: "signup" }),
+          makeProfile("ext-dash", { displayName: "Ora M", email: "ora@example.test", phone: "415-203-4567 ext-89", marketing: true, source: "signup" }),
+          makeProfile("ext-semi", { displayName: "Paz N", email: "paz@example.test", phone: "415-203-4567 ;ext=89", marketing: true, source: "signup" }),
+          makeProfile("ext-persian", { displayName: "Remy O", email: "remy@example.test", phone: "۴۱۵-۲۰۳-۴۵۶۷ ext. ۸۹", marketing: true, source: "signup" })
         ]
       }
     });
@@ -521,9 +553,9 @@ describe("lip_check_account_conflicts", () => {
     try {
       const output = await call();
       expect(output).toContain("Found 1 strong-signal cluster(s) and 0 weak-signal cluster(s).");
-      expect(output).toContain(referenceOf("ext-a"));
-      expect(output).toContain(referenceOf("real-a"));
-      expect(output).toContain(referenceOf("real-b"));
+      for (const id of ["ext-a", "real-a", "real-b", "ext-hash", "ext-glued", "ext-paren", "ext-space-hash", "ext-dash", "ext-semi", "ext-persian"]) {
+        expect(output).toContain(referenceOf(id));
+      }
       expect(output).not.toContain(referenceOf("ext-b"));
       expect(output).not.toContain(referenceOf("short-a"));
       expect(output).not.toContain(referenceOf("zero-a"));
@@ -665,6 +697,64 @@ describe("lip_check_account_conflicts", () => {
       expect(noraOneLine).toContain("Unused rewards: 1");
     } finally {
       await close();
+    }
+  });
+
+  it("prioritizes queried guest before MAX_MEMBERS_PER_CLUSTER cap and handles large groups without O(n^2) expansion (P2)", async () => {
+    // 30-member shared-email cluster: query the guest whose ref sorts LAST.
+    const thirtyIds = Array.from({ length: 30 }, (_, i) => `crowd-${i}`);
+    const lastSortedId = [...thirtyIds].sort((a, b) => referenceOf(b).localeCompare(referenceOf(a)))[0]!;
+    const thirtyRaw = makeRawSnapshot({
+      members: thirtyIds.map((id, i) => makeMember(id, { name: `Sam Guest${i}` })),
+      customer_data: {
+        profiles: thirtyIds.map((id, i) =>
+          makeProfile(id, { displayName: `Sam Guest${i}`, email: "crowd@example.test", marketing: true, source: "signup" })
+        )
+      }
+    });
+    const thirty = await connectSnapshot(thirtyRaw, { shareContactDetails: false });
+    try {
+      const output = await thirty.call({ guest: referenceOf(lastSortedId) });
+      const lines = output.split("\n").filter((line) => line.startsWith("- "));
+      expect(lines).toHaveLength(25);
+      expect(lines[0]).toContain(referenceOf(lastSortedId));
+      expect(output).toContain("5 more profile(s) in this cluster omitted");
+    } finally {
+      await thirty.close();
+    }
+
+    // 800-member shared-phone group plus 1 email link (transitive) stays fast and honestly notes omitted links.
+    const bigMembers = Array.from({ length: 801 }, (_, i) => makeMember(`big-${i}`, { name: `Pat${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + (Math.floor(i / 26) % 26))}${String.fromCharCode(65 + (Math.floor(i / 676) % 26))}` }));
+    const bigProfiles = bigMembers.map((m, i) =>
+      i < 800
+        ? makeProfile(m.member.member_id, {
+            displayName: `Pat ${i}`,
+            email: i === 0 ? "bridge@example.test" : `big${i}@example.test`,
+            phone: "555-800-9000",
+            marketing: true,
+            source: "signup"
+          })
+        : makeProfile(m.member.member_id, {
+            displayName: `Pat ${i}`,
+            email: "bridge@example.test",
+            phone: "555-900-1234",
+            marketing: true,
+            source: "signup"
+          })
+    );
+    const big = await connectSnapshot(makeRawSnapshot({
+      members: bigMembers,
+      customer_data: { profiles: bigProfiles }
+    }), { shareContactDetails: false });
+    try {
+      const started = performance.now();
+      const output = await big.call();
+      const elapsed = performance.now() - started;
+      expect(elapsed).toBeLessThan(1_000);
+      expect(output).toContain("linked indirectly across records");
+      expect(output).toMatch(/omitted profile/i);
+    } finally {
+      await big.close();
     }
   });
 });

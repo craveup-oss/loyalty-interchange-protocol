@@ -5,7 +5,7 @@ import {
   type GuestFacts, type GuestSnapshot, type GuestSummary
 } from "./guest-rules.js";
 import { GUEST_TEXT_NOTICE, firstNameOf, guestText, inert, isGuestRef, type GuestRefs } from "./guest-text.js";
-import { plainText } from "./plain-text.js";
+import { addressesIn, plainText, westernDigits } from "./plain-text.js";
 
 const WHERE_RESULTS_GO = "Results go to the AI app you use and to whoever runs it.";
 const NO_MERGE_WARNING =
@@ -13,12 +13,15 @@ const NO_MERGE_WARNING =
   "A human must verify ownership (for example, order history or contact details in Admin) before changing or merging any account.";
 const OPT_OUT_NOTE =
   "Note: Marketing opt-out propagation is one hop (direct shared email or phone); in an indirectly linked cluster, accounts can show both \"yes\" and \"no\".";
+const CONTACT_SHARING_OMISSION_NOTE =
+  "When contact sharing is on, guests who have not agreed to marketing are omitted from email/phone conflict checks to protect their contact details. Review them in Admin or turn contact sharing off to scan everyone.";
 const CLUSTERS_SHOWN = 25;
 const MAX_MEMBERS_PER_CLUSTER = 25;
 const MAX_PROFILES_TOTAL = 100;
 const MAX_EDGES_SHOWN = 25;
+const ONE_PHONE_QUERY = /^(?:tel:\s*)?[\d\s().+\p{Pd}]+$/u;
 
-export type ConflictSignal = "shared_phone" | "shared_email" | "shared_contact_detail" | "same_first_name";
+export type ConflictSignal = "shared_phone" | "shared_email" | "same_first_name";
 type StrongBaseSignal = "shared_phone" | "shared_email";
 
 export interface ConflictToolOptions {
@@ -36,23 +39,19 @@ interface DirectGroup {
   signal: StrongBaseSignal;
 }
 
-interface DirectEdge {
-  a: string;
-  b: string;
-  signals: ConflictSignal[];
-}
-
 interface ConflictCluster {
   strength: "strong" | "weak";
   memberIds: string[];
   strongSignals: ConflictSignal[];
   weakSignals: ConflictSignal[];
   transitive: boolean;
-  edges: DirectEdge[];
+  groups: DirectGroup[];
   memberSignals: Map<string, ConflictSignal[]>;
 }
 
-const STRONG_ORDER: ConflictSignal[] = ["shared_email", "shared_phone", "shared_contact_detail"];
+type RefOf = (memberId: string) => string;
+
+const STRONG_ORDER: ConflictSignal[] = ["shared_email", "shared_phone"];
 const SIGNAL_ORDER: ConflictSignal[] = [...STRONG_ORDER, "same_first_name"];
 const dateOf = (value: string | Date) =>
   new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
@@ -78,8 +77,16 @@ function sortSignals(signals: Iterable<ConflictSignal>): ConflictSignal[] {
   return SIGNAL_ORDER.filter((signal) => unique.has(signal));
 }
 
-function byRef(refs: GuestRefs) {
-  return (left: string, right: string) => refs.refFor(left).localeCompare(refs.refFor(right));
+function makeRefCache(refs: GuestRefs): RefOf {
+  const cache = new Map<string, string>();
+  return (memberId: string) => {
+    let ref = cache.get(memberId);
+    if (ref === undefined) {
+      ref = refs.refFor(memberId);
+      cache.set(memberId, ref);
+    }
+    return ref;
+  };
 }
 
 function unusedRewardsByMember(snapshot: GuestSnapshot): Map<string, number> {
@@ -94,65 +101,44 @@ function unusedRewardsByMember(snapshot: GuestSnapshot): Map<string, number> {
   return counts;
 }
 
-function directEdgesFor(
-  component: string[],
-  groups: DirectGroup[],
-  factsById: Map<string, GuestFacts>,
-  maskHeldBackEdges: boolean,
-  refs: GuestRefs
-): { edges: DirectEdge[]; transitive: boolean; memberStrongSignals: Map<string, Set<ConflictSignal>> } {
-  const refSort = byRef(refs);
-  const memberSet = new Set(component);
-  const neighbors = new Map<string, Set<string>>();
-  const pairSignals = new Map<string, { a: string; b: string; signals: Set<ConflictSignal> }>();
-  const memberStrongSignals = new Map<string, Set<ConflictSignal>>();
-  const ensure = <K, V>(map: Map<K, Set<V>>, key: K) => {
-    let set = map.get(key);
-    if (!set) {
-      set = new Set();
-      map.set(key, set);
-    }
-    return set;
-  };
+/** Checks whether every pair in a component shares at least one group without enumerating all pairs. */
+function isTransitiveComponent(component: string[], groups: DirectGroup[]): boolean {
+  const size = component.length;
+  if (size <= 2 || groups.length <= 1) return false;
+  if (groups.some((group) => group.members.length === size)) return false;
 
-  let singleGroupCoversAll = false;
-  for (const group of groups) {
-    const inside = group.members.filter((id) => memberSet.has(id));
-    if (inside.length < 2) continue;
-    if (inside.length === component.length) singleGroupCoversAll = true;
-    const sorted = [...inside].sort(refSort);
-    for (let i = 0; i < sorted.length; i++) {
-      const a = sorted[i]!;
-      const aHeld = heldBack(factsById.get(a)!);
-      for (let j = i + 1; j < sorted.length; j++) {
-        const b = sorted[j]!;
-        const bHeld = heldBack(factsById.get(b)!);
-        ensure(neighbors, a).add(b);
-        ensure(neighbors, b).add(a);
-        const effective: ConflictSignal = maskHeldBackEdges && (aHeld || bHeld)
-          ? "shared_contact_detail"
-          : group.signal;
-        ensure(memberStrongSignals, a).add(effective);
-        ensure(memberStrongSignals, b).add(effective);
-        const edgeKey = `${a}\0${b}`;
-        let edge = pairSignals.get(edgeKey);
-        if (!edge) {
-          edge = { a, b, signals: new Set() };
-          pairSignals.set(edgeKey, edge);
-        }
-        edge.signals.add(effective);
-      }
+  const indexById = new Map(component.map((id, index) => [id, index]));
+  const memberGroups: number[][] = Array.from({ length: size }, () => []);
+  for (let g = 0; g < groups.length; g++) {
+    for (const id of groups[g]!.members) {
+      const idx = indexById.get(id);
+      if (idx !== undefined) memberGroups[idx]!.push(g);
     }
   }
 
-  const transitive = component.length > 2 && !singleGroupCoversAll
-    && component.some((id) => (neighbors.get(id)?.size ?? 0) < component.length - 1);
+  const seen = new Int32Array(size);
+  let stamp = 0;
+  for (let i = 0; i < size; i++) {
+    const groupIndices = memberGroups[i]!;
+    let maxPeers = 0;
+    for (const g of groupIndices) maxPeers += groups[g]!.members.length - 1;
+    if (maxPeers < size - 1) return true;
 
-  const edges: DirectEdge[] = [...pairSignals.values()]
-    .map(({ a, b, signals }) => ({ a, b, signals: sortSignals(signals) }))
-    .sort((left, right) => refSort(left.a, right.a) || refSort(left.b, right.b));
-
-  return { edges, transitive, memberStrongSignals };
+    stamp++;
+    seen[i] = stamp;
+    let peers = 0;
+    for (const g of groupIndices) {
+      for (const peerId of groups[g]!.members) {
+        const peerIndex = indexById.get(peerId)!;
+        if (seen[peerIndex] !== stamp) {
+          seen[peerIndex] = stamp;
+          peers++;
+        }
+      }
+    }
+    if (peers < size - 1) return true;
+  }
+  return false;
 }
 
 function buildStrongClusters(
@@ -160,12 +146,13 @@ function buildStrongClusters(
   sharedEmailGroups: string[][],
   factsById: Map<string, GuestFacts>,
   erasedIds: Set<string>,
-  options: ConflictToolOptions,
-  excludeHeldBack: boolean
+  excludeHeldBack: boolean,
+  refOf: RefOf
 ): ConflictCluster[] {
-  const refSort = byRef(options.refs);
+  const refSort = (left: string, right: string) => refOf(left).localeCompare(refOf(right));
   const eligibleGroups: DirectGroup[] = [];
   const adjacency = new Map<string, Set<string>>();
+  const groupIndicesByMember = new Map<string, number[]>();
 
   const addGroup = (group: string[], signal: StrongBaseSignal) => {
     const eligible = [...new Set(group)].filter((id) => {
@@ -174,9 +161,13 @@ function buildStrongClusters(
       return !(excludeHeldBack && heldBack(fact));
     });
     if (eligible.length < 2) return;
+    const groupIndex = eligibleGroups.length;
     eligibleGroups.push({ members: eligible, signal });
     for (const id of eligible) {
       if (!adjacency.has(id)) adjacency.set(id, new Set());
+      const indices = groupIndicesByMember.get(id);
+      if (indices) indices.push(groupIndex);
+      else groupIndicesByMember.set(id, [groupIndex]);
     }
     const anchor = eligible[0]!;
     for (const id of eligible.slice(1)) {
@@ -194,10 +185,12 @@ function buildStrongClusters(
     if (visited.has(start)) continue;
     const queue = [start];
     const component: string[] = [];
+    const clusterGroupIndices = new Set<number>();
     visited.add(start);
     while (queue.length > 0) {
       const current = queue.shift()!;
       component.push(current);
+      for (const g of groupIndicesByMember.get(current) ?? []) clusterGroupIndices.add(g);
       for (const next of adjacency.get(current) ?? []) {
         if (visited.has(next)) continue;
         visited.add(next);
@@ -205,17 +198,7 @@ function buildStrongClusters(
       }
     }
     component.sort(refSort);
-    const hasShareable = component.some((id) => !heldBack(factsById.get(id)!));
-    const hasHeldBack = component.some((id) => heldBack(factsById.get(id)!));
-    const maskHeldBackEdges = options.shareContactDetails && hasShareable && hasHeldBack;
-
-    const { edges, transitive, memberStrongSignals } = directEdgesFor(
-      component,
-      eligibleGroups,
-      factsById,
-      maskHeldBackEdges,
-      options.refs
-    );
+    const clusterGroups = [...clusterGroupIndices].map((g) => eligibleGroups[g]!);
 
     const firstNames = new Map<string, number>();
     for (const id of component) {
@@ -226,10 +209,20 @@ function buildStrongClusters(
     const perMember = new Map<string, ConflictSignal[]>();
     const allStrong = new Set<ConflictSignal>();
     const allWeak = new Set<ConflictSignal>();
+    const strongFor = new Map<string, Set<StrongBaseSignal>>();
+    for (const group of clusterGroups) {
+      allStrong.add(group.signal);
+      for (const id of group.members) {
+        let set = strongFor.get(id);
+        if (!set) {
+          set = new Set();
+          strongFor.set(id, set);
+        }
+        set.add(group.signal);
+      }
+    }
     for (const id of component) {
-      const strongForMember = memberStrongSignals.get(id) ?? new Set<ConflictSignal>();
-      const combined = new Set<ConflictSignal>(strongForMember);
-      for (const signal of strongForMember) allStrong.add(signal);
+      const combined = new Set<ConflictSignal>(strongFor.get(id) ?? []);
       const first = firstNameOf(factsById.get(id)?.name)?.toLowerCase();
       if (first && (firstNames.get(first) ?? 0) > 1) {
         combined.add("same_first_name");
@@ -243,8 +236,8 @@ function buildStrongClusters(
       memberIds: component,
       strongSignals: STRONG_ORDER.filter((signal) => allStrong.has(signal)),
       weakSignals: allWeak.has("same_first_name") ? ["same_first_name"] : [],
-      transitive,
-      edges,
+      transitive: isTransitiveComponent(component, clusterGroups),
+      groups: clusterGroups,
       memberSignals: perMember
     });
   }
@@ -255,10 +248,10 @@ function buildWeakNameClusters(
   guests: GuestFacts[],
   erasedIds: Set<string>,
   strongClusters: ConflictCluster[],
-  refs: GuestRefs,
+  refOf: RefOf,
   excludeHeldBack: boolean
 ): ConflictCluster[] {
-  const refSort = byRef(refs);
+  const refSort = (left: string, right: string) => refOf(left).localeCompare(refOf(right));
   const byFirstName = new Map<string, string[]>();
   for (const guest of guests) {
     if (erasedIds.has(guest.memberId)) continue;
@@ -282,38 +275,118 @@ function buildWeakNameClusters(
       strongSignals: [],
       weakSignals: ["same_first_name"],
       transitive: false,
-      edges: [],
+      groups: [],
       memberSignals: new Map(unique.map((id) => [id, ["same_first_name"]]))
     });
   }
   return weakClusters;
 }
 
-function compareClusters(left: ConflictCluster, right: ConflictCluster, refs: GuestRefs): number {
+function compareClusters(left: ConflictCluster, right: ConflictCluster, refOf: RefOf): number {
   if (left.strength !== right.strength) return left.strength === "strong" ? -1 : 1;
   const rank = (cluster: ConflictCluster) =>
-    (cluster.strongSignals.includes("shared_email") ? 8 : 0)
-    + (cluster.strongSignals.includes("shared_phone") ? 4 : 0)
-    + (cluster.strongSignals.includes("shared_contact_detail") ? 2 : 0)
+    (cluster.strongSignals.includes("shared_email") ? 4 : 0)
+    + (cluster.strongSignals.includes("shared_phone") ? 2 : 0)
     + (cluster.weakSignals.includes("same_first_name") ? 1 : 0);
   const diff = rank(right) - rank(left);
   if (diff !== 0) return diff;
   if (right.memberIds.length !== left.memberIds.length) return right.memberIds.length - left.memberIds.length;
-  return refs.refFor(left.memberIds[0]!).localeCompare(refs.refFor(right.memberIds[0]!));
+  return refOf(left.memberIds[0]!).localeCompare(refOf(right.memberIds[0]!));
+}
+
+function orderMembersForDisplay(cluster: ConflictCluster, matchedIds: Set<string> | undefined, refOf: RefOf): string[] {
+  const refSort = (left: string, right: string) => refOf(left).localeCompare(refOf(right));
+  if (!matchedIds || matchedIds.size === 0) return cluster.memberIds;
+
+  const matched = new Set<string>();
+  const neighbors = new Set<string>();
+  for (const id of cluster.memberIds) {
+    if (matchedIds.has(id)) matched.add(id);
+  }
+  if (matched.size === 0) return cluster.memberIds;
+
+  for (const group of cluster.groups) {
+    if (group.members.some((id) => matched.has(id))) {
+      for (const id of group.members) {
+        if (!matched.has(id)) neighbors.add(id);
+      }
+    }
+  }
+  const rest = cluster.memberIds.filter((id) => !matched.has(id) && !neighbors.has(id));
+  return [
+    ...[...matched].sort(refSort),
+    ...[...neighbors].sort(refSort),
+    ...rest
+  ];
+}
+
+/** Builds direct links strictly for the displayed subset (max 25 members). */
+function formatVisibleDirectLinks(
+  cluster: ConflictCluster,
+  shownMembers: string[],
+  refOf: RefOf
+): string | undefined {
+  if (!cluster.transitive || cluster.groups.length === 0) return undefined;
+  const shownSet = new Set(shownMembers);
+  const refSort = (left: string, right: string) => refOf(left).localeCompare(refOf(right));
+  const pairSignals = new Map<string, { a: string; b: string; signals: Set<StrongBaseSignal> }>();
+
+  for (const group of cluster.groups) {
+    const inside = group.members.filter((id) => shownSet.has(id)).sort(refSort);
+    if (inside.length < 2) continue;
+    for (let i = 0; i < inside.length; i++) {
+      const a = inside[i]!;
+      for (let j = i + 1; j < inside.length; j++) {
+        const b = inside[j]!;
+        const key = `${a}\0${b}`;
+        let edge = pairSignals.get(key);
+        if (!edge) {
+          edge = { a, b, signals: new Set() };
+          pairSignals.set(key, edge);
+        }
+        edge.signals.add(group.signal);
+      }
+    }
+  }
+
+  const edges = [...pairSignals.values()]
+    .sort((left, right) => refSort(left.a, right.a) || refSort(left.b, right.b));
+  if (edges.length === 0) return undefined;
+
+  const shownEdges = edges.slice(0, MAX_EDGES_SHOWN);
+  const edgeText = shownEdges
+    .map(({ a, b, signals }) => `${refOf(a)} ↔ ${refOf(b)} (${sortSignals(signals).join(", ")})`)
+    .join("; ");
+  const omittedVisible = edges.length - shownEdges.length;
+  const hasOmittedMembers = shownMembers.length < cluster.memberIds.length;
+  const suffix = omittedVisible > 0
+    ? hasOmittedMembers
+      ? `; and ${omittedVisible} more direct link(s) between shown profiles, plus direct link(s) involving omitted profiles`
+      : `; and ${omittedVisible} more direct link(s)`
+    : hasOmittedMembers
+      ? "; plus direct link(s) involving omitted profiles"
+      : "";
+  return `Direct links: ${edgeText}${suffix}`;
 }
 
 function formatProfileLine(
   guest: GuestFacts,
   opts: {
-    refs: GuestRefs;
+    refOf: RefOf;
     erased: boolean;
+    hideRelay: boolean;
     applePrivateRelay: boolean;
     unusedRewards: number;
     signals?: ConflictSignal[];
   }
 ): string {
+  const relayValue = opts.erased
+    ? "false"
+    : opts.hideRelay
+      ? "not shown"
+      : String(opts.applePrivateRelay);
   const parts = [
-    `${displayName(guest, opts.erased)} (reference ${opts.refs.refFor(guest.memberId)})`,
+    `${displayName(guest, opts.erased)} (reference ${opts.refOf(guest.memberId)})`,
     `status: ${inert(guest.status)}`,
     `joined: ${dateOf(guest.joinedAt)}`,
     `Visits: ${guest.visits.length}`,
@@ -321,7 +394,7 @@ function formatProfileLine(
     `balance: ${amountOf(guest.balance.available, guest.balance.unit)}`,
     `Unused rewards: ${opts.unusedRewards}`,
     `Marketing messages: ${marketingAnswer(guest)}`,
-    `apple_private_relay: ${opts.erased ? "false" : String(opts.applePrivateRelay)}`
+    `apple_private_relay: ${relayValue}`
   ];
   if (opts.signals && opts.signals.length > 0) parts.push(`match signals: ${opts.signals.join(", ")}`);
   return `- ${parts.join(" | ")}`;
@@ -344,8 +417,10 @@ function formatClusters(
     erasedIds: Set<string>;
     relayIds: Set<string>;
     unusedById: Map<string, number>;
-    refs: GuestRefs;
-  }
+    shareContactDetails: boolean;
+    refOf: RefOf;
+  },
+  matchedIds?: Set<string>
 ): string[] {
   const blocks: string[] = [];
   let remainingProfiles = MAX_PROFILES_TOTAL;
@@ -353,34 +428,27 @@ function formatClusters(
 
   for (const cluster of clusters) {
     if (renderedClusters >= CLUSTERS_SHOWN || remainingProfiles <= 0) break;
-    const take = Math.min(MAX_MEMBERS_PER_CLUSTER, remainingProfiles, cluster.memberIds.length);
-    const shownMembers = cluster.memberIds.slice(0, take);
+    const ordered = orderMembersForDisplay(cluster, matchedIds, data.refOf);
+    const take = Math.min(MAX_MEMBERS_PER_CLUSTER, remainingProfiles, ordered.length);
+    const shownMembers = ordered.slice(0, take);
     remainingProfiles -= take;
 
     const lines = [formatClusterHeader(cluster, renderedClusters)];
-    if (cluster.transitive && cluster.edges.length > 0) {
-      const shownMemberSet = new Set(shownMembers);
-      const visibleEdges = cluster.edges.filter((edge) => shownMemberSet.has(edge.a) && shownMemberSet.has(edge.b));
-      const shownEdges = visibleEdges.slice(0, MAX_EDGES_SHOWN);
-      if (shownEdges.length > 0) {
-        const edgeText = shownEdges
-          .map((edge) => `${data.refs.refFor(edge.a)} ↔ ${data.refs.refFor(edge.b)} (${edge.signals.join(", ")})`)
-          .join("; ");
-        const omittedEdges = visibleEdges.length - shownEdges.length;
-        lines.push(`Direct links: ${edgeText}${omittedEdges > 0 ? `; and ${omittedEdges} more direct link(s)` : ""}`);
-      }
-    }
+    const directLinks = formatVisibleDirectLinks(cluster, shownMembers, data.refOf);
+    if (directLinks) lines.push(directLinks);
     for (const id of shownMembers) {
-      lines.push(formatProfileLine(data.factsById.get(id)!, {
-        refs: data.refs,
+      const guest = data.factsById.get(id)!;
+      lines.push(formatProfileLine(guest, {
+        refOf: data.refOf,
         erased: data.erasedIds.has(id),
+        hideRelay: data.shareContactDetails && heldBack(guest),
         applePrivateRelay: data.relayIds.has(id),
         unusedRewards: data.unusedById.get(id) ?? 0,
         signals: cluster.memberSignals.get(id) ?? []
       }));
     }
-    if (take < cluster.memberIds.length) {
-      lines.push(`... and ${cluster.memberIds.length - take} more profile(s) in this cluster omitted.`);
+    if (take < ordered.length) {
+      lines.push(`... and ${ordered.length - take} more profile(s) in this cluster omitted.`);
     }
     blocks.push(lines.join("\n"));
     renderedClusters++;
@@ -393,20 +461,31 @@ function formatClusters(
   return blocks;
 }
 
+function isWholeEmailQuery(wanted: string): boolean {
+  const found = addressesIn(wanted);
+  return found.length === 1 && found[0] === wanted;
+}
+
+function isWholePhoneQuery(wanted: string): string {
+  if (!ONE_PHONE_QUERY.test(westernDigits(wanted))) return "";
+  return normalizedPhone(wanted);
+}
+
 function matchGuests(
   summary: GuestSummary,
   query: string,
   erasedIds: Set<string>,
-  options: ConflictToolOptions
+  options: ConflictToolOptions,
+  refOf: RefOf
 ): { found: GuestFacts[]; byReference: boolean; byContactQuery: boolean; firstNameCaution: boolean } {
   const wanted = plainText(query).toLowerCase();
   if (!wanted) return { found: [], byReference: false, byContactQuery: false, firstNameCaution: false };
-  const refSort = byRef(options.refs);
+  const refSort = (left: string, right: string) => refOf(left).localeCompare(refOf(right));
   const byReference = isGuestRef(wanted);
   if (byReference) {
     return {
       found: summary.guests
-        .filter((guest) => options.refs.refFor(guest.memberId) === wanted)
+        .filter((guest) => refOf(guest.memberId) === wanted)
         .sort((a, b) => refSort(a.memberId, b.memberId)),
       byReference: true,
       byContactQuery: false,
@@ -419,18 +498,25 @@ function matchGuests(
   const partial = firstName === "" ? [] : liveGuests.filter((guest) => nameIn(guest).includes(firstName));
   const exact = partial.filter((guest) => nameIn(guest) === firstName);
   const named = new Set(exact.length > 0 ? exact : partial);
-  const wantedPhone = normalizedPhone(wanted);
+
+  const wholeEmail = isWholeEmailQuery(wanted);
+  const wholePhone = isWholePhoneQuery(wanted);
   const byContact = (guest: GuestFacts) =>
     options.shareContactDetails
     && !heldBack(guest)
     && (
-      wanted === plainText(guest.email).toLowerCase()
-      || (wantedPhone !== "" && wantedPhone === normalizedPhone(guest.phone))
+      (wholeEmail && wanted === plainText(guest.email).toLowerCase())
+      || (wholePhone !== "" && wholePhone === normalizedPhone(guest.phone))
     );
-  const found = liveGuests
-    .filter((guest) => named.has(guest) || byContact(guest))
-    .sort((a, b) => refSort(a.memberId, b.memberId));
-  const byContactQuery = named.size === 0 && found.length > 0;
+
+  const found: GuestFacts[] = [];
+  let byContactQuery = false;
+  for (const guest of liveGuests) {
+    const matchedContact = byContact(guest);
+    if (matchedContact) byContactQuery = true;
+    if (named.has(guest) || matchedContact) found.push(guest);
+  }
+  found.sort((a, b) => refSort(a.memberId, b.memberId));
   return { found, byReference: false, byContactQuery, firstNameCaution: named.size > 0 && /[\s,]/.test(wanted) };
 }
 
@@ -440,6 +526,7 @@ export function checkAccountConflicts(
   options: ConflictToolOptions,
   query?: string
 ): string {
+  const refOf = makeRefCache(options.refs);
   const signals = snapshot.identity_signals ?? identitySignals(snapshot);
   const erasedIds = new Set(snapshot.members.filter(isErasedMember).map(({ member }) => member.member_id));
   const relayIds = new Set(signals.apple_private_relay.filter((id) => !erasedIds.has(id)));
@@ -447,31 +534,50 @@ export function checkAccountConflicts(
   const unusedById = unusedRewardsByMember(snapshot);
 
   const heading = `${GUEST_TEXT_NOTICE}\nAs of ${dateOf(summary.at)}, read-only duplicate account check.\n`;
-  const renderData = { factsById, erasedIds, relayIds, unusedById, refs: options.refs };
+  const renderData = {
+    factsById,
+    erasedIds,
+    relayIds,
+    unusedById,
+    shareContactDetails: options.shareContactDetails,
+    refOf
+  };
+  const notesFooter = [
+    ...(options.shareContactDetails ? [CONTACT_SHARING_OMISSION_NOTE] : []),
+    NO_MERGE_WARNING
+  ];
   const footer = [
     "Email addresses, phone numbers, and internal IDs are not shown here. Use lip_guest or Admin to inspect permitted details.",
     OPT_OUT_NOTE,
-    NO_MERGE_WARNING
+    ...notesFooter
   ];
 
-  const clustersFor = (excludeHeldBack: boolean) => {
-    const strong = buildStrongClusters(signals.shared_phone_groups, signals.shared_email_groups, factsById, erasedIds, options, excludeHeldBack);
-    const weak = buildWeakNameClusters(summary.guests, erasedIds, strong, options.refs, excludeHeldBack);
+  const clustersFor = (excludeHeldBackWeak: boolean) => {
+    // When contact sharing is on, held-back guests are always excluded from strong email/phone checks.
+    const strong = buildStrongClusters(
+      signals.shared_phone_groups,
+      signals.shared_email_groups,
+      factsById,
+      erasedIds,
+      options.shareContactDetails,
+      refOf
+    );
+    const weak = buildWeakNameClusters(summary.guests, erasedIds, strong, refOf, excludeHeldBackWeak);
     return {
       strong,
       weak,
-      all: [...strong, ...weak].sort((left, right) => compareClusters(left, right, options.refs))
+      all: [...strong, ...weak].sort((left, right) => compareClusters(left, right, refOf))
     };
   };
 
   if (query !== undefined) {
-    const { found, byReference, byContactQuery, firstNameCaution } = matchGuests(summary, query, erasedIds, options);
+    const { found, byReference, byContactQuery, firstNameCaution } = matchGuests(summary, query, erasedIds, options, refOf);
     if (byReference && found.length === 0) {
       return [
         heading,
         "That guest reference is not from this session. References are made new each time the assistant connects. Call lip_check_account_conflicts without a guest, or look the guest up by first name.",
         "",
-        NO_MERGE_WARNING
+        ...notesFooter
       ].join("\n");
     }
     if (found.length === 0) {
@@ -479,10 +585,9 @@ export function checkAccountConflicts(
         heading,
         "No guest matches that reference or first name.",
         "",
-        NO_MERGE_WARNING
+        ...notesFooter
       ].join("\n");
     }
-    // Never return held-back guests when a query matched by email or phone.
     const { all } = clustersFor(byContactQuery);
     const matchedIds = new Set(found.map((guest) => guest.memberId));
     const relevant = all.filter((cluster) => cluster.memberIds.some((id) => matchedIds.has(id)));
@@ -497,21 +602,22 @@ export function checkAccountConflicts(
         ...notes,
         "No conflicting profiles found for:",
         ...shownFound.map((guest) => formatProfileLine(guest, {
-          refs: options.refs,
+          refOf,
           erased: erasedIds.has(guest.memberId),
+          hideRelay: options.shareContactDetails && heldBack(guest),
           applePrivateRelay: relayIds.has(guest.memberId),
           unusedRewards: unusedById.get(guest.memberId) ?? 0
         })),
         ...(shownFound.length < found.length ? [`... and ${found.length - shownFound.length} more matching profile(s) omitted.`] : []),
         "",
-        NO_MERGE_WARNING
+        ...notesFooter
       ].join("\n");
     }
 
     return [
       heading,
       ...notes,
-      ...formatClusters(relevant, renderData),
+      ...formatClusters(relevant, renderData, matchedIds),
       "",
       ...footer
     ].join("\n");
@@ -523,7 +629,7 @@ export function checkAccountConflicts(
       heading,
       "No candidate duplicate account clusters found (checked shared phone, shared email, and same first name).",
       "",
-      NO_MERGE_WARNING
+      ...notesFooter
     ].join("\n");
   }
 
@@ -547,7 +653,7 @@ export function registerConflictTools(
   server.registerTool(
     "lip_check_account_conflicts",
     {
-      description: `Read-only lookup for candidate duplicate accounts or identity conflicts (shared phone, shared email, or same first name as a weak signal). Flags Apple Private Relay addresses as a boolean only and never exposes raw email addresses, phone numbers, or internal IDs. Never merges or modifies accounts; a human must verify ownership before changing anything. ${WHERE_RESULTS_GO}`,
+      description: `Read-only lookup for candidate duplicate accounts or identity conflicts (shared phone, shared email, or same first name as a weak signal). Flags Apple Private Relay addresses as a boolean only and never exposes raw email addresses, phone numbers, or internal IDs. When contact sharing is on, guests who have not agreed to marketing are omitted from email/phone conflict checks. Never merges or modifies accounts; a human must verify ownership before changing anything. ${WHERE_RESULTS_GO}`,
       inputSchema: z.object({
         guest: z.string().max(200).optional()
           .describe("Optional ephemeral reference or first name (email/phone only when contact details are enabled for opted-in guests). Omit to scan for all candidate clusters.")

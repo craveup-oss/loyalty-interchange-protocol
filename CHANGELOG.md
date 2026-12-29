@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## 0.4.2 - 2026-12-29
+
+- **MCP (20 tools total, up from 13):**
+  - Add `lip_list_issued_rewards` and `lip_preview_gift_payload` for read-only
+    issued-reward wallet inspection and local protocol payload previews
+    (omits coupon/QR values, guest IDs, issued-reward IDs, and free-text
+    cancellation reasons).
+  - Add `lip_list_rewards` (read-only) and `lip_add_reward_draft` (write,
+    hidden under `LIP_MCP_READ_ONLY=true`) with atomic `create_only` and
+    `expected_draft_version` guards on `PUT /admin/api/v1/program/rewards`.
+  - Add `lip_order_ledger` and `lip_explain_order` for read-only ledger
+    debugging (including linked adjustments/reversals across orders) and
+    earning/reward eligibility estimates.
+  - Add `lip_check_account_conflicts` for read-only duplicate-account checks
+    using normalized US/international phone matching, email matching, and weak
+    first-name signals without merging accounts or leaking raw contact details.
+- **Docs & site:** refresh the README and landing page (with live GitHub stars
+  counter and telemetry disclosure), and update `docs/using-lip-with-ai.md`,
+  `docs-site/guides/using-lip-with-ai.mdx`, and `packages/mcp/README.md` with
+  the 20-tool table, role matrix, and privacy disclosures.
+- **CI & tests:** print failed tests from `vitest-report.json` on JSON-suite
+  failure, stabilize `tests/unit/postgres-access-control.test.ts` with
+  advisory-lock blocking and `pg_stat_clear_snapshot()`, and relax the
+  3,000-profile conflict linearity bound to 500 ms for V8 coverage runs.
+
 ## 0.4.1 - 2026-12-28
 
 - **Security:** make `attachEnvironment` conditional on allowed statuses

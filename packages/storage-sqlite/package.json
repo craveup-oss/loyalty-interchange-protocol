@@ -1,6 +1,6 @@
 {
   "name": "@loyalty-interchange/storage-sqlite",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "SQLite state store for the OpenRegulars reference platform.",
   "license": "Apache-2.0",
   "repository": {
@@ -37,7 +37,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@loyalty-interchange/storage": "0.4.1",
+    "@loyalty-interchange/storage": "0.4.2",
     "better-sqlite3": "^12.11.1"
   },
   "devDependencies": {

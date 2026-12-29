@@ -3,6 +3,24 @@ title: "Changelog"
 description: "Release notes and product updates for OpenRegulars"
 ---
 
+<Update label="0.4.2" description="2026-12-29">
+  ## Seven new MCP tools, atomic reward drafts, and refreshed docs
+
+  - **MCP (20 tools total):** add `lip_list_issued_rewards`,
+    `lip_preview_gift_payload`, `lip_list_rewards`, `lip_add_reward_draft`,
+    `lip_order_ledger`, `lip_explain_order`, and `lip_check_account_conflicts`
+    (18 read-only, 2 write tools hidden by `LIP_MCP_READ_ONLY=true`).
+  - **Safe concurrent drafts:** add atomic `create_only` and
+    `expected_draft_version` guards to `PUT /admin/api/v1/program/rewards`.
+  - **Docs & landing page:** refresh the README and site (with live GitHub
+    stars and telemetry disclosure), and document all 20 MCP tools, roles, and
+    privacy disclosures.
+  - **CI & tests:** print failed tests from `vitest-report.json` on failure,
+    stabilize Postgres connection-drop tests deterministically with advisory
+    locks and `pg_stat_clear_snapshot()`, and relax the 3,000-profile conflict
+    test bound to 500 ms for V8 coverage.
+</Update>
+
 <Update label="0.4.1" description="2026-12-28">
   ## Security hardening, Settings, Gmail, AI provider, and neutral customer issuer
 

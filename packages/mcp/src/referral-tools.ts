@@ -300,30 +300,35 @@ export function checkReferralEligibility(
   }
 
   // 3. Referee history check: 0 (pre-first-order) vs 1 (qualifying-order review) vs >1 (repeat guest block)
-  // plus non-accrual ledger history (e.g. manual/migrated balances).
+  // Group accrual rows by order_id (falling back to entry_id) so multi-unit orders count once.
   const visitCount = referee.visits.length;
   const refereeLedger = snapshot.ledger.filter((entry) => entry.member_id === referee.memberId);
-  const accrualCount = refereeLedger.filter((entry) => entry.operation === "accrual").length;
+  const accrualOrderKeys = new Set(
+    refereeLedger
+      .filter((entry) => entry.operation === "accrual")
+      .map((entry) => (entry.order_id !== undefined ? `order:${entry.order_id}` : `entry:${entry.entry_id}`))
+  );
+  const accrualOrderCount = accrualOrderKeys.size;
   const nonAccrualEntries = refereeLedger.filter((entry) => entry.operation !== "accrual");
   const manualCount = nonAccrualEntries.filter((entry) => entry.operation === "manual").length;
   const otherNonAccrualCount = nonAccrualEntries.length - manualCount;
 
-  if (visitCount > 1 || accrualCount > 1) {
+  if (visitCount > 1 || accrualOrderCount > 1) {
     if (allowExistingReferee) {
-      checkLines.push(`- [PASS] Referee history (override allow_existing_referee: true): existing repeat guest (${visitCount} qualifying visit(s), ${accrualCount} accrual ledger entry/entries).`);
+      checkLines.push(`- [PASS] Referee history (override allow_existing_referee: true): existing repeat guest (${visitCount} qualifying visit(s), ${accrualOrderCount} accrual order(s)).`);
     } else {
       blockReasons.push("referee_existing_guest");
-      checkLines.push(`- [BLOCK] Referee history: existing repeat guest (${visitCount} qualifying visit(s), ${accrualCount} accrual ledger entry/entries). Pass allow_existing_referee: true to override.`);
+      checkLines.push(`- [BLOCK] Referee history: existing repeat guest (${visitCount} qualifying visit(s), ${accrualOrderCount} accrual order(s)). Pass allow_existing_referee: true to override.`);
     }
-  } else if (visitCount === 1 || accrualCount === 1) {
+  } else if (visitCount === 1 || accrualOrderCount === 1) {
     needsVerification = true;
     if (visitCount === 1) {
-      checkLines.push(`- [NEEDS VERIFICATION] Referee history: 1 qualifying visit (${accrualCount} accrual ledger entry) — ready for qualifying-order review (order value and timing not checked from this snapshot).`);
+      checkLines.push(`- [NEEDS VERIFICATION] Referee history: 1 qualifying visit (${accrualOrderCount} accrual order) — ready for qualifying-order review (order value and timing not checked from this snapshot).`);
     } else {
-      checkLines.push("- [NEEDS VERIFICATION] Referee history: 0 net qualifying visits, 1 accrual ledger entry (likely reversed/refunded) — verify order status in Admin before awarding.");
+      checkLines.push("- [NEEDS VERIFICATION] Referee history: 0 net qualifying visits, 1 accrual order (zero-amount, reversed, or refunded) — verify order status in Admin before awarding.");
     }
   } else {
-    checkLines.push("- [PASS] Referee history: pre-first-order (qualifying first order not yet recorded; 0 qualifying visits, 0 accrual ledger entries).");
+    checkLines.push("- [PASS] Referee history: pre-first-order (qualifying first order not yet recorded; 0 qualifying visits, 0 accrual orders).");
   }
 
   if (nonAccrualEntries.length > 0) {

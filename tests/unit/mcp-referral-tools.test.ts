@@ -309,7 +309,7 @@ describe("lip_preview_referral_rules", () => {
       expect(clf).toContain("CLF");
 
       // Fail closed if Intl.supportedValuesOf is unavailable (ZZZ must NOT silently pass).
-      const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+      const intl = Intl as unknown as { supportedValuesOf?: ((key: string) => string[]) | undefined };
       const originalSupported = intl.supportedValuesOf;
       intl.supportedValuesOf = undefined;
       try {
@@ -324,7 +324,11 @@ describe("lip_preview_referral_rules", () => {
         expect(unavailable).toContain("Validation: FAILED");
         expect(unavailable).toMatch(/supportedValuesOf|cannot verify/i);
       } finally {
-        intl.supportedValuesOf = originalSupported;
+        if (originalSupported !== undefined) {
+          intl.supportedValuesOf = originalSupported;
+        } else {
+          delete intl.supportedValuesOf;
+        }
       }
     } finally {
       await close();
@@ -459,7 +463,9 @@ describe("lip_check_referral_eligibility", () => {
         makeMember("ref-one", { name: "Henry Cho" }),
         makeMember("ref-repeat", { name: "Maya Repeat" }),
         makeMember("ref-reversed", { name: "Iris Park" }),
-        makeMember("ref-migrated", { name: "Milo Migrated" })
+        makeMember("ref-migrated", { name: "Milo Migrated" }),
+        makeMember("ref-multi-unit", { name: "Nora MultiUnit" }),
+        makeMember("ref-refund-plus-one", { name: "Omar RefundPlusOne" })
       ],
       ledger: [
         makeAccrual("v1", "ref-one", 5),
@@ -474,7 +480,15 @@ describe("lip_check_referral_eligibility", () => {
           amount: 10,
           unit: "stamps",
           occurred_at: daysAgo(20)
-        }
+        },
+        // Single order earning across 3 units (points + stamps + credits) -> 1 distinct order, not 3!
+        makeAccrual("mu-1", "ref-multi-unit", 2, 1, "stamps", "ord-multi"),
+        makeAccrual("mu-2", "ref-multi-unit", 2, 50, "points", "ord-multi"),
+        makeAccrual("mu-3", "ref-multi-unit", 2, 100, "credits", "ord-multi"),
+        // Refunded first order + a second active order -> 2 distinct orders (repeat guest unless overridden).
+        makeAccrual("ro-1", "ref-refund-plus-one", 6, 1, "stamps", "ord-refunded"),
+        makeReversal("ro-2", "ref-refund-plus-one", "ro-1", 5, -1, "stamps", "ord-refunded"),
+        makeAccrual("ro-3", "ref-refund-plus-one", 2, 1, "stamps", "ord-second")
       ],
       customer_data: {
         profiles: [
@@ -482,7 +496,9 @@ describe("lip_check_referral_eligibility", () => {
           makeProfile("ref-one", { displayName: "Henry Cho", email: "henry@example.test", marketing: true, source: "signup" }),
           makeProfile("ref-repeat", { displayName: "Maya Repeat", email: "repeat@example.test", marketing: true, source: "signup" }),
           makeProfile("ref-reversed", { displayName: "Iris Park", email: "iris@example.test", marketing: true, source: "signup" }),
-          makeProfile("ref-migrated", { displayName: "Milo Migrated", email: "milo@example.test", marketing: true, source: "signup" })
+          makeProfile("ref-migrated", { displayName: "Milo Migrated", email: "milo@example.test", marketing: true, source: "signup" }),
+          makeProfile("ref-multi-unit", { displayName: "Nora MultiUnit", email: "nora@example.test", marketing: true, source: "signup" }),
+          makeProfile("ref-refund-plus-one", { displayName: "Omar RefundPlusOne", email: "omar@example.test", marketing: true, source: "signup" })
         ]
       }
     });
@@ -499,13 +515,23 @@ describe("lip_check_referral_eligibility", () => {
       expect(oneOrder).toMatch(/order value and timing not checked/i);
       expect(oneOrder).not.toContain("BLOCKED (referee_existing_guest)");
 
-      // >1 qualifying orders -> BLOCKED (referee_existing_guest) unless overridden
+      // Multi-unit single first order (3 accrual rows sharing 1 order_id) -> NEEDS VERIFICATION, NOT repeat block!
+      const multiUnit = await callTool("lip_check_referral_eligibility", {
+        advocate: "Grace",
+        referee: "Nora"
+      });
+      expect(multiUnit).toContain("Verdict: NEEDS VERIFICATION");
+      expect(multiUnit).toContain("ready for qualifying-order review");
+      expect(multiUnit).toContain("1 accrual order");
+      expect(multiUnit).not.toContain("BLOCKED (referee_existing_guest)");
+
+      // >1 distinct orders -> BLOCKED (referee_existing_guest) unless overridden
       const repeatBlocked = await callTool("lip_check_referral_eligibility", {
         advocate: "Grace",
         referee: "Maya"
       });
       expect(repeatBlocked).toContain("Verdict: BLOCKED (referee_existing_guest)");
-      expect(repeatBlocked).toContain("2 qualifying visit(s), 2 accrual ledger entry/entries");
+      expect(repeatBlocked).toContain("2 qualifying visit(s), 2 accrual order(s)");
 
       const repeatAllowed = await callTool("lip_check_referral_eligibility", {
         advocate: "Grace",
@@ -515,13 +541,24 @@ describe("lip_check_referral_eligibility", () => {
       expect(repeatAllowed).toContain("Verdict: ELIGIBLE FOR MANUAL REVIEW");
       expect(repeatAllowed).toContain("override allow_existing_referee: true");
 
-      // Reversed-only accrual (0 net visits, 1 accrual, 1 reversal) -> NEEDS VERIFICATION
+      // Refunded order + one active order -> 2 distinct accrual orders (BLOCKED unless overridden, flags non-accrual reversal)
+      const refundPlusOne = await callTool("lip_check_referral_eligibility", {
+        advocate: "Grace",
+        referee: "Omar"
+      });
+      expect(refundPlusOne).toContain("Verdict: BLOCKED (referee_existing_guest)");
+      expect(refundPlusOne).toContain("1 qualifying visit(s), 2 accrual order(s)");
+      expect(refundPlusOne).toContain("non-accrual");
+
+      // Reversed-only accrual (0 net visits, 1 accrual order, 1 reversal) -> NEEDS VERIFICATION with accurate wording
       const reversed = await callTool("lip_check_referral_eligibility", {
         advocate: "Grace",
         referee: "Iris"
       });
       expect(reversed).toContain("Verdict: NEEDS VERIFICATION");
-      expect(reversed).toContain("0 net qualifying visits, 1 accrual ledger entry");
+      expect(reversed).toContain("0 net qualifying visits, 1 accrual order");
+      expect(reversed).toContain("zero-amount, reversed, or refunded");
+      expect(reversed).not.toContain("likely reversed/refunded");
       expect(reversed).toContain("non-accrual");
 
       // Migrated / manual ledger entry with 0 accruals -> NEEDS VERIFICATION (never passes silently as new guest!)

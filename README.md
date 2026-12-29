@@ -149,7 +149,7 @@ Retries with the same `idempotency_key` return the original response instead of 
 
 ### Ask Your AI (MCP)
 
-Ask guest, campaign, receipt, or order-debugging questions—or preview a program rule and save a draft—from Claude Code, Claude Desktop, or Cursor. 31 MCP tools (29 read-only, 2 draft writes). A human always reviews and publishes drafts in Admin.
+Ask guest, campaign, receipt, or order-debugging questions—or preview a program rule and save a draft—from Claude Code, Claude Desktop, or Cursor. 31 MCP tools on `main` (29 read-only, 2 draft writes; 20 in published `0.4.2`). A human always reviews and publishes drafts in Admin.
 
 [MCP guide &rarr;](docs/using-lip-with-ai.md)
 
@@ -176,7 +176,7 @@ Start from a responsive web wallet showing balance, tier progress, and ready rew
 
 ## Works With Your AI Assistant (MCP)
 
-OpenRegulars ships an official MCP server (`@loyalty-interchange/mcp`) with **31 tools** (29 read-only, 2 write tools hidden by `LIP_MCP_READ_ONLY=true`) for everyday operator questions, support checks, campaign review, and integration development. It never publishes a program, changes a guest's balance, merges accounts, or sends a message.
+OpenRegulars ships an official MCP server (`@loyalty-interchange/mcp`) with **31 tools on `main`** (29 read-only, 2 write tools hidden by `LIP_MCP_READ_ONLY=true`; 20 in published `0.4.2`) for everyday operator questions, support checks, campaign review, and integration development. It never publishes a program, changes a guest's balance, merges accounts, or sends a message.
 
 | Ask | Tool | What it does |
 | --- | --- | --- |

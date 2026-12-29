@@ -16,7 +16,8 @@ npm install @loyalty-interchange/mcp
 ## Guest, support, and debugging tools
 
 With OpenRegulars running, an assistant can answer everyday operator and
-support questions across **31 MCP tools** (29 read-only, 2 draft writes):
+support questions across **31 MCP tools on `main`** (29 read-only, 2 draft
+writes; 20 in published `0.4.2`):
 
 - **Guests & wallet:** `lip_guests_worth_a_look`, `lip_guest`,
   `lip_week_summary`, and `lip_list_issued_rewards`.
@@ -48,21 +49,24 @@ cancellation reason is on record), order-ledger IDs (with known guest IDs
 redacted) and point movements, in-store hold order/location IDs and UTC expiry
 times, campaign and segment summaries (including `has_email`/`has_phone`
 presence flags and `BigInt` run totals over the server's latest 100 runs, where
-`holdout` is counted inside `skipped`), marketing answer, and for conflict,
-merge-plan, and referral checks, shared-email/phone links and Apple Private
-Relay booleans. A guest is called by an ephemeral session reference, never by
-their raw ID. Issued-reward IDs, coupon/QR values, free-text cancellation
-reasons, and raw campaign error strings are omitted. Known member IDs,
-issued-reward IDs, emails, and formatted phone numbers are redacted from
-in-store/campaign text fields before truncation. Note that `eraseMember` does
-not clear free-text `cancellation_reason` on issued rewards, `reason` on manual
+`holdout` is counted inside `skipped`), marketing answer, shared-email/phone links for conflict, merge-plan, and
+referral checks, and Apple Private Relay booleans for conflict and merge-plan
+checks. A guest is called by an ephemeral session reference, never by their raw
+ID. Issued-reward IDs, coupon/QR values, free-text cancellation reasons, and raw
+campaign error strings are omitted. Before 80-character truncation, known member
+IDs are redacted from order/receipt IDs and (on token boundaries)
+campaign/segment/tier/reward names, and known member IDs, issued-reward IDs,
+email substrings, and formatted phone numbers are redacted from in-store
+order/location/non-catalog reward IDs. Note that `eraseMember` does not clear
+free-text `cancellation_reason` on issued rewards, `reason` on manual
 adjustments, or phone/email values used as `member_id`.
 
 Raw email address, phone number, and birth date stay out unless you set
 `LIP_MCP_SHARE_CONTACT_DETAILS=true`, and then come only from `lip_guest` for a
 guest who agreed to marketing, when nobody at the same address or number said
-no (and `lip_check_account_conflicts` then excludes non-opted-in guests from
-email/phone matching). A guest is looked up by reference or first name.
+no (and `lip_check_account_conflicts`, `lip_plan_member_merge`, and
+`lip_check_referral_eligibility` then omit email/phone matching for held-back
+guests). A guest is looked up by reference or first name.
 
 ## Program tools
 

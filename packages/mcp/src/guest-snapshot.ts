@@ -7,7 +7,11 @@ import { inert } from "./guest-text.js";
 // snapshot never reach a tool.
 // Day counts and dates are worked out from these, so a time nobody can read stops here.
 const time = z.string().refine((value) => Number.isFinite(Date.parse(value)));
-const optionalTime = time.optional().catch(undefined);
+// Distinguish absent (undefined) from malformed ("invalid") without breaking guest tools or leaking raw text.
+const optionalTime = z.unknown().transform((value) => {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : "invalid";
+}).optional();
 
 const snapshotSchema = z.object({
   generated_at: time,

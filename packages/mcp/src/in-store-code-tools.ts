@@ -19,7 +19,7 @@ const LONGEST_ID = 80;
 const PREVIEW_MEMBER_PLACEHOLDER = "guest-placeholder-001";
 const REDACTED_TOKEN_PLACEHOLDER = "<SINGLE_USE_TOKEN_GENERATED_SERVER_SIDE>";
 const SESSION_REF_GLOBAL = /guest-[0-9a-f]{16}/gi;
-const FORMATTED_PHONE_PATTERN = /(?<!\d)(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}(?!\d)/g;
+const FORMATTED_PHONE_PATTERN = /(?<!\d)(?:\+?1[-._:\s]?)?(?:\(\d{3}\)[-._:\s]?|\d{3}[-._:\s])\d{3}[-._:\s]\d{4}(?!\d)/g;
 const EMAIL_SUBSTRING = /[^\s@]+@[^\s@]+/g;
 const WHERE_RESULTS_GO = "Results go to the AI app you use and to whoever runs it.";
 const OMITTED_FOOTER =
@@ -366,12 +366,20 @@ export function checkRedemptionConflicts(
         continue;
       }
 
-      const windowReason = catalogReward.available_from && nowMs < Date.parse(catalogReward.available_from)
-        ? { code: "not_yet_available", detail: `available from ${utcTimestamp(catalogReward.available_from)}` }
-        : catalogReward.available_until && nowMs > Date.parse(catalogReward.available_until)
-          ? { code: "no_longer_available", detail: `availability ended ${utcTimestamp(catalogReward.available_until)}` }
-          : undefined;
-      if (windowReason) {
+      const windowCheck = (() => {
+        if (catalogReward.available_from !== undefined) {
+          const fromMs = Date.parse(catalogReward.available_from);
+          if (!Number.isFinite(fromMs)) return { kind: "unverified" as const, detail: "invalid available_from date in snapshot" };
+          if (nowMs < fromMs) return { kind: "blocked" as const, code: "not_yet_available", detail: `available from ${utcTimestamp(catalogReward.available_from)}` };
+        }
+        if (catalogReward.available_until !== undefined) {
+          const untilMs = Date.parse(catalogReward.available_until);
+          if (!Number.isFinite(untilMs)) return { kind: "unverified" as const, detail: "invalid available_until date in snapshot" };
+          if (nowMs > untilMs) return { kind: "blocked" as const, code: "no_longer_available", detail: `availability ended ${utcTimestamp(catalogReward.available_until)}` };
+        }
+        return undefined;
+      })();
+      if (windowCheck?.kind === "blocked") {
         items.push({
           bucket: "unavailable",
           priority: 4,
@@ -380,12 +388,31 @@ export function checkRedemptionConflicts(
           rawRewardId: reward.reward_id,
           render: (redact) => {
             const details = [
-              windowReason.detail,
+              windowCheck.detail,
               formatArtifact(reward),
               ...(reward.issued_at ? [`issued ${dateOf(reward.issued_at)}`] : []),
               ...(reward.expires_at ? [`expires ${dateOf(reward.expires_at)}`] : [])
             ];
-            return `- [blocked — ${windowReason.code}] ${title} (reward_id: ${redact(reward.reward_id, { isRewardId: true })}) — ${details.join("; ")}`;
+            return `- [blocked — ${windowCheck.code}] ${title} (reward_id: ${redact(reward.reward_id, { isRewardId: true })}) — ${details.join("; ")}`;
+          }
+        });
+        continue;
+      }
+      if (windowCheck?.kind === "unverified") {
+        items.push({
+          bucket: "unverified",
+          priority: 2,
+          sortTime: -(reward.issued_at ? Date.parse(reward.issued_at) : 0),
+          sortKey: reward.reward_id,
+          rawRewardId: reward.reward_id,
+          render: (redact) => {
+            const details = [
+              windowCheck.detail,
+              formatArtifact(reward),
+              ...(reward.issued_at ? [`issued ${dateOf(reward.issued_at)}`] : []),
+              ...(reward.expires_at ? [`expires ${dateOf(reward.expires_at)}`] : [])
+            ];
+            return `- [unknown — cannot verify window] ${title} (reward_id: ${redact(reward.reward_id, { isRewardId: true })}) — ${details.join("; ")}`;
           }
         });
         continue;

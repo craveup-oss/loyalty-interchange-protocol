@@ -711,6 +711,86 @@ describe("lip_check_redemption_conflicts", () => {
     await client.close();
   });
 
+  it("marks rewards with malformed available_from/available_until unverified instead of ready in-store", async () => {
+    const base = rawSnapshot();
+    base.program.rewards.push(
+      {
+        reward_id: "bad-from-reward",
+        name: "Bad from reward",
+        cost: { amount: 5, unit: "stamps" },
+        available_from: "not-a-valid-date"
+      },
+      {
+        reward_id: "bad-until-reward",
+        name: "Bad until reward",
+        cost: { amount: 5, unit: "stamps" },
+        available_until: "also-not-a-date"
+      }
+    );
+    base.issued_rewards = [
+      {
+        issued_reward_id: "ir-bad-from",
+        member_id: "maya-chen-raw-id",
+        reward_id: "bad-from-reward",
+        status: "issued",
+        issued_at: ISSUED,
+        expires_at: FUTURE_REWARD
+      },
+      {
+        issued_reward_id: "ir-bad-until",
+        member_id: "maya-chen-raw-id",
+        reward_id: "bad-until-reward",
+        status: "issued",
+        issued_at: ISSUED,
+        expires_at: FUTURE_REWARD
+      }
+    ];
+    base.reservations = [];
+
+    const { client, tool } = await connect({ workspace: mockWorkspace(base) });
+    const out = await tool("lip_check_redemption_conflicts", { guest: referenceOf("maya-chen-raw-id") });
+    expect(out).toContain("0 ready for in-store scan");
+    expect(out).toContain("2 unverified");
+    expect(out).toContain("invalid available_from date");
+    expect(out).toContain("invalid available_until date");
+    expect(out).not.toContain("not-a-valid-date");
+    expect(out).not.toContain("also-not-a-date");
+    await client.close();
+  });
+
+  it("redacts formatted phone numbers with parentheses, underscore, and colon separators while keeping timestamps intact", async () => {
+    const base = rawSnapshot();
+    base.issued_rewards = [
+      {
+        issued_reward_id: "ir-phone-shapes",
+        member_id: "maya-chen-raw-id",
+        reward_id: "free-coffee",
+        status: "issued",
+        issued_at: ISSUED,
+        expires_at: FUTURE_REWARD
+      }
+    ];
+    base.reservations = [
+      {
+        member_id: "maya-chen-raw-id",
+        reward_id: "free-coffee",
+        issued_reward_id: "ir-phone-shapes",
+        order_id: "1735490000000",
+        location_id: "(555)010-0101_555_010_0102:555:010:0103",
+        status: "reserved",
+        expires_at: FUTURE_HOLD
+      }
+    ];
+
+    const { client, tool } = await connect({ workspace: mockWorkspace(base) });
+    const out = await tool("lip_check_redemption_conflicts", { guest: referenceOf("maya-chen-raw-id") });
+    expect(out).toContain("order: 1735490000000");
+    expect(out).not.toContain("(555)010-0101");
+    expect(out).not.toContain("555_010_0102");
+    expect(out).not.toContain("555:010:0103");
+    await client.close();
+  });
+
   it("prefers a live hold over an overdue hold for the same reward and shows UTC hold expiry time", async () => {
     const base = rawSnapshot();
     base.issued_rewards = [

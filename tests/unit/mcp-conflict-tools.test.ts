@@ -92,13 +92,16 @@ function makeVisit(entryId: string, memberId: string, days: number, amount = 1) 
   };
 }
 
-async function connectSnapshot(raw: unknown, opts: { shareContactDetails?: boolean; readOnly?: boolean } = {}) {
+async function connectSnapshot(raw: unknown, opts: { shareContactDetails?: boolean; readOnly?: boolean; skipParse?: boolean } = {}) {
   const shareContactDetails = opts.shareContactDetails ?? false;
   const workspace = (): Workspace => ({
     status: async () => "Live program: Corner Rewards",
     preview: async () => "Preview",
     draft: async () => "Draft",
-    guests: async (keepContactDetails): Promise<GuestSnapshot> => parseGuestSnapshot(raw, keepContactDetails)
+    listRewards: async () => "Rewards",
+    addRewardDraft: async () => "Added",
+    guests: async (keepContactDetails): Promise<GuestSnapshot> =>
+      opts.skipParse ? raw as GuestSnapshot : parseGuestSnapshot(raw, keepContactDetails)
   });
   const server = buildLipMcpServer({
     readOnly: opts.readOnly ?? true,
@@ -724,7 +727,9 @@ describe("lip_check_account_conflicts", () => {
       }
     });
 
-    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    // parseGuestSnapshot now rejects unreadable expires_at upfront; verify the tool's own guard too.
+    expect(() => parseGuestSnapshot(raw, false)).toThrow(/did not answer in a way the guest tools understand/);
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false, skipParse: true });
     try {
       const output = await call();
       const noraOneLine = output.split("\n").find((line) => line.includes(referenceOf("bad-exp-1")))!;
@@ -922,6 +927,6 @@ describe("lip_check_account_conflicts with a live guest workspace", () => {
     const { secret } = await workspace.keyFor("viewer", { allowed_location_ids: ["main-street"] });
     const { tool } = await workspace.assistant({ LIP_API_KEY: secret, LIP_MCP_READ_ONLY: "true" });
     expect(await tool("lip_check_account_conflicts"))
-      .toContain("Guest tools need a key that covers every location");
+      .toContain("This tool needs a key that covers every location");
   });
 });

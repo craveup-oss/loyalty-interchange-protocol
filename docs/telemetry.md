@@ -94,6 +94,14 @@ settings.
 
 ## Landing analytics
 
+To display the live GitHub star count in the header, the landing page sends one
+unauthenticated request on load:
+`GET https://api.github.com/repos/craveup-oss/openregulars` with
+`credentials: "omit"` and `referrerPolicy: "no-referrer"`. It sends no cookies,
+identifiers, or customer data; as with any request, GitHub sees the visitor's
+IP address and the time. If the request fails or is blocked, the badge stays
+hidden.
+
 The static landing page also ships with an empty PostHog project token, so it
 loads no analytics script by default. If a maintainer adds a public project
 token, the integration forces cookieless mode, creates no person profiles,

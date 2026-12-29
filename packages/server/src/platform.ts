@@ -392,6 +392,7 @@ async function openDemoPlatform(options: DemoPlatformOptions): Promise<DemoPlatf
       engine,
       campaigns,
       schedulerIntervalMs: 30_000,
+      ...(options.allowPrivateWebhookNetworks ? { allowPrivateNetworks: true } : {}),
       ...(options.reset ? { reset: true } : {})
     });
     locations = await LocationDirectoryService.create({
@@ -706,6 +707,7 @@ export async function createPostgresProtocolPlatform(
       engine,
       campaigns,
       schedulerIntervalMs: 30_000,
+      ...(options.allowPrivateWebhookNetworks ? { allowPrivateNetworks: true } : {}),
       ...(options.reset ? { reset: true } : {})
     });
     locations = await LocationDirectoryService.create({

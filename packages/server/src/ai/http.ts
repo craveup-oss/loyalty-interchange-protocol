@@ -24,7 +24,7 @@ export interface AiHttpCall {
 }
 
 /** Answers every lookup from the checked addresses, so the name is never resolved again. */
-function pinnedLookup(addresses: readonly string[]): LookupFunction {
+export function pinnedLookup(addresses: readonly string[]): LookupFunction {
   const entries = addresses.map((address) => ({ address, family: isIP(address) })).filter(({ family }) => family > 0);
   return (_hostname, options, callback) => {
     const usable = entries.filter(({ family }) => !options.family || family === options.family);
@@ -101,9 +101,10 @@ export function sendAiRequest({ url, addresses, method, headers, body, signal, c
   });
 }
 
-function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+/** The work's own result, or the signal's reason as soon as it stops. */
+export function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const stop = (): void => reject(new AiError("timeout"));
+    const stop = (): void => reject(signal.reason);
     signal.addEventListener("abort", stop, { once: true });
     work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
   });

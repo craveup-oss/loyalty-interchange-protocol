@@ -162,6 +162,15 @@ export interface ReferenceAdminSnapshot {
 const systemClock: Clock = { now: () => new Date() };
 const systemIds: IdGenerator = (prefix) => `${prefix}_${randomUUID()}`;
 type ReferenceAccountUnit = "points" | "visits" | "stamps" | "credits";
+/** Most rewards a visit or stamp card issues for one order. */
+const maxRewardsPerOrder = 100;
+function balanceTooLarge(unit: ReferenceAccountUnit): EngineError {
+  return new EngineError(
+    "invalid_state",
+    `This change would take the ${unit} balance past the largest amount OpenRegulars can store. Nothing was changed.`,
+    422
+  );
+}
 const allOrderChannels: OrderChannel[] = [
   "counter",
   "drive_thru",
@@ -671,7 +680,9 @@ export class LoyaltyEngine {
       }
 
       const multiplierBps = this.earningMultiplierBps(request.member_id);
-      const entries = this.accrualAmounts(request.order, multiplierBps).map(({ unit, amount }) => {
+      const amounts = this.accrualAmounts(request.order, multiplierBps);
+      for (const { unit, amount } of amounts) this.assertBalanceInRange(request.member_id, unit, amount);
+      const entries = amounts.map(({ unit, amount }) => {
         const expiration = this.expirationPolicy(unit);
         return this.addLedger({
           member_id: request.member_id,
@@ -844,11 +855,18 @@ export class LoyaltyEngine {
         );
       }
       const rewardCost = this.rewardCost(reward);
-      if (
-        !issuedReward &&
-        this.balance(request.member_id, rewardCost.unit).available < rewardCost.amount
-      ) {
-        throw new EngineError("insufficient_balance", "Member does not have enough available balance");
+      if (!issuedReward) {
+        const currentBalance = this.balance(request.member_id, rewardCost.unit);
+        if (currentBalance.available < rewardCost.amount) {
+          throw new EngineError("insufficient_balance", "Member does not have enough available balance");
+        }
+        const unexpired = this.unexpiredLotAmount(request.member_id, rewardCost.unit);
+        const limit = BigInt(Number.MAX_SAFE_INTEGER);
+        if (
+          BigInt(currentBalance.amount) - unexpired - BigInt(currentBalance.reserved) - BigInt(rewardCost.amount) < -limit
+        ) {
+          throw balanceTooLarge(rewardCost.unit);
+        }
       }
 
       const now = this.isoNow();
@@ -946,6 +964,7 @@ export class LoyaltyEngine {
         const unit = reservation.cost.unit;
         this.assertAccountUnit(unit);
         if (reservation.cost.amount > 0) {
+          this.assertBalanceInRange(reservation.member_id, unit, reservation.cost.amount, 0n);
           this.restorePointLots(reservation.reservation_id);
           this.addLedger({
             member_id: reservation.member_id,
@@ -1017,7 +1036,7 @@ export class LoyaltyEngine {
       const originalEntries = (originalAccrual?.entryIds ?? (originalAccrual ? [originalAccrual.entryId] : []))
         .map((entryId) => this.ledger.get(entryId))
         .filter((entry): entry is LedgerEntry => Boolean(entry));
-      const entries = this.accountUnits().map((unit) => {
+      const amounts = this.accountUnits().map((unit) => {
         const originalEntry = originalEntries.find((candidate) => candidate.unit === unit);
         let amount = unit === "points" || unit === "credits"
           ? originalAccrual && !originalEntry
@@ -1036,6 +1055,10 @@ export class LoyaltyEngine {
             .reduce((sum, candidate) => sum + candidate.amount, 0);
           amount = Math.max(amount, -Math.max(0, (originalEntry?.amount ?? 0) + priorAdjustments));
         }
+        this.assertBalanceInRange(request.member_id, unit, amount);
+        return { unit, amount };
+      });
+      const entries = amounts.map(({ unit, amount }) => {
         if (amount < 0) this.consumePointLots(request.member_id, unit, -amount);
         const expiration = this.expirationPolicy(unit);
         return this.addLedger({
@@ -1101,6 +1124,7 @@ export class LoyaltyEngine {
         return this.ledgerResponse(request.context, existing);
       }
 
+      this.assertBalanceInRange(request.member_id, unit, request.amount);
       if (request.amount < 0) this.consumePointLots(request.member_id, unit, -request.amount);
       const expiresAt = request.amount > 0
         ? request.expires_at ?? (this.expirationPolicy(unit) ? this.pointExpirationIso(unit) : undefined)
@@ -1952,7 +1976,9 @@ export class LoyaltyEngine {
             )
             .reduce((sum, entry) => sum + Math.max(0, entry.amount), 0) / policy.threshold
         );
-    while (issuedCycles < eligibleCycles) {
+    // What is left stays earned and is issued on the member's next order.
+    const lastCycle = Math.min(eligibleCycles, issuedCycles + maxRewardsPerOrder);
+    while (issuedCycles < lastCycle) {
       issuedCycles += 1;
       const issuedRewardId = `${prefix}${issuedCycles}`;
       this.issueReward({
@@ -1970,6 +1996,7 @@ export class LoyaltyEngine {
           : {})
       });
       if (policy.reset_on_issue) {
+        this.consumePointLots(memberId, policy.unit, policy.threshold);
         this.addLedger({
           member_id: memberId,
           operation: "adjustment",
@@ -1995,7 +2022,7 @@ export class LoyaltyEngine {
         10_000n
       );
       if (!Number.isSafeInteger(amount)) {
-        throw new EngineError("invalid_state", "Calculated credit exceeds the safe integer range", 422);
+        throw balanceTooLarge(unit);
       }
       return amount;
     }
@@ -2008,7 +2035,7 @@ export class LoyaltyEngine {
     const denominator = BigInt(this.program.earn_rate.spend_minor_units) * 10_000n;
     const amount = Number(numerator / denominator);
     if (!Number.isSafeInteger(amount)) {
-      throw new EngineError("invalid_state", "Calculated points exceed the safe integer range", 422);
+      throw balanceTooLarge(unit);
     }
     return amount;
   }
@@ -2103,6 +2130,61 @@ export class LoyaltyEngine {
     }));
   }
 
+  /**
+   * Call before changing anything. A credit also has to leave room for the
+   * member's captured redemptions, so that each can still be reversed.
+   */
+  private assertBalanceInRange(
+    memberId: string,
+    unit: ReferenceAccountUnit,
+    amount: number,
+    room = this.capturedCost(memberId, unit)
+  ): void {
+    const limit = BigInt(Number.MAX_SAFE_INTEGER);
+    const current = BigInt(this.points.get(this.balanceKey(memberId, unit)) ?? 0);
+    const reserved = this.reservedAmount(memberId, unit);
+    if (
+      !Number.isSafeInteger(amount) ||
+      (amount > 0 && current + BigInt(amount) + room > limit) ||
+      (amount < 0 && current - reserved + BigInt(amount) < -limit)
+    ) {
+      throw balanceTooLarge(unit);
+    }
+  }
+
+  private reservedAmount(memberId: string, unit: ReferenceAccountUnit): bigint {
+    const nowMs = this.clock.now().getTime();
+    return [...this.reservations.values()]
+      .filter((reservation) =>
+        reservation.member_id === memberId &&
+        reservation.status === "reserved" &&
+        reservation.cost.unit === unit &&
+        (!reservation.expires_at || Date.parse(reservation.expires_at) > nowMs)
+      )
+      .reduce((sum, reservation) => sum + BigInt(reservation.cost.amount), 0n);
+  }
+
+  private unexpiredLotAmount(memberId: string, unit: ReferenceAccountUnit): bigint {
+    const primary = this.primaryUnit();
+    let total = 0n;
+    for (const lot of this.pointLots.values()) {
+      if (lot.memberId === memberId && lot.remaining > 0 && (lot.unit ?? primary) === unit) {
+        total += BigInt(lot.remaining);
+      }
+    }
+    return total;
+  }
+
+  private capturedCost(memberId: string, unit: ReferenceAccountUnit): bigint {
+    return [...this.reservations.values()]
+      .filter((reservation) =>
+        reservation.member_id === memberId &&
+        reservation.status === "captured" &&
+        reservation.cost.unit === unit
+      )
+      .reduce((sum, reservation) => sum + BigInt(reservation.cost.amount), 0n);
+  }
+
   private addLedger(input: {
     member_id: string;
     operation: LedgerEntry["operation"];
@@ -2174,13 +2256,7 @@ export class LoyaltyEngine {
     this.expireAllReservations();
     this.expirePointLots(memberId, unit);
     const amount = this.points.get(this.balanceKey(memberId, unit)) ?? 0;
-    const reserved = [...this.reservations.values()]
-      .filter((reservation) =>
-        reservation.member_id === memberId &&
-        reservation.status === "reserved" &&
-        reservation.cost.unit === unit
-      )
-      .reduce((sum, reservation) => sum + reservation.cost.amount, 0);
+    const reserved = Number(this.reservedAmount(memberId, unit));
     return {
       account_id: `${unit}:${memberId}`,
       member_id: memberId,

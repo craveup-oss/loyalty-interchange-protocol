@@ -79,7 +79,10 @@ records from the existing database.
 ## Admin boundary
 
 Open `http://127.0.0.1:3210/admin/` and sign in with the configured Admin/API
-key printed by `npm start`, `npm run lip -- serve`, or `docker compose logs lip`.
+key, `LIP_API_KEY`. For `npm start` and `npm run lip -- serve`, `--api-key` comes
+before it. The startup output shows the
+key only when it is the local default, `lip-dev-key`. For any other key it says
+where the key came from.
 The same secret is used as the Bearer token for protocol API requests. The
 server exchanges it for an eight-hour, HttpOnly,
 `SameSite=Strict` session cookie. Admin data is served from
@@ -108,8 +111,9 @@ The same view reads program-model capability metadata from the Admin snapshot
 so operators can compare points, visits, wallet credit, paid membership, and
 hybrid structures. All five models are runnable in the reference engine.
 Hybrid programs accrue each configured unit independently, expose every member
-balance, and reserve rewards against the reward's configured cost unit. The
-Admin supports:
+balance, and reserve rewards against the reward's configured cost unit. A visit
+or stamp card issues at most 100 rewards for one order, and anything earned
+beyond that is kept and issued on the guest's next order. The Admin supports:
 
 - Program health, issued and outstanding liability, and tier distribution
 - Member search, balances, tier progress, and expiration buckets

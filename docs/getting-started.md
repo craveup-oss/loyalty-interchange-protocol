@@ -27,19 +27,17 @@ Use `npm ci` instead of `npm install` when you want a clean install that follows
 the lockfile exactly.
 
 Keep that terminal open. With the source install, Admin opens in your browser and
-starts a setup guide. The terminal also prints the Admin URL and Admin/API key:
+starts a setup guide. The terminal also prints the Admin URL and the default local key:
 
 ```text
 Admin: http://127.0.0.1:3210/admin/
 Admin/API key: lip-dev-key
 ```
 
-The same key is used for dashboard sign-in and Bearer API requests. If you
-started with Docker and need to see the key again, run:
-
-```sh
-docker compose logs lip
-```
+The same key is used for dashboard sign-in and Bearer API requests. With
+Docker, sign in with the `LIP_API_KEY` you set, or its default in
+`compose.yaml` if you did not set one. A key other than `lip-dev-key` is never
+printed.
 
 The local sandbox API runs at:
 

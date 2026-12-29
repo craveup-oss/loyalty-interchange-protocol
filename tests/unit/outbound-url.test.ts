@@ -14,12 +14,23 @@ describe("outbound URL policy", () => {
     "192.168.0.1",
     "::1",
     "fd00::1",
-    "fe80::1"
+    "fe80::1",
+    "64:ff9b::10.0.0.5",
+    "64:ff9b::7f00:1",
+    "0064:ff9b:0:0::a9fe:a9fe",
+    "64:ff9b:1::808:808",
+    "2002:a00:5::1",
+    "2002:c0a8:1::",
+    "0:0:0:0:0:ffff:10.0.0.5",
+    "0:0:0:0:ffff:0:10.0.0.5",
+    "0:0:0:0:0:0:0:1",
+    "0:0::1",
+    "2001:0db8::1"
   ])("classifies %s as non-public", (address) => {
     expect(isPrivateOrReservedAddress(address)).toBe(true);
   });
 
-  it.each(["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"])(
+  it.each(["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "64:ff9b::8.8.8.8", "2002:808:808::1"])(
     "classifies %s as public",
     (address) => {
       expect(isPrivateOrReservedAddress(address)).toBe(false);

@@ -52,8 +52,9 @@ const platform = await createDemoPlatform({
 
 Webhook destinations must use public HTTPS by default. The dispatcher rejects
 credentials, fragments, loopback/private/reserved addresses, and DNS answers
-that include a non-public address; delivery also refuses redirects. For a
-loopback or private receiver in local development only, set
+that include a non-public address; delivery connects only to the addresses that
+were checked and refuses redirects. [Messaging connectors](engagement.md#messaging-connectors)
+follow the same rules and the same switch. For a loopback or private receiver in local development only, set
 `LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS=true` or pass
 `allowPrivateWebhookNetworks: true`. Never enable that escape hatch on a
 networked deployment.

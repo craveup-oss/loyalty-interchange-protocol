@@ -51,7 +51,8 @@ const platform = await createDemoPlatform({
 <Warning>
 Webhook destinations must use public HTTPS by default. Credentials, fragments,
 loopback/private/reserved addresses, mixed public/private DNS answers, and
-redirects are rejected. Set `LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS=true` or pass
+redirects are rejected, and delivery connects only to the addresses that were
+checked. Messaging connectors follow the same rules. Set `LIP_ALLOW_PRIVATE_WEBHOOK_NETWORKS=true` or pass
 `allowPrivateWebhookNetworks: true` only for a local development receiver;
 never enable that escape hatch on a networked deployment.
 </Warning>

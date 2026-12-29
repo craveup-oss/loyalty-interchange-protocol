@@ -18,11 +18,7 @@ This guide starts the stateful foodservice reference environment, validates a re
     docker compose up --build
     ```
 
-    The Compose service stores its SQLite database in the named `lip-data` volume. If the startup log is no longer visible, read the key with:
-
-    ```bash
-    docker compose logs lip
-    ```
+    The Compose service stores its SQLite database in the named `lip-data` volume. Sign in to Admin with the `LIP_API_KEY` you started it with. If you did not set one, it is the default for `LIP_API_KEY` in `compose.yaml`. The container log does not show it.
   </Tab>
   <Tab title="Source">
     Requires Node.js 22 or newer and npm.
@@ -42,7 +38,7 @@ This guide starts the stateful foodservice reference environment, validates a re
 
 With the source install, Admin opens in your browser, signs in, and starts a setup guide. It asks for your restaurant name, how guests earn, and the first reward, then runs a test order. Finishing it replaces the sample guests with your program. Choose **Look around first** to keep them.
 
-Keep that terminal open. It prints the Admin URL and Admin/API key:
+Keep that terminal open. It prints the Admin URL and, for the default local key, the Admin/API key:
 
 ```text
 Admin: http://127.0.0.1:3210/admin/
@@ -50,6 +46,8 @@ Admin/API key: lip-dev-key
 ```
 
 The same key is used for dashboard sign-in and Bearer API requests. Quickstart creates `.lip/reference.db`, seeds six synthetic members, and preserves all activity across restarts.
+
+To use your own key, set `LIP_API_KEY` in the terminal before `npm start`. The startup screen then says where the key came from and shows none of it. Do not pass your own key with `--api-key` through npm, which prints the whole command. OpenRegulars does not save that key anywhere, so keep it in a password manager. If you lose it, stop the server and start it with a new one. Your data stays.
 
 <Note>
 `lip-dev-key` is the source-runtime default. The loopback-only Compose evaluation

@@ -115,6 +115,33 @@ function validateState(program: ProgramDefinition, state: LoyaltyEngineState): v
     throw new Error("Migration program fingerprint does not match the engine state");
   }
   new LoyaltyEngine(program, { state });
+  const amounts: Array<[string, number]> = [
+    ...state.points.map(([key, amount]): [string, number] => [`Balance ${key}`, amount]),
+    ...state.ledger.map(([id, { amount }]): [string, number] => [`Ledger entry ${id}`, amount]),
+    ...state.point_lots.map(([id, { remaining }]): [string, number] => [`Expiring balance ${id}`, remaining])
+  ];
+  const unsafe = amounts.find(([, amount]) => !Number.isSafeInteger(amount));
+  if (unsafe) throw new Error(`${unsafe[0]} is outside the safe integer range`);
+  const primary = program.accounts?.find(({ is_primary }) => is_primary)?.unit ?? "points";
+  const afterExpiry = new Map(state.points.map(([key, amount]) => [key, BigInt(amount)]));
+  for (const [id, { memberId, unit: lotUnit, remaining }] of state.point_lots) {
+    const unit = lotUnit ?? primary;
+    if (remaining < 0) throw new Error(`Expiring balance ${id} must not be negative`);
+    const key = unit === primary ? memberId : `${unit}:${memberId}`;
+    afterExpiry.set(key, (afterExpiry.get(key) ?? 0n) - BigInt(remaining));
+  }
+  const costs = new Map(state.reservations.map(([id, { cost }]) => [id, cost.amount]));
+  for (const [id, used] of state.point_lot_consumptions) {
+    const total = used.reduce((sum, { amount }) => sum + amount, 0);
+    if (used.some(({ amount }) => !Number.isSafeInteger(amount) || amount < 0) || total > (costs.get(id) ?? 0)) {
+      throw new Error(`Expiring balance used by redemption ${id} does not match its cost`);
+    }
+  }
+  for (const [key, amount] of afterExpiry) {
+    if (amount < -BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error(`Balance ${key} would leave the safe integer range when its points expire`);
+    }
+  }
 }
 
 export function parseMigrationArchive(

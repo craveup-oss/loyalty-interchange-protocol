@@ -115,9 +115,9 @@ Fix any validation errors and explain each fix.
 ```text
 My OpenRegulars deployment is failing conformance checks.
 
-Run:
-  npm run lip -- doctor <url> --api-key <key>
-  npm run lip -- test <url> --api-key <key>
+LIP_API_KEY is set to its key. Run:
+  npm run lip -- doctor <url>
+  npm run lip -- test <url>
 
 Read the failure output, map each check to the relevant spec section, and fix
 the implementation. Do not weaken the tests — fix the provider or adapter.

@@ -19,7 +19,8 @@ function positiveIntegerEnvironment(name: string, fallback: number): number {
 
 const port = Number.parseInt(process.env.PORT ?? "3210", 10);
 const host = process.env.HOST ?? "127.0.0.1";
-const apiKey = process.env.LIP_API_KEY ?? "lip-dev-key";
+const DEFAULT_LOCAL_API_KEY = "lip-dev-key";
+const apiKey = process.env.LIP_API_KEY ?? DEFAULT_LOCAL_API_KEY;
 const databasePath = resolve(process.env.LIP_DATABASE_PATH ?? ".lip/reference.db");
 const databaseUrl = process.env.LIP_DATABASE_URL;
 const rateLimit = positiveIntegerEnvironment("LIP_RATE_LIMIT_REQUESTS", 120);
@@ -104,7 +105,11 @@ function formatRuntimeReady(details: {
     row("Admin", details.adminUrl, color),
     row("API", `${details.apiBaseUrl}/lip/v1`, color),
     row("Health", `${details.apiBaseUrl}/health`, color),
-    row("Key", paint(details.apiKey, "yellow", color), color),
+    row("Key", paint(
+      details.apiKey === DEFAULT_LOCAL_API_KEY ? details.apiKey : "set with LIP_API_KEY (not shown)",
+      "yellow",
+      color
+    ), color),
     row("Storage", details.databasePath, color),
     row("Bind", details.bindUrl, color),
     "",

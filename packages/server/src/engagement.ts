@@ -6,6 +6,8 @@ import type { AsyncStateStore } from "@loyalty-interchange/storage";
 import type { CampaignService } from "./campaigns.js";
 import { MEMBER_ERASED, onlyErasedGuests, settledStatus, withoutErasedGuests } from "./engagement-erasure.js";
 import { DeliveryStopped, agreedToMarketing, currentRecipient } from "./engagement-recheck.js";
+import { checkedSender } from "./outbound-request.js";
+import { assertSafeOutboundUrl, type SafeOutboundUrlOptions } from "./outbound-url.js";
 import { countReservationStatuses } from "./reservation-counts.js";
 
 export interface MessagingConnector {
@@ -59,6 +61,8 @@ export interface EngagementServiceOptions {
   reset?: boolean;
   schedulerIntervalMs?: number | false;
   adapters?: MessagingConnectorAdapter[];
+  /** Development-only opt-in for loopback/private connector receivers. */
+  allowPrivateNetworks?: boolean;
 }
 
 export interface EngagementSnapshot {
@@ -159,54 +163,58 @@ function withDelivery(job: MessageJob, delivery: MessageDelivery): MessageJob {
   };
 }
 
-function validateUrl(value: unknown): string {
+function validateUrl(value: unknown, options: SafeOutboundUrlOptions): string {
   if (typeof value !== "string") {
     throw new EngineError("validation_failed", "Connector URL is required", 422);
   }
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
+  if (!URL.canParse(value)) {
     throw new EngineError("validation_failed", "Connector URL is invalid", 422);
   }
-  if (!["http:", "https:"].includes(url.protocol)) {
-    throw new EngineError("validation_failed", "Connector URL must use HTTP or HTTPS", 422);
+  try {
+    return assertSafeOutboundUrl(value, options).toString();
+  } catch (error) {
+    throw new EngineError("validation_failed", `Connector URL is not allowed: ${(error as Error).message}`, 422);
   }
-  return url.toString();
+}
+
+function connectorAddress({ configuration }: { configuration: Record<string, unknown> }): unknown {
+  const url = configuration["url"];
+  return typeof url === "string" && URL.canParse(url) ? new URL(url).toString() : url;
 }
 
 export class WebhookMessagingAdapter implements MessagingConnectorAdapter {
   public readonly type = "webhook";
-  private readonly fetchImpl: typeof globalThis.fetch;
 
-  public constructor(fetchImpl: typeof globalThis.fetch = globalThis.fetch) {
-    this.fetchImpl = fetchImpl;
-  }
+  public constructor(
+    private readonly fetchImpl?: typeof globalThis.fetch,
+    private readonly policy: SafeOutboundUrlOptions = {}
+  ) {}
 
   public async deliver(input: {
     configuration: Record<string, unknown>;
     secret?: string;
     delivery: ConnectorDelivery;
+    recheck?: () => Member;
   }): Promise<void> {
-    const url = validateUrl(input.configuration["url"]);
+    const url = validateUrl(input.configuration["url"], this.policy);
     if (!input.secret) {
       throw new EngineError("invalid_state", "Webhook connector secret is not configured", 422);
     }
+    const send = await checkedSender(url, AbortSignal.timeout(5_000), { ...this.policy, fetch: this.fetchImpl });
+    input.recheck?.();
     const body = JSON.stringify(input.delivery);
     const occurredAt = timestamp();
     const signature = createHmac("sha256", input.secret)
       .update(`${occurredAt}.${body}`)
       .digest("hex");
-    const response = await this.fetchImpl(url, {
-      method: "POST",
+    const response = await send({
       headers: {
         "content-type": "application/json",
         "x-lip-message-id": input.delivery.message_id,
         "x-lip-message-timestamp": occurredAt,
         "x-lip-message-signature": `v1=${signature}`
       },
-      body,
-      signal: AbortSignal.timeout(5_000)
+      body
     });
     if (!response.ok) {
       throw new Error(`Connector returned HTTP ${response.status}`);
@@ -220,6 +228,7 @@ export class EngagementService {
   private readonly campaigns: CampaignService;
   private readonly adapters = new Map<string, MessagingConnectorAdapter>();
   private readonly scheduler: NodeJS.Timeout | undefined;
+  private readonly policy: SafeOutboundUrlOptions;
   private state: EngagementState;
   private revision: number;
   private running = false;
@@ -250,7 +259,8 @@ export class EngagementService {
     this.store = options.store;
     this.engine = options.engine;
     this.campaigns = options.campaigns;
-    for (const adapter of [new WebhookMessagingAdapter(), ...(options.adapters ?? [])]) {
+    this.policy = { allowPrivateNetworks: options.allowPrivateNetworks === true };
+    for (const adapter of [new WebhookMessagingAdapter(undefined, this.policy), ...(options.adapters ?? [])]) {
       this.adapters.set(adapter.type, adapter);
     }
     this.state = state;
@@ -306,24 +316,32 @@ export class EngagementService {
     if (!this.adapters.has(input.type)) {
       throw new EngineError("validation_failed", `Connector type ${input.type} is not registered`, 422);
     }
-    if (input.type === "webhook") validateUrl(input.configuration["url"]);
     if (input.secret !== undefined && input.secret.length < 16) {
       throw new EngineError("validation_failed", "Connector secret must contain at least 16 characters", 422);
     }
     const existing = input.connector_id
       ? this.state.connectors.find(({ connector_id }) => connector_id === input.connector_id)
       : undefined;
-    if (!input.secret && !existing?.secret && this.adapters.get(input.type)?.requiresSecret !== false) {
-      throw new EngineError("validation_failed", "A secret is required for this type of connector", 422);
+    const active = input.active ?? existing?.active ?? true;
+    const moved = existing !== undefined && connectorAddress(existing) !== connectorAddress(input);
+    // A connector can always be switched off as it is, also when its URL is no longer allowed.
+    if (input.type === "webhook" && (active || moved || existing?.type !== input.type)) {
+      validateUrl(input.configuration["url"], this.policy);
+    }
+    const keptSecret = moved ? undefined : existing?.secret;
+    if (!input.secret && !keptSecret && this.adapters.get(input.type)?.requiresSecret !== false) {
+      throw new EngineError("validation_failed", existing?.secret
+        ? "A new secret is required when a connector's URL changes"
+        : "A secret is required for this type of connector", 422);
     }
     const now = timestamp();
     const connector: StoredMessagingConnector = {
       connector_id: existing?.connector_id ?? input.connector_id ?? `connector_${randomUUID()}`,
       name: input.name.trim(),
       type: input.type,
-      active: input.active ?? existing?.active ?? true,
+      active,
       configuration: structuredClone(input.configuration),
-      ...(input.secret ? { secret: input.secret } : existing?.secret ? { secret: existing.secret } : {}),
+      ...(input.secret ? { secret: input.secret } : keptSecret ? { secret: keptSecret } : {}),
       created_at: existing?.created_at ?? now,
       updated_at: now
     };
@@ -565,8 +583,14 @@ export class EngagementService {
           !this.engine.isErased(delivery.member_id)
         )
       );
-      for (const job of due) await this.runJob(job.job_id);
-      return due.length;
+      let ran = 0;
+      for (const job of due) {
+        // Its messages wait until the connector is switched on again.
+        if (!this.state.connectors.some(({ connector_id, active }) => connector_id === job.connector_id && active)) continue;
+        await this.runJob(job.job_id);
+        ran += 1;
+      }
+      return ran;
     } finally {
       this.running = false;
     }

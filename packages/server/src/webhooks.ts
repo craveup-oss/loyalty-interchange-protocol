@@ -1,11 +1,7 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { LoyaltyEvent, LoyaltyEventType } from "@loyalty-interchange/protocol";
-import {
-  assertSafeOutboundDestination,
-  assertSafeOutboundUrl,
-  resolveHostAddresses,
-  type OutboundAddressResolver
-} from "./outbound-url.js";
+import { checkedSender } from "./outbound-request.js";
+import { assertSafeOutboundUrl, type OutboundAddressResolver } from "./outbound-url.js";
 
 export interface WebhookSubscription {
   subscription_id?: string;
@@ -183,8 +179,8 @@ export class WebhookDispatcher {
   private readonly backoffMs: number;
   private readonly timeoutMs: number;
   private readonly historyLimit: number;
-  private readonly fetchImpl: typeof globalThis.fetch;
-  private readonly resolve: OutboundAddressResolver | false;
+  private readonly fetchImpl: typeof globalThis.fetch | undefined;
+  private readonly resolve: OutboundAddressResolver | undefined;
   private readonly allowPrivateNetworks: boolean;
   private readonly now: () => Date;
   private readonly onError: ((message: string) => void) | undefined;
@@ -220,8 +216,8 @@ export class WebhookDispatcher {
     this.backoffMs = options.backoffMs ?? 250;
     this.timeoutMs = options.timeoutMs ?? 5000;
     this.historyLimit = options.historyLimit ?? 200;
-    this.fetchImpl = options.fetch ?? globalThis.fetch;
-    this.resolve = options.resolve ?? (options.fetch ? false : resolveHostAddresses);
+    this.fetchImpl = options.fetch;
+    this.resolve = options.resolve;
     this.now = options.now ?? (() => new Date());
     this.onError = options.onError;
     this.onSubscriptionsChanged = options.onSubscriptionsChanged;
@@ -600,21 +596,19 @@ export class WebhookDispatcher {
       }) !== "active") return;
       const timestamp = Math.floor(this.now().getTime() / 1000);
       try {
-        await assertSafeOutboundDestination(subscription.url, {
+        const send = await checkedSender(subscription.url, AbortSignal.timeout(timeoutMs), {
           allowPrivateNetworks: this.allowPrivateNetworks,
-          resolver: this.resolve
+          ...(this.resolve ? { resolver: this.resolve } : {}),
+          fetch: this.fetchImpl
         });
         if (run.stopped) return;
-        const response = await this.fetchImpl(subscription.url, {
-          method: "POST",
+        const response = await send({
           headers: {
             "content-type": "application/json",
             "lip-webhook-timestamp": `${timestamp}`,
             "lip-webhook-signature": signWebhookPayload(subscription.secret, timestamp, body)
           },
-          body,
-          redirect: "error",
-          signal: AbortSignal.timeout(timeoutMs)
+          body
         });
         if (response.ok) {
           if (run.stopped) return;

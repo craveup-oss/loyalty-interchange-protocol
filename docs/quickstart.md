@@ -31,6 +31,13 @@ default server is `http://127.0.0.1:3210`, and the default development key is
 `.lip/reference.db`, seeds six synthetic members, and preserves all subsequent
 activity across restarts.
 
+The startup screen prints the key only when it is `lip-dev-key`. To use your own
+key, set `LIP_API_KEY` in the terminal before `npm start`. The screen then says
+where the key came from and shows none of it. Do not pass your own key with
+`--api-key` through npm, which prints the whole command. OpenRegulars does not save that
+key anywhere, so keep it in a password manager. If you lose it, stop the server
+and start it with a new one. Your data stays.
+
 Use `http://127.0.0.1:3210/admin/` to inspect account balances, tiers, expiring points, ledger history, program
 configuration, and storage status.
 
@@ -45,8 +52,9 @@ docker compose up --build
 ```
 
 The Compose service stores its SQLite database in the named `lip-data` volume.
-Use `docker compose logs lip` to see the Admin/API key after the container is
-running. Its ports bind to host loopback and its local-only key defaults to
+Sign in to Admin with the `LIP_API_KEY` you started it with. If you did not set
+one, it is the default for `LIP_API_KEY` in `compose.yaml`. The container log
+does not show it. Its ports bind to host loopback and its local-only key defaults to
 `lip-local-compose-key-change-me`; replace that key before any network exposure.
 
 A default or sample key from this documentation works only on your own

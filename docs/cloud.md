@@ -171,11 +171,11 @@ environment rejects attach with `409 environment_suspended`.
 
 Attach binds the host, but binding is not proof the tenant is safe to send
 traffic to. After `/attach` returns `ready` with an `api_url`, run the same
-diagnostics used to gate a local sandbox against that URL:
+diagnostics used to gate a local sandbox against that URL, with `LIP_API_KEY` set
+to the tenant's key:
 
 ```bash
 lip cloud-verify <api_url> \
-  --api-key <key> \
   --program-id <id> \
   --expect-member <token> \
   --expect-available <n> \

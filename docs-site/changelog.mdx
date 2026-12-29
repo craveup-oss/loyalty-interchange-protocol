@@ -3,6 +3,30 @@ title: "Changelog"
 description: "Release notes and product updates for OpenRegulars"
 ---
 
+<Update label="0.4.1" description="2026-12-28">
+  ## Security hardening, Settings, Gmail, AI provider, and neutral customer issuer
+
+  - **Security:** fix malformed request target crashes (`400`), enforce
+    location-scoped key permissions across Admin/API/metrics, bind Admin
+    sessions to issuing API key lifetime, bound queued access saves to a single
+    5-second deadline, restrict published dev/sample keys to loopback without
+    proxy headers, keep Postgres running on dropped connections, and stop
+    printing chosen API keys at startup or in CLI errors.
+  - **Security:** keep balances inside the exact safe integer range (atomic
+    `422` refusal on out-of-range refunds, exact `available = amount - reserved`
+    including expiring-lot reserve checks), apply webhook destination rules to
+    messaging connectors, cap stamp/visit card rewards at 100 per order, and
+    settle deliveries when connections close.
+  - **Security:** make cloud `attachEnvironment` atomic against suspension,
+    move wallet OAuth pending state to an AES-256-GCM sealed `HttpOnly` cookie,
+    and verify `backup_id` ownership on restore.
+  - **Identity:** change `LIP_CUSTOMER_IDENTITY_ISSUER` to
+    `openregulars-customer` with automatic legacy fallback lookup for
+    `craveup-customer` (`LEGACY_LIP_CUSTOMER_IDENTITY_ISSUER`).
+  - **Settings, Gmail, AI & MCP:** add Settings (About, AI provider, Google /
+    Gmail test send) and MCP guest tools.
+</Update>
+
 <Update label="0.4.0" description="2026-12-27">
   ## Erase guests completely, and back up your database
 

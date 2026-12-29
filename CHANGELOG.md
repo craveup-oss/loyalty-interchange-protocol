@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.4.1 - 2026-12-28
+
+- **Security:** make `attachEnvironment` conditional on allowed statuses
+  atomically in both Memory and Postgres so delayed validation cannot overwrite
+  a suspended environment (`409 environment_not_attachable`).
+- **Security:** store wallet OAuth pending state in an AES-256-GCM sealed
+  `HttpOnly` cookie, removing the 1,000-slot lockout DoS and proxy IP
+  collisions; malformed cookies now return `400 invalid_oauth_state`.
+- **Security:** verify `backup_id` starts with `${environmentId}-` and stays
+  inside the backup directory before restoring.
+- Link GitHub Security Advisories for private vulnerability reporting in
+  `SECURITY.md`.
 - Change `LIP_CUSTOMER_IDENTITY_ISSUER` from `"craveup-customer"` to
   `"openregulars-customer"` (and export `LEGACY_LIP_CUSTOMER_IDENTITY_ISSUER`
   as `"craveup-customer"`). Existing links and stored identities stay

@@ -1053,4 +1053,106 @@ describe("review regression fixes", () => {
     expect(text).toContain("member_not_active");
     expect(text).toContain("Coffee: FAIL");
   });
+
+  it("redacts long member IDs (>80 chars) and phone IDs crossing char 80 before truncation", async () => {
+    const { orderLedger, parseOrderSnapshot } = await import("../../packages/mcp/src/order-tools.js");
+    const { guestRefs } = await import("../../packages/mcp/src/guest-text.js");
+    const phoneId = "15550100199";
+    const longMemberId = `member-${phoneId}-${"x".repeat(80)}`;
+    const crossingAdjustmentId = `${"a".repeat(73)}-${phoneId}-tail`;
+    const snap = parseOrderSnapshot({
+      generated_at: "2026-12-29T18:00:00.000Z",
+      program: {
+        name: "Test Cafe",
+        currency: "USD",
+        earning: { rate: { unit: "points", amount: 10, spend: { amount: 100, currency: "USD" } } },
+        rewards: []
+      },
+      members: [
+        {
+          member: { member_id: phoneId, status: "active", joined_at: "2026-10-01T00:00:00.000Z", attributes: { name: "Nadia" } },
+          balance: { unit: "points", available: 10 }
+        },
+        {
+          member: { member_id: longMemberId, status: "active", joined_at: "2026-10-01T00:00:00.000Z", attributes: { name: "Lee" } },
+          balance: { unit: "points", available: 10 }
+        }
+      ],
+      ledger: [
+        {
+          entry_id: `refund-${longMemberId}`,
+          member_id: longMemberId,
+          operation: "adjustment",
+          unit: "points",
+          amount: -10,
+          occurred_at: "2026-12-20T12:00:00.000Z",
+          order_id: "ORD-LONG",
+          adjustment_id: crossingAdjustmentId
+        }
+      ],
+      reservations: [],
+      issued_rewards: [],
+      customer_data: { profiles: [] }
+    }, false);
+    const rendered = orderLedger(snap, "ORD-LONG", { shareContactDetails: false, refs: guestRefs(KEY) });
+    // Neither the long member_id nor the phone ID (nor its truncated prefix) may appear
+    expect(rendered).not.toContain(longMemberId);
+    expect(rendered).not.toContain(phoneId);
+    expect(rendered).not.toContain("15550");
+    expect(rendered).toContain("[redacted]");
+  });
+
+  it("preserves non-empty malformed membership_plan_ids and fails closed with membership_required", async () => {
+    const { explainOrder, parseOrderSnapshot } = await import("../../packages/mcp/src/order-tools.js");
+    const { guestRefs } = await import("../../packages/mcp/src/guest-text.js");
+    const refs = guestRefs(KEY);
+    const snap = parseOrderSnapshot({
+      generated_at: "2026-12-29T18:00:00.000Z",
+      program: {
+        name: "Test Cafe",
+        currency: "USD",
+        earning: {
+          rate: { unit: "points", amount: 10, spend: { amount: 100, currency: "USD" } },
+          minimum_eligible_spend: { amount: 0, currency: "USD" },
+          eligible_channels: ["counter"]
+        },
+        rewards: [{
+          reward_id: "restricted",
+          name: "Restricted Perk",
+          cost: { amount: 50, unit: "points" },
+          metadata: { membership_plan_ids: [123] }
+        }]
+      },
+      program_management: {
+        active_program: {
+          currency: "USD",
+          membership_policy: { plans: [{ plan_id: "vip", name: "VIP" }] }
+        }
+      },
+      members: [{
+        member: {
+          member_id: "m-vip",
+          status: "active",
+          joined_at: "2026-10-01T00:00:00.000Z",
+          attributes: {
+            name: "Maya",
+            membership: { status: "active", plan_id: "vip", valid_until: "2027-06-01T00:00:00.000Z" }
+          }
+        },
+        balance: { unit: "points", available: 100 }
+      }],
+      ledger: [],
+      reservations: [],
+      issued_rewards: [],
+      customer_data: { profiles: [] }
+    }, false);
+    const text = explainOrder(snap, {
+      eligible_spend_minor_units: 1000,
+      channel: "counter",
+      guest: refs.refFor("m-vip")
+    }, { shareContactDetails: false, refs });
+    expect(text).toContain("Restricted Perk: FAIL");
+    expect(text).toContain("membership_required");
+    expect(text).not.toContain("Restricted Perk: PASS");
+  });
 });

@@ -29,10 +29,7 @@ const membershipPolicySchema = z.object({
   plans: z.array(z.object({ plan_id: z.string(), name: z.string().transform(inert) }))
 });
 const optionalMembershipPolicy = membershipPolicySchema.optional().catch(undefined);
-const optionalStringArray = z.array(z.unknown())
-  .transform((items) => items.filter((item): item is string => typeof item === "string"))
-  .optional()
-  .catch(undefined);
+const optionalMembershipPlanIds = z.array(z.unknown()).optional().catch(undefined);
 
 // Strict allow-list for the Admin snapshot: staff accounts, API keys, webhook
 // addresses, guest notes, birth dates, and coupon/QR artifacts are dropped before any tool runs.
@@ -71,7 +68,7 @@ const orderSnapshotSchema = z.object({
       available_from: time.optional(),
       available_until: time.optional(),
       metadata: z.object({
-        membership_plan_ids: optionalStringArray
+        membership_plan_ids: optionalMembershipPlanIds
       }).optional().catch(undefined)
     })),
     metadata: z.object({
@@ -312,8 +309,8 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
     ...snapshot.ledger.map((entry) => entry.member_id),
     ...snapshot.reservations.map((reservation) => reservation.member_id),
     ...snapshot.customer_data.profiles.map((profile) => profile.member_id)
-  ])].sort((left, right) => right.length - left.length);
-  const safeId = (value: string) => redactMemberIds(inert(value), knownMemberIds);
+  ].flatMap((id) => [id, plainText(id)]).filter(Boolean))].sort((left, right) => right.length - left.length);
+  const safeId = (value: string) => inert(redactMemberIds(plainText(value), knownMemberIds));
 
   const matchedEntries = new Map(
     snapshot.ledger
@@ -762,15 +759,18 @@ export function explainOrder(
       notes.push(`guest holds ${count(issuedCount, "unused issued reward", "unused issued rewards")} (bypasses balance and membership checks when reserved)`);
     }
 
+    const planLabel = (plan: unknown) => typeof plan === "string" ? inert(plan) : "(invalid plan id)";
     const requiredPlans = reward.metadata?.membership_plan_ids;
     if (selectedMember && Array.isArray(requiredPlans) && requiredPlans.length > 0 && !hasIssuedReward) {
-      if (!membershipPolicy) {
+      if (requiredPlans.every((plan) => typeof plan !== "string")) {
+        failures.push(`membership_required (requires active plan: ${requiredPlans.map(planLabel).join(" or ")})`);
+      } else if (!membershipPolicy) {
         unknowns.push("membership policy not available in this snapshot");
       } else if (!activeMembership || !requiredPlans.includes(activeMembership.planId)) {
-        failures.push(`membership_required (requires active plan: ${requiredPlans.map(inert).join(" or ")})`);
+        failures.push(`membership_required (requires active plan: ${requiredPlans.map(planLabel).join(" or ")})`);
       }
     } else if (!selectedMember && Array.isArray(requiredPlans) && requiredPlans.length > 0) {
-      notChecked.push(`membership not checked (requires active plan: ${requiredPlans.map(inert).join(" or ")})`);
+      notChecked.push(`membership not checked (requires active plan: ${requiredPlans.map(planLabel).join(" or ")})`);
     }
 
     if (selectedMember && memberBalances) {

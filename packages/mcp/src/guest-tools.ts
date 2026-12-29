@@ -28,7 +28,7 @@ function nameOf({ name }: GuestFacts): string {
 }
 
 /** A guest is named by first name and a reference for this session, never by their ID. */
-const labelOf = (guest: GuestFacts, { refs }: GuestToolOptions) => `${nameOf(guest)} (reference ${refs.refFor(guest.memberId)})`;
+export const labelOf = (guest: GuestFacts, { refs }: GuestToolOptions) => `${nameOf(guest)} (reference ${refs.refFor(guest.memberId)})`;
 
 function marketingOf({ status, marketingConsent, refused }: GuestFacts): { answer: "yes" | "no" | "not asked" | "by email only"; note: string } {
   if (status === "closed") return { answer: "no", note: "Closed accounts get no marketing messages." };
@@ -119,10 +119,20 @@ function describeGuest(guest: GuestFacts, summary: GuestSummary, options: GuestT
   ].join("\n");
 }
 
-export function oneGuest(summary: GuestSummary, query: string, options: GuestToolOptions): string {
+export type GuestResolution =
+  | { kind: "one"; guest: GuestFacts; caution: string[] }
+  | { kind: "text"; body: string };
+
+/** Resolves a reference, first name, or permitted contact string using lip_guest's rules. */
+export function resolveGuest(
+  summary: GuestSummary,
+  query: string,
+  options: GuestToolOptions,
+  retryTool: string
+): GuestResolution {
   const wanted = plainText(query).toLowerCase();
   const none = "No guest matches that reference or first name. For guests worth a look, call lip_guests_worth_a_look.";
-  if (!wanted) return none;
+  if (!wanted) return { kind: "text", body: none };
   const byReference = isGuestRef(wanted);
   // Only what a result may show can be searched, so a search cannot test a last name or a held-back address.
   const firstName = firstNameOf(wanted) ?? "";
@@ -136,22 +146,34 @@ export function oneGuest(summary: GuestSummary, query: string, options: GuestToo
     ? options.refs.refFor(guest.memberId) === wanted
     : named.has(guest) || byContact(guest));
   if (byReference && found.length === 0) {
-    return "That guest reference is not from this session. References are made new each time the assistant connects. Ask for the list again with lip_guests_worth_a_look, or look the guest up by name.";
+    return {
+      kind: "text",
+      body: "That guest reference is not from this session. References are made new each time the assistant connects. Ask for the list again with lip_guests_worth_a_look, or look the guest up by name."
+    };
   }
-  if (found.length === 0) return none;
+  if (found.length === 0) return { kind: "text", body: none };
   // Said whether or not the last name is right, so it tells the assistant nothing about it.
   const caution = named.size > 0 && /[\s,]/.test(wanted)
     ? ["Matched by first name only. The last name was not checked, so make sure this is the right guest."]
     : [];
-  if (found.length === 1) return describeGuest(found[0]!, summary, options, caution);
-  return [
-    `${GUEST_TEXT_NOTICE}\n`,
-    ...caution,
-    `${found.length} guests match. Which one?`,
-    ...found.slice(0, MATCHES_SHOWN).map((guest) => `- ${labelOf(guest, options)}, ${count(guest.visits.length, "visit", "visits")}${guest.lastVisitAt ? `, last visit ${dateOf(guest.lastVisitAt)}` : ""}`),
-    ...(found.length > MATCHES_SHOWN ? [`and ${found.length - MATCHES_SHOWN} more.`] : []),
-    "Call lip_guest again with one reference."
-  ].join("\n");
+  if (found.length === 1) return { kind: "one", guest: found[0]!, caution };
+  return {
+    kind: "text",
+    body: [
+      `${GUEST_TEXT_NOTICE}\n`,
+      ...caution,
+      `${found.length} guests match. Which one?`,
+      ...found.slice(0, MATCHES_SHOWN).map((guest) => `- ${labelOf(guest, options)}, ${count(guest.visits.length, "visit", "visits")}${guest.lastVisitAt ? `, last visit ${dateOf(guest.lastVisitAt)}` : ""}`),
+      ...(found.length > MATCHES_SHOWN ? [`and ${found.length - MATCHES_SHOWN} more.`] : []),
+      `Call ${retryTool} again with one reference.`
+    ].join("\n")
+  };
+}
+
+export function oneGuest(summary: GuestSummary, query: string, options: GuestToolOptions): string {
+  const resolved = resolveGuest(summary, query, options, "lip_guest");
+  if (resolved.kind === "text") return resolved.body;
+  return describeGuest(resolved.guest, summary, options, resolved.caution);
 }
 
 export function weekCompared({ at, week, weeks, counts }: GuestSummary): string {

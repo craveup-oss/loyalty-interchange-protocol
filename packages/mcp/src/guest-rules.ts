@@ -52,7 +52,22 @@ export interface GuestSnapshot {
     related_entry_id?: string | undefined;
     order_id?: string | undefined;
   }>;
-  issued_rewards: Array<{ member_id: string; reward_id: string; status: string; expires_at?: string | undefined }>;
+  issued_rewards: Array<{
+    issued_reward_id?: string | undefined;
+    member_id: string;
+    reward_id: string;
+    status: string;
+    issued_at?: string | undefined;
+    expires_at?: string | undefined;
+    redeemed_at?: string | undefined;
+    cancelled_at?: string | undefined;
+    has_cancellation_reason?: boolean | undefined;
+    artifact?: { type: "code" | "qr_code" } | undefined;
+  }>;
+  reservations?: Array<{
+    issued_reward_id?: string | undefined;
+    status: string;
+  }> | undefined;
   customer_data: {
     profiles: Array<{
       member_id: string;

@@ -49,21 +49,18 @@ const snapshotSchema = z.object({
     member_id: z.string(),
     reward_id: z.string(),
     status: z.string(),
-    issued_at: z.string().optional(),
-    expires_at: z.string().optional(),
-    redeemed_at: z.string().optional(),
-    cancelled_at: z.string().optional(),
+    issued_at: time.optional(),
+    expires_at: time.optional(),
+    redeemed_at: time.optional(),
+    cancelled_at: time.optional(),
+    // Free-text cancellation reasons can hold PII or survive erasure; keep only presence.
     cancellation_reason: z.string().optional(),
     // Keep only the artifact kind so secret coupon codes and QR payloads never enter a tool.
-    artifact: z.object({ type: z.enum(["code", "qr_code"]) }).optional(),
-    // Keep only recognized gift-note fields so arbitrary extension data is dropped here.
-    metadata: z.object({
-      note: z.string().optional(),
-      gift_reason: z.string().optional(),
-      gift_note: z.string().optional(),
-      reason: z.string().optional()
-    }).optional()
-  })),
+    artifact: z.object({ type: z.enum(["code", "qr_code"]) }).optional()
+  }).transform(({ cancellation_reason: reason, ...rest }) => ({
+    ...rest,
+    ...(reason ? { has_cancellation_reason: true } : {})
+  }))),
   reservations: z.array(z.object({
     issued_reward_id: z.string().optional(),
     status: z.string()

@@ -61,14 +61,8 @@ export interface GuestSnapshot {
     expires_at?: string | undefined;
     redeemed_at?: string | undefined;
     cancelled_at?: string | undefined;
-    cancellation_reason?: string | undefined;
+    has_cancellation_reason?: boolean | undefined;
     artifact?: { type: "code" | "qr_code" } | undefined;
-    metadata?: {
-      note?: string | undefined;
-      gift_reason?: string | undefined;
-      gift_note?: string | undefined;
-      reason?: string | undefined;
-    } | undefined;
   }>;
   reservations?: Array<{
     issued_reward_id?: string | undefined;

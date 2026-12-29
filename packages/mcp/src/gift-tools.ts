@@ -6,15 +6,18 @@ import {
 } from "@loyalty-interchange/protocol";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { summarizeGuests, type GuestFacts, type GuestSnapshot } from "./guest-rules.js";
-import { GUEST_TEXT_NOTICE, firstNameOf, guestText, inert, isGuestRef, type GuestRefs } from "./guest-text.js";
-import { addressesIn, digitsOf, plainText } from "./plain-text.js";
+import { summarizeGuests, type GuestSnapshot } from "./guest-rules.js";
+import { GUEST_TEXT_NOTICE, inert, isGuestRef, type GuestRefs } from "./guest-text.js";
+import { labelOf, resolveGuest } from "./guest-tools.js";
+import { plainText } from "./plain-text.js";
 
 const DAY = 86_400_000;
 const DEFAULT_TTL_DAYS = 30;
-const MATCHES_SHOWN = 25;
-const NOTE_KEYS = ["gift_reason", "gift_note", "note", "reason"] as const;
+const REWARDS_SHOWN = 50;
+const PREVIEW_MEMBER_PLACEHOLDER = "guest-placeholder-001";
 const WHERE_RESULTS_GO = "Results go to the AI app you use and to whoever runs it.";
+const OMITTED_IDS_FOOTER =
+  "Read-only: no rewards were issued, modified, or cancelled. Member IDs, issued reward IDs, and coupon/QR codes are omitted here.";
 
 export interface GiftToolOptions {
   shareContactDetails: boolean;
@@ -33,65 +36,9 @@ function dateOf(value: string | Date): string {
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(parsed));
 }
 
-function nameOf({ name }: GuestFacts): string {
-  const first = firstNameOf(name);
-  return first ? guestText(first) : "No name on record";
-}
-
-const labelOf = (guest: GuestFacts, { refs }: GiftToolOptions) =>
-  `${nameOf(guest)} (reference ${refs.refFor(guest.memberId)})`;
-
-/** The same last ten digits, so a US number is found with or without its country code. Shorter numbers must match in full. */
-const sameNumber = (left: string, right: string) => left !== "" && left.slice(-10) === right.slice(-10);
-const isOneAddress = (email: string) => email.split("@").length === 2 && addressesIn(email)[0] === email.toLowerCase();
-
-function heldBack(guest: GuestFacts): boolean {
-  return guest.status === "closed" || guest.marketingConsent !== true || guest.refused !== undefined;
-}
-
-function resolveGuest(
-  guests: GuestFacts[],
-  query: string,
-  options: GiftToolOptions
-): { kind: "one"; guest: GuestFacts; caution: string[] } | { kind: "text"; body: string } {
-  const wanted = plainText(query).toLowerCase();
-  const none = "No guest matches that reference or first name. For guests worth a look, call lip_guests_worth_a_look.";
-  if (!wanted) return { kind: "text", body: none };
-  const byReference = isGuestRef(wanted);
-  const firstName = firstNameOf(wanted) ?? "";
-  const nameIn = ({ name }: GuestFacts) => firstNameOf(name)?.toLowerCase() ?? "";
-  const partial = byReference || firstName === "" ? [] : guests.filter((guest) => nameIn(guest).includes(firstName));
-  const exact = partial.filter((guest) => nameIn(guest) === firstName);
-  const named = new Set(exact.length > 0 ? exact : partial);
-  const byContact = (guest: GuestFacts) => options.shareContactDetails && !heldBack(guest)
-    && ((isOneAddress(wanted) && wanted === plainText(guest.email).toLowerCase())
-      || sameNumber(digitsOf(wanted), digitsOf(guest.phone)));
-  const found = guests.filter((guest) => byReference
-    ? options.refs.refFor(guest.memberId) === wanted
-    : named.has(guest) || byContact(guest));
-  if (byReference && found.length === 0) {
-    return {
-      kind: "text",
-      body: "That guest reference is not from this session. References are made new each time the assistant connects. Ask for the list again with lip_guests_worth_a_look, or look the guest up by name."
-    };
-  }
-  if (found.length === 0) return { kind: "text", body: none };
-  const caution = named.size > 0 && /[\s,]/.test(wanted)
-    ? ["Matched by first name only. The last name was not checked, so make sure this is the right guest."]
-    : [];
-  if (found.length === 1) return { kind: "one", guest: found[0]!, caution };
-  return {
-    kind: "text",
-    body: [
-      `${GUEST_TEXT_NOTICE}\n`,
-      ...caution,
-      `${found.length} guests match. Which one?`,
-      ...found.slice(0, MATCHES_SHOWN).map((guest) =>
-        `- ${labelOf(guest, options)}, ${count(guest.visits.length, "visit", "visits")}${guest.lastVisitAt ? `, last visit ${dateOf(guest.lastVisitAt)}` : ""}`),
-      ...(found.length > MATCHES_SHOWN ? [`and ${found.length - MATCHES_SHOWN} more.`] : []),
-      "Call lip_list_issued_rewards again with one reference."
-    ].join("\n")
-  };
+/** Flattens untrusted text without truncating valid 128-character catalog IDs. */
+function inertId(value: string): string {
+  return plainText(value).replace(/\p{Pd}/gu, "-").replace(/</g, "‹").replace(/>/g, "›");
 }
 
 function effectiveStatusOf(
@@ -100,8 +47,10 @@ function effectiveStatusOf(
   nowMs: number
 ): EffectiveStatus {
   if (reward.status === "issued") {
-    if (reward.expires_at && Date.parse(reward.expires_at) <= nowMs) return "expired";
+    // Check active reservations before expiry to match engine.expireIssuedReward:
+    // a held reward remains capturable even after expires_at passes.
     if (reward.issued_reward_id && reservedIds.has(reward.issued_reward_id)) return "reserved";
+    if (reward.expires_at && Date.parse(reward.expires_at) <= nowMs) return "expired";
     return "active";
   }
   if (reward.status === "redeemed" || reward.status === "expired" || reward.status === "cancelled") {
@@ -127,12 +76,8 @@ function formatIssuedReward(
   if (reward.redeemed_at) details.push(`redeemed ${dateOf(reward.redeemed_at)}`);
   if (reward.cancelled_at) details.push(`cancelled ${dateOf(reward.cancelled_at)}`);
   if (reward.artifact) details.push(`artifact: ${reward.artifact.type} (value hidden)`);
-  if (reward.cancellation_reason) details.push(`cancellation reason: ${guestText(reward.cancellation_reason)}`);
-  for (const key of NOTE_KEYS) {
-    const value = reward.metadata?.[key];
-    if (value) details.push(`${key}: ${guestText(value)}`);
-  }
-  return `- [${statusLabel}] ${title} (reward_id: ${inert(reward.reward_id)})${details.length > 0 ? ` — ${details.join("; ")}` : ""}`;
+  if (reward.has_cancellation_reason) details.push("cancellation reason on record");
+  return `- [${statusLabel}] ${title} (reward_id: ${inertId(reward.reward_id)})${details.length > 0 ? ` — ${details.join("; ")}` : ""}`;
 }
 
 export function listIssuedRewards(
@@ -142,7 +87,7 @@ export function listIssuedRewards(
   includeInactive = false
 ): string {
   const summary = summarizeGuests(snapshot);
-  const resolved = resolveGuest(summary.guests, query, options);
+  const resolved = resolveGuest(summary, query, options, "lip_list_issued_rewards");
   if (resolved.kind === "text") return resolved.body;
 
   const { guest, caution } = resolved;
@@ -158,7 +103,9 @@ export function listIssuedRewards(
     .filter((reward) => reward.member_id === guest.memberId)
     .map((reward) => ({ reward, status: effectiveStatusOf(reward, reservedIds, nowMs) }));
   const inactiveCount = allRewards.filter(({ status }) => !isActiveStatus(status)).length;
-  const shown = includeInactive ? allRewards : allRewards.filter(({ status }) => isActiveStatus(status));
+  const matching = includeInactive ? allRewards : allRewards.filter(({ status }) => isActiveStatus(status));
+  const shown = matching.slice(0, REWARDS_SHOWN);
+  const omittedCount = matching.length - shown.length;
 
   const header = [
     `${GUEST_TEXT_NOTICE}\nAs of ${dateOf(summary.at)}, read-only snapshot.\n`,
@@ -171,11 +118,7 @@ export function listIssuedRewards(
     const emptyLine = includeInactive
       ? "No issued rewards on record for this guest."
       : `No active or reserved issued rewards.${inactiveCount > 0 ? ` ${count(inactiveCount, "inactive reward is", "inactive rewards are")} hidden; call again with include_inactive: true.` : ""}`;
-    return [
-      ...header,
-      emptyLine,
-      "Read-only: no rewards were issued, modified, or cancelled. Raw reward IDs and coupon/QR codes are omitted here."
-    ].join("\n");
+    return [...header, emptyLine, OMITTED_IDS_FOOTER].join("\n");
   }
 
   const lines = shown.map(({ reward, status }) => formatIssuedReward(reward, status, rewardNames));
@@ -191,10 +134,11 @@ export function listIssuedRewards(
     ...header,
     `Issued rewards: ${summaryCounts.active} active, ${summaryCounts.reserved} reserved, ${summaryCounts.redeemed} redeemed, ${summaryCounts.expired} expired, ${summaryCounts.cancelled} cancelled.`,
     ...lines,
+    ...(omittedCount > 0 ? [`...and ${count(omittedCount, "more issued reward", "more issued rewards")} omitted.`] : []),
     ...(!includeInactive && inactiveCount > 0
       ? [`${count(inactiveCount, "inactive reward", "inactive rewards")} hidden (redeemed, expired, or cancelled). Call again with include_inactive: true to view.`]
       : []),
-    "Read-only: no rewards were issued, modified, or cancelled. Raw reward IDs and coupon/QR codes are omitted here."
+    OMITTED_IDS_FOOTER
   ].join("\n");
 }
 
@@ -214,7 +158,9 @@ export function previewGiftPayload(input: GiftPreviewInput, now = new Date()): s
   const issuedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + ttlDays * DAY).toISOString();
   const rewardId = input.reward_id;
-  const memberId = input.guest_ref_or_placeholder ? plainText(input.guest_ref_or_placeholder) : "guest-example-001";
+  const rawMember = input.guest_ref_or_placeholder ? plainText(input.guest_ref_or_placeholder) : undefined;
+  const replacedSessionRef = rawMember !== undefined && isGuestRef(rawMember.toLowerCase());
+  const memberId = !rawMember || replacedSessionRef ? PREVIEW_MEMBER_PLACEHOLDER : rawMember;
 
   const requestBody = {
     context: {
@@ -260,7 +206,7 @@ export function previewGiftPayload(input: GiftPreviewInput, now = new Date()): s
 
   const noteLines: string[] = [];
   if (input.note !== undefined) {
-    const flatOriginal = plainText(input.note).replace(/\p{Pd}/gu, "-").replace(/</g, "‹").replace(/>/g, "›");
+    const flatOriginal = inertId(input.note);
     const sanitized = inert(input.note);
     const wasTruncated = [...flatOriginal].length > [...sanitized.replace(/…$/, "")].length && sanitized.endsWith("…");
     const withNote = validate(IssuedRewardIssueRequestSchema, { ...requestBody, note: sanitized });
@@ -269,7 +215,7 @@ export function previewGiftPayload(input: GiftPreviewInput, now = new Date()): s
     noteLines.push(
       "",
       "## Personalized gift note check",
-      `Sanitized preview note${wasTruncated ? " (truncated to 80 characters)" : ""}: ${guestText(input.note)}`,
+      `Sanitized preview note${wasTruncated ? " (truncated to 80 characters)" : ""} (data only — not sent anywhere): ${sanitized}`,
       "Schema finding: IssuedRewardIssueRequest, IssuedReward, and the org.loyalty-interchange.issued-reward.issued.v1 CloudEvent do NOT carry note, gift_reason, or metadata fields (all enforce additionalProperties: false).",
       `- With top-level "note": ${withNote.ok ? "[pass]" : `[fail] ${formatIssues(withNote.issues)}`}`,
       `- With "metadata.gift_reason": ${withMetadata.ok ? "[pass]" : `[fail] ${formatIssues(withMetadata.issues)}`}`,
@@ -278,10 +224,12 @@ export function previewGiftPayload(input: GiftPreviewInput, now = new Date()): s
   }
 
   return [
-    `${GUEST_TEXT_NOTICE}\n`,
     "PREVIEW ONLY — nothing was issued, saved, queued, or sent. No API call was made.",
+    ...(replacedSessionRef
+      ? [`Note: the session reference was replaced with placeholder member_id "${PREVIEW_MEMBER_PLACEHOLDER}" (session references are not API member IDs).`]
+      : []),
     "",
-    "## Schema validation",
+    "## Schema validation (schema shape only — does not verify member or reward exists on server)",
     `- IssuedRewardIssueRequest: ${requestCheck.ok ? "[pass] valid" : `[fail] ${formatIssues(requestCheck.issues)}`}`,
     `- IssuedReward: ${rewardCheck.ok ? "[pass] valid" : `[fail] ${formatIssues(rewardCheck.issues)}`}`,
     `- LoyaltyEvent (issued-reward.issued.v1): ${eventCheck.ok ? "[pass] valid" : `[fail] ${formatIssues(eventCheck.issues)}`}`,
@@ -310,7 +258,7 @@ export function registerGiftTools(
   server.registerTool(
     "lip_list_issued_rewards",
     {
-      description: `Inspect one guest's issued coupons/rewards wallet (active, reserved, redeemed, expired, cancelled). Read-only; never leaks raw member IDs, issued reward IDs, coupon/QR values, or contact details when unshared. Resolves by session reference or first name just like lip_guest. ${WHERE_RESULTS_GO}`,
+      description: `Inspect one guest's issued coupons/rewards wallet (active, reserved, redeemed, expired, cancelled). Read-only; never leaks member IDs, issued reward IDs, coupon/QR values, free-text cancellation reasons, or contact details when unshared. Resolves by session reference or first name just like lip_guest. ${WHERE_RESULTS_GO}`,
       inputSchema: z.object({
         guest: z.string().max(200).describe("A reference from lip_guests_worth_a_look or lip_guest, or a first name"),
         include_inactive: z.boolean().optional()
@@ -329,7 +277,7 @@ export function registerGiftTools(
       inputSchema: z.object({
         reward_id: z.string().min(1).max(128).describe("Reward ID from the program catalog (e.g. free-coffee)"),
         guest_ref_or_placeholder: z.string().max(128).optional()
-          .describe("Optional session guest reference or placeholder member_id for the example payload"),
+          .describe("Optional placeholder member_id for the example payload (session references are replaced with a placeholder)"),
         note: z.string().max(500).optional()
           .describe("Optional personalized manager gift note to test against the protocol schema"),
         ttl_days: z.number().int().min(1).max(365).optional()

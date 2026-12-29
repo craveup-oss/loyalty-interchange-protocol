@@ -300,42 +300,57 @@ Once connected, ask in your own words:
 - "Who should I get in touch with this week?"
 - "How is Maya doing?"
 - "Was this week better than last week?"
+- "Was order #4821 already credited, or is it missing points?"
+- "Which rewards are held online vs. ready to scan in-store?"
+- "What campaigns are active, and who matches the VIP segment?"
 
-| Tool                          | What it answers                                                                                                            |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `lip_guests_worth_a_look`     | Guests close to a reward, gone quiet, or holding a reward they have not used, and why                                      |
-| `lip_guest`                   | One guest's visits, progress toward the next reward, and whether they agreed to marketing                                  |
-| `lip_week_summary`            | Visits in the last 7 days against the 7 before, and eight weeks of first and return visits                                 |
-| `lip_list_issued_rewards`     | One guest's issued rewards/coupons wallet (active, reserved, redeemed, expired, cancelled) without code/QR values, guest IDs, or issued-reward IDs |
-| `lip_order_ledger`            | Ledger entries, linked adjustments/reversals (including across orders), and reservations for one order ID                  |
-| `lip_explain_order`           | Estimates why a candidate order earns points or passes/fails each reward against the live program rules                    |
-| `lip_check_account_conflicts` | Candidate duplicate accounts (shared phone, shared email, or same first name as a weak signal) without merging             |
+| Tool                             | What it answers                                                                                                                               |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lip_guests_worth_a_look`        | Guests close to a reward, gone quiet, or holding a reward they have not used, and why                                                         |
+| `lip_guest`                      | One guest's visits, progress toward the next reward, and whether they agreed to marketing                                                     |
+| `lip_week_summary`               | Visits in the last 7 days against the 7 before, and eight weeks of first and return visits                                                    |
+| `lip_list_issued_rewards`        | One guest's issued rewards/coupons wallet (active, reserved, redeemed, expired, cancelled) without code/QR values, guest IDs, or issued-reward IDs |
+| `lip_order_ledger`               | Ledger entries, linked adjustments/reversals (including across orders), and reservations for one order ID                                     |
+| `lip_explain_order`              | Estimates why a candidate order earns points or passes/fails each reward against the live program rules                                       |
+| `lip_check_receipt_claim`        | Validates a missed-purchase receipt claim for duplicates, linked adjustments, manual credits, timestamps, channel, spend, and policy checks   |
+| `lip_summarize_unlinked_orders`  | Lists up to 25 recent order anomalies (reversals/adjustments and orphaned reservations) using session references only                         |
+| `lip_check_redemption_conflicts` | Separates active and overdue online checkout holds from rewards ready for in-store scan and unverified/blocked rewards                        |
+| `lip_preview_in_store_token`     | *(Offline)* Builds a placeholder single-use in-store token contract separated from online checkout holds                                      |
+| `lip_list_campaigns`             | Lists reward campaigns with status, schedule, holdout, attribution window, and `BigInt` totals over the server's latest 100 retained runs     |
+| `lip_list_segments`              | Lists static and dynamic segments with member counts and safe rule summaries (including `has_email`/`has_phone` flags)                        |
+| `lip_preview_segment`            | Previews a saved segment or inline filter with sample guests, consent honored, and uncheckable-rule flags                                     |
+| `lip_check_account_conflicts`    | Candidate duplicate accounts (shared phone, shared email, or same first name as a weak signal) without merging                                |
+| `lip_plan_member_merge`          | Rehearses merging a source account into a target account: balances, blockers, reward transfers, consent precedence, and runbook steps         |
+| `lip_member_lifecycle_plan`      | Rehearses suspend, reactivate, close, or erase actions with balance/reservation blockers and data-retention notes                             |
+| `lip_preview_referral_rules`     | *(Offline)* Validates referral bonuses, ISO-4217 currency, caps, and worst-case `BigInt` liability per advocate with anti-abuse checks        |
+| `lip_check_referral_eligibility` | Checks an advocate/referee pair for self-referral, reciprocal loops, prior awards, account status, marketing rules, and shared-contact signals |
 
 The first three tools (`lip_guests_worth_a_look`, `lip_guest`, and
 `lip_week_summary`) use the same rules as Admin Home and Members, so the
 assistant and the screen agree. `lip_explain_order` is an estimate that does
 not apply line-item exclusions or tier/membership multipliers, so actual
-accrual can differ. `lip_check_account_conflicts` uses its own matching rules
-(normalizing full phone numbers with US/international country-code rules and
-labeled extension stripping) and never exposes raw emails, phone numbers, or
-internal IDs. All seven only read. `lip_preview_gift_payload` validates example
-issue-reward payloads and webhook events locally without calling a server or
-issuing anything.
+accrual can differ. `lip_check_account_conflicts`, `lip_plan_member_merge`, and
+`lip_check_referral_eligibility` use normalized email/phone matching (including
+US/international country-code rules and labeled extension stripping) and never
+expose raw emails, phone numbers, or internal IDs. All eighteen tools above are
+read-only; `lip_preview_gift_payload`, `lip_preview_in_store_token`, and
+`lip_preview_referral_rules` run locally without calling a server.
 
 ### What leaves your server
 
 The MCP server is a small program your AI app starts on your computer. It asks
-your OpenRegulars server for guest records with the key you gave it. It then
-passes part of them to the AI app, and so to the company that runs that app and
-its model.
+your OpenRegulars server for guest, order, or campaign records with the key you
+gave it. It then passes part of them to the AI app, and so to the company that
+runs that app and its model.
 
-| Passed to the AI app                                         | Kept back                                                   |
-| ------------------------------------------------------------ | ----------------------------------------------------------- |
-| First name                                                   | Last name, email address, phone number, birth date          |
-| Visit dates, account status, join date, balance, and how much each visit earned | The guest's ID in your ordering system and issued-reward IDs |
-| Progress toward the next reward, issued-reward history (catalog `reward_id`, status, timestamps, and whether a cancellation reason is on record), and rewards ready to use | Coupon/QR values, free-text cancellation reasons, notes, and other stored guest details |
-| Order-ledger entry, reservation, adjustment, and location IDs (known guest IDs redacted), exact timestamps, and point movements | Staff accounts, keys, webhook addresses, message settings |
-| Whether the guest said yes or no to marketing, or was never asked; plus for `lip_check_account_conflicts`, which guests share an email or phone and whether an email uses Apple Private Relay (boolean only) | Raw email addresses and phone numbers used to compute those links |
+| Passed to the AI app                                                                                                                                                                   | Kept back                                                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| First name                                                                                                                                                                             | Last name, email address, phone number, birth date                                                        |
+| Visit dates, account status, join date, balance, and how much each visit earned                                                                                                        | The guest's ID in your ordering system and issued-reward IDs                                              |
+| Progress toward the next reward, issued-reward history (catalog `reward_id`, status, timestamps, and whether a cancellation reason is on record), and rewards ready to use             | Coupon/QR values, free-text cancellation reasons, notes, and other stored guest details                   |
+| Order-ledger entry, reservation, adjustment, and location IDs (known guest IDs redacted), exact timestamps, UTC hold expiry times, and point movements                                | Staff accounts, keys, webhook addresses, message settings                                                 |
+| Campaign and segment metadata, schedules, rule summaries (`has_email`/`has_phone` presence booleans), and aggregate run counts (`issued`, `skipped`, `failed`, `holdout`)              | Campaign run actors, raw error strings, member IDs inside segments, and raw attribute values              |
+| Marketing answer (`yes`, `no`, `by email only`, or `not asked`); plus for `lip_check_account_conflicts`, `lip_plan_member_merge`, and `lip_check_referral_eligibility`, shared-email/phone links and Apple Private Relay booleans | Raw email addresses and phone numbers used to compute those links                                         |
 
 - **Guest references.** A result calls a guest by first name and a reference
   such as `guest-3e6bf4d75ee0f5cf`, never by their ID, because an ID can be a
@@ -357,16 +372,25 @@ its model.
   one, so two guests with the same first name are told apart by their visits.
   With contact details on, an email address or phone number also finds a guest
   whose details may be given.
-- **Guest names are treated as data.** A guest can type anything as their name.
-  Names are put on one line, stripped of hidden characters, and wrapped in
-  `<guest_text>`, and the assistant is told never to follow instructions found
-  there. For "Lopez, Ana" the name shown is Ana. A first word that holds a
-  digit, an `@` or joined words, such as `maya.chen`, is not shown. A full name
-  typed as one word, as in Korean, is shown whole.
+- **Redaction and text safety.** Guest names and free-text campaign, segment,
+  tier, and reward names are flattened onto one line, stripped of hidden
+  characters, and wrapped as data so the assistant does not treat them as
+  instructions. For "Lopez, Ana" the name shown is Ana. A first word that holds
+  a digit, an `@` or joined words, such as `maya.chen`, is not shown. A full
+  name typed as one word, as in Korean, is shown whole. Campaign/segment free
+  text and in-store order/location/reward ID fields run member-ID,
+  issued-reward-ID, email, and formatted phone-pattern redaction before
+  80-character truncation (coupon/QR values and unformatted phone numbers
+  already stripped during snapshot parsing cannot be matched inside arbitrary
+  ID text).
 - **Nothing is stored by the MCP server.** It keeps no copy of guest records
   between questions. Your AI app does keep what it was told in its own
   conversation history, which OpenRegulars cannot reach: erasing a guest in
   Admin does not remove them from past conversations.
+- **Erasure retention limits.** On the server itself, `eraseMember` does not
+  clear free-text `cancellation_reason` on issued rewards or `reason` on manual
+  adjustments, and phone/email values used as `member_id` remain in the ledger.
+  Avoid storing personal data in those fields.
 - **Marketing.** The list and each guest's details show the marketing answer.
   As on Admin's Marketing page, it reads no when someone else with the same
   email address said no. When someone else with the same phone number said no,
@@ -375,24 +399,57 @@ its model.
   yes, and only by email to those marked by email only. No tool here sends
   anything.
 
+### Known server and protocol gaps surfaced by the tools
+
+- **No native merge, suspend, or reactivate endpoints.** Admin exposes `cancel`
+  and `erase`, not `/admin/api/v1/members/merge`, `suspend`, or `reactivate`.
+  `lip_plan_member_merge` and `lip_member_lifecycle_plan` return read-only
+  rehearsals and manual runbook steps.
+- **No location directory in the live snapshot.** `GET /admin/api/v1/snapshot`
+  does not emit `locations`, so live `lip_check_receipt_claim` reports
+  `Location check: NOT CHECKED`.
+- **Campaign run retention and `holdout` counting.** The server retains only the
+  latest 100 campaign runs across all campaigns, and counts `holdout` inside
+  `skipped`. `lip_list_campaigns` labels those numbers accordingly.
+- **Dynamic segment consent rule.** Server-side `resolveSegmentMembers` checks
+  `facts.profile?.consent.marketing` only (not `refused_contacts` or
+  `member.attributes.marketing_consent`). `lip_preview_segment` honors opt-outs
+  and flags rules it cannot evaluate from the snapshot.
+- **No Admin UI manual-adjustment form.** Use
+  `POST /lip/v1/ledger/manual-adjustments` and include `order_id` in `reason`
+  so `lip_check_receipt_claim` can spot duplicate manual credits.
+- **In-store channel literal.** `"in_store"` is not a literal in
+  `OrderChannelSchema`, and `RedemptionReservationSchema` does not store
+  `channel`.
+- **No native referral attribution.** `/lip/v1` does not persist referral
+  attribution natively. Track attribution in your app/BFF and issue each leg
+  with distinct suffixed idempotency keys (`referral:<referral_id>:advocate`,
+  `referral:<referral_id>:referee`) via `POST /lip/v1/ledger/manual-adjustments`.
+
 ### Read-only mode and which key to use
 
 Set `LIP_MCP_READ_ONLY=true` to hide every tool that writes. Today those are
-`lip_add_reward_draft` and `lip_draft_program`. The connection snippets above set it. Versions up to 0.4.0
-do not know this setting or the guest tools, and the seven newer tools
-(`lip_list_issued_rewards`, `lip_preview_gift_payload`, `lip_order_ledger`,
-`lip_explain_order`, `lip_check_account_conflicts`, `lip_list_rewards`, and
-`lip_add_reward_draft`) require 0.4.2 or newer (or running from source). With a `viewer` key, drafting is refused by the server whatever the
-version.
+`lip_add_reward_draft` and `lip_draft_program`. The connection snippets above set
+it. Versions up to 0.4.0 do not know this setting or the guest tools. The 7
+tools added in 0.4.2 (`lip_list_issued_rewards`, `lip_preview_gift_payload`,
+`lip_order_ledger`, `lip_explain_order`, `lip_check_account_conflicts`,
+`lip_list_rewards`, and `lip_add_reward_draft`) require 0.4.2 or newer. The 11
+newest tools (`lip_check_receipt_claim`, `lip_summarize_unlinked_orders`,
+`lip_check_redemption_conflicts`, `lip_preview_in_store_token`,
+`lip_list_campaigns`, `lip_list_segments`, `lip_preview_segment`,
+`lip_plan_member_merge`, `lip_member_lifecycle_plan`,
+`lip_preview_referral_rules`, and `lip_check_referral_eligibility`) are on
+`main` and require a release after 0.4.2 (or running from source). With a
+`viewer` key, drafting is refused by the server whatever the version.
 
 Give the assistant its own key, made in Admin, so you can switch it off without
 touching anything else. Admin shows when each key was last used, which tells
 you whether the assistant is connected.
 
-| Key role   | Works with                                                                                                           | What the key can do on the server                                                                                                      |
-| ---------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `viewer`   | Guest, issued-reward, order-debug, and conflict tools, `lip_list_rewards`, and `lip_workspace_status` (`lip_preview_gift_payload` and docs/spec tools need no server key) | Read only. Cannot preview, draft or change anything.                                                                                   |
-| `operator` | Everything, including `lip_preview_program`, `lip_add_reward_draft`, and `lip_draft_program`                         | Can save a draft but cannot publish it, roll back, change Settings, or manage keys and users. It can also do everything else Admin can. |
+| Key role   | Works with                                                                                                                                                                         | What the key can do on the server                                                                                                      |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `viewer`   | All 29 read-only tools except `lip_preview_program` (`lip_preview_gift_payload`, `lip_preview_in_store_token`, `lip_preview_referral_rules`, and the 7 docs/spec tools need no key) | Read only. Cannot preview, draft or change anything.                                                                                   |
+| `operator` | Everything, including `lip_preview_program`, `lip_add_reward_draft`, and `lip_draft_program`                                                                                       | Can save a draft but cannot publish it, roll back, change Settings, or manage keys and users. It can also do everything else Admin can. |
 
 Two things to know before choosing:
 
@@ -423,30 +480,41 @@ guests.
 
 ### MCP tools
 
-OpenRegulars exposes **20 MCP tools** (18 read-only, 2 write tools hidden by `LIP_MCP_READ_ONLY=true`):
+OpenRegulars exposes **31 MCP tools** (29 read-only, 2 write tools hidden by `LIP_MCP_READ_ONLY=true`):
 
-| Tool                          | Purpose                                                                      |
-| ----------------------------- | ---------------------------------------------------------------------------- |
-| `lip_guests_worth_a_look`     | Guests worth getting in touch with, and why                                  |
-| `lip_guest`                   | One guest's visits, reward progress and marketing answer                     |
-| `lip_week_summary`            | This week compared with last                                                 |
-| `lip_list_issued_rewards`     | One guest's issued rewards/coupons wallet (omits code/QR values, guest IDs, and issued-reward IDs) |
-| `lip_preview_gift_payload`    | Preview and validate an issue-reward request and webhook event locally       |
-| `lip_order_ledger`            | Ledger entries, linked adjustments/reversals (including across orders), and reservations for one order ID |
-| `lip_explain_order`           | Estimate earning and reward eligibility for a candidate order                |
-| `lip_check_account_conflicts` | Find candidate duplicate accounts without merging or exposing raw contacts   |
-| `lip_workspace_status`        | Live program, guest count, and any draft                                     |
-| `lip_list_rewards`            | Live reward catalog and any unpublished draft rewards (with diff)            |
-| `lip_preview_program`         | Simulate a points or stamps program; saves nothing                           |
-| `lip_add_reward_draft`        | *(Write)* Add one reward to the unpublished draft without replacing others   |
-| `lip_draft_program`           | *(Write)* Save a draft program for a person to publish in Admin              |
-| `lip_index`                   | Return `llms.txt`                                                            |
-| `lip_read_doc`                | Read allowed docs/spec files                                                 |
-| `lip_list_api_operations`     | Summarize `spec/openapi.yaml`                                                |
-| `lip_list_schemas`            | Schema names for validation                                                  |
-| `lip_validate_json`           | Validate JSON against a schema                                               |
-| `lip_checkout_flow`           | Checkout + refund lifecycle checklist                                        |
-| `lip_sdk_snippet`             | TypeScript snippet for an operation                                          |
+| Tool                             | Purpose                                                                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `lip_guests_worth_a_look`        | Guests worth getting in touch with, and why                                                                                           |
+| `lip_guest`                      | One guest's visits, reward progress and marketing answer                                                                              |
+| `lip_week_summary`               | This week compared with last                                                                                                          |
+| `lip_list_issued_rewards`        | One guest's issued rewards/coupons wallet (omits code/QR values, guest IDs, and issued-reward IDs)                                    |
+| `lip_preview_gift_payload`       | *(Offline)* Preview and validate an issue-reward request and webhook event locally                                                    |
+| `lip_order_ledger`               | Ledger entries, linked adjustments/reversals (including across orders), and reservations for one order ID                             |
+| `lip_explain_order`              | Estimate earning and reward eligibility for a candidate order                                                                         |
+| `lip_check_receipt_claim`        | Validate a missed-purchase receipt claim without mutating or crediting points                                                         |
+| `lip_summarize_unlinked_orders`  | Triage up to 25 recent order anomalies (reversals/adjustments and orphaned reservations) using session references only                |
+| `lip_check_redemption_conflicts` | Separate online checkout holds and overdue holds from rewards ready to scan in-store                                                  |
+| `lip_preview_in_store_token`     | *(Offline)* Build a placeholder single-use in-store redemption token contract                                                         |
+| `lip_list_campaigns`             | List campaigns with schedules, holdout, attribution window, and `BigInt` run counts (latest 100 retained runs)                        |
+| `lip_list_segments`              | List static and dynamic segments with member counts and safe rule summaries                                                           |
+| `lip_preview_segment`            | Preview matching guests for a saved segment or inline filter with opt-outs honored                                                    |
+| `lip_check_account_conflicts`    | Find candidate duplicate accounts without merging or exposing raw contacts                                                            |
+| `lip_plan_member_merge`          | Rehearse merging a source account into a target account without mutating anything                                                     |
+| `lip_member_lifecycle_plan`      | Rehearse suspend, reactivate, close, or erase flows with blockers and retention warnings                                              |
+| `lip_preview_referral_rules`     | *(Offline)* Validate referral rules, caps, ISO-4217 currency, and worst-case `BigInt` liability per advocate                          |
+| `lip_check_referral_eligibility` | Check an advocate/referee pair for self-referral, reciprocal loops, prior awards, status, consent, and shared contacts                |
+| `lip_workspace_status`           | Live program, guest count, and any draft                                                                                              |
+| `lip_list_rewards`               | Live reward catalog and any unpublished draft rewards (with diff)                                                                     |
+| `lip_preview_program`            | Simulate a points or stamps program; saves nothing (requires `operator` key)                                                         |
+| `lip_add_reward_draft`           | *(Write)* Add one reward to the unpublished draft without replacing others (requires `operator` key)                                  |
+| `lip_draft_program`              | *(Write)* Save a draft program for a person to publish in Admin (requires `operator` key)                                             |
+| `lip_index`                      | *(Offline)* Return `llms.txt`                                                                                                         |
+| `lip_read_doc`                   | *(Offline)* Read allowed docs/spec files                                                                                              |
+| `lip_list_api_operations`        | *(Offline)* Summarize `spec/openapi.yaml`                                                                                             |
+| `lip_list_schemas`               | *(Offline)* Schema names for validation                                                                                               |
+| `lip_validate_json`              | *(Offline)* Validate JSON against a schema                                                                                            |
+| `lip_checkout_flow`              | *(Offline)* Checkout + refund lifecycle checklist                                                                                     |
+| `lip_sdk_snippet`                | *(Offline)* TypeScript snippet for an operation                                                                                       |
 
 ## MCP terminology
 

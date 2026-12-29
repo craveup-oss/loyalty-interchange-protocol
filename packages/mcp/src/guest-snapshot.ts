@@ -45,11 +45,29 @@ const snapshotSchema = z.object({
     order_id: z.string().optional()
   })),
   issued_rewards: z.array(z.object({
+    issued_reward_id: z.string().optional(),
     member_id: z.string(),
     reward_id: z.string(),
     status: z.string(),
-    expires_at: z.string().optional()
+    issued_at: z.string().optional(),
+    expires_at: z.string().optional(),
+    redeemed_at: z.string().optional(),
+    cancelled_at: z.string().optional(),
+    cancellation_reason: z.string().optional(),
+    // Keep only the artifact kind so secret coupon codes and QR payloads never enter a tool.
+    artifact: z.object({ type: z.enum(["code", "qr_code"]) }).optional(),
+    // Keep only recognized gift-note fields so arbitrary extension data is dropped here.
+    metadata: z.object({
+      note: z.string().optional(),
+      gift_reason: z.string().optional(),
+      gift_note: z.string().optional(),
+      reason: z.string().optional()
+    }).optional()
   })),
+  reservations: z.array(z.object({
+    issued_reward_id: z.string().optional(),
+    status: z.string()
+  })).optional(),
   customer_data: z.object({
     profiles: z.array(z.object({
       member_id: z.string(),

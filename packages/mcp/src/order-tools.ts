@@ -4,7 +4,7 @@ import { amountOf, refusedContacts, type RefusedContacts } from "./guest-rules.j
 import { GUEST_TEXT_NOTICE, firstNameOf, guestText, inert, isGuestRef, type GuestRefs } from "./guest-text.js";
 import { digitsOf, plainText } from "./plain-text.js";
 
-const ORDER_CHANNELS = [
+export const ORDER_CHANNELS = [
   "counter",
   "drive_thru",
   "kiosk",
@@ -155,7 +155,12 @@ const orderSnapshotSchema = z.object({
       phone: z.string().optional(),
       consent: z.object({ marketing: z.boolean(), source: z.string() })
     }))
-  })
+  }),
+  locations: z.array(z.object({
+    location_id: z.string(),
+    name: z.string().transform(inert).optional(),
+    active: z.boolean()
+  })).optional().catch(undefined)
 });
 
 export type OrderSnapshot = z.infer<typeof orderSnapshotSchema> & {
@@ -202,13 +207,13 @@ export function parseOrderSnapshot(raw: unknown, keepContactDetails: boolean): O
   };
 }
 
-type OrderMember = OrderSnapshot["members"][number];
+export type OrderMember = OrderSnapshot["members"][number];
 type OrderProfile = OrderSnapshot["customer_data"]["profiles"][number];
 
 const count = (amount: number, one: string, many: string) =>
   `${new Intl.NumberFormat("en-US").format(amount)} ${amount === 1 ? one : many}`;
 
-function formatMoney(minorUnits: number, currency: string): string {
+export function formatMoney(minorUnits: number, currency: string): string {
   try {
     const formatter = new Intl.NumberFormat("en-US", { style: "currency", currency });
     const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
@@ -218,7 +223,7 @@ function formatMoney(minorUnits: number, currency: string): string {
   }
 }
 
-function isErased(entry: OrderMember | undefined): boolean {
+export function isErased(entry: OrderMember | undefined): boolean {
   return Boolean(entry?.member.identities?.some(({ issuer }) => issuer === "lip-erasure"));
 }
 
@@ -242,7 +247,7 @@ function nameForMember(entry: OrderMember | undefined, profile: OrderProfile | u
   return first ? guestText(first) : "No name on record";
 }
 
-function guestLabel(
+export function guestLabel(
   memberId: string,
   membersById: Map<string, OrderMember>,
   profilesById: Map<string, OrderProfile>,
@@ -258,7 +263,7 @@ function formatBigIntAmount(amount: bigint, unit: string): string {
   return `${new Intl.NumberFormat("en-US").format(amount)} ${label}`;
 }
 
-const signedBigInt = (amount: bigint, unit: string) =>
+export const signedBigInt = (amount: bigint, unit: string) =>
   `${amount > 0n ? "+" : ""}${formatBigIntAmount(amount, unit)}`;
 
 function escapeRegExp(value: string): string {
@@ -266,15 +271,15 @@ function escapeRegExp(value: string): string {
 }
 
 const LONGEST_ID = 80;
-const normalizeForInert = (value: string) =>
+export const normalizeForInert = (value: string) =>
   plainText(value).replace(/\p{Pd}/gu, "-").replace(/</g, "‹").replace(/>/g, "›");
-const truncateId = (value: string) => {
+export const truncateId = (value: string) => {
   const chars = [...value];
   return chars.length > LONGEST_ID ? `${chars.slice(0, LONGEST_ID).join("")}…` : value;
 };
 
 /** Replaces raw member IDs embedded in entry/adjustment/reservation IDs with [redacted]. */
-function redactMemberIds(value: string, sortedMemberIds: string[]): string {
+export function redactMemberIds(value: string, sortedMemberIds: string[]): string {
   let result = value;
   for (const id of sortedMemberIds) {
     if (!id) continue;
@@ -289,49 +294,35 @@ function redactMemberIds(value: string, sortedMemberIds: string[]): string {
   return result;
 }
 
-function unitDeltas(entries: Array<{ unit?: string | undefined; amount: number }>, defaultUnit: string): Map<string, bigint> {
-  const totals = new Map<string, bigint>();
-  for (const entry of entries) {
-    const unit = entry.unit ?? defaultUnit;
-    totals.set(unit, (totals.get(unit) ?? 0n) + BigInt(entry.amount));
-  }
-  return totals;
-}
-
-function formatDeltas(totals: Map<string, bigint>): string {
-  if (totals.size === 0) return "0";
-  return [...totals.entries()].map(([unit, amount]) => signedBigInt(amount, unit)).join(", ");
-}
-
-/** Read-only ledger & reservation debugger for a single order ID. */
-export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: OrderToolOptions): string {
-  const wanted = plainText(orderId);
-  if (!wanted) return "Provide a non-empty order_id to inspect its ledger history.";
-
-  const defaultUnit = snapshot.program.earning.rate.unit;
-  const membersById = new Map(snapshot.members.map((entry) => [entry.member.member_id, entry]));
-  const profilesById = new Map(snapshot.customer_data.profiles.map((profile) => [profile.member_id, profile]));
-  const rewardNames = new Map(snapshot.program.rewards.map(({ reward_id, name }) => [reward_id, name]));
-  const knownMemberIds = [...new Set([
+export function knownMemberIdsOf(snapshot: OrderSnapshot): string[] {
+  return [...new Set([
     ...snapshot.members.map((entry) => entry.member.member_id),
     ...snapshot.ledger.map((entry) => entry.member_id),
     ...snapshot.reservations.map((reservation) => reservation.member_id),
     ...snapshot.customer_data.profiles.map((profile) => profile.member_id)
   ].flatMap((id) => [id, normalizeForInert(id)]).filter(Boolean))].sort((left, right) => right.length - left.length);
-  const safeId = (value: string) => truncateId(redactMemberIds(normalizeForInert(value), knownMemberIds));
+}
 
+/**
+ * Matches ledger entries and reservations for an order_id and follows
+ * related_entry_id and reservation_id links to a fixed point so refund and
+ * correction chains stay complete.
+ */
+export function matchOrderActivity(snapshot: OrderSnapshot, orderId: string): {
+  entries: OrderSnapshot["ledger"];
+  reservations: OrderSnapshot["reservations"];
+} {
   const matchedEntries = new Map(
     snapshot.ledger
-      .filter((entry) => entry.order_id === wanted)
+      .filter((entry) => entry.order_id === orderId)
       .map((entry) => [entry.entry_id, entry])
   );
   const matchedReservations = new Map(
     snapshot.reservations
-      .filter((reservation) => reservation.order_id === wanted)
+      .filter((reservation) => reservation.order_id === orderId)
       .map((reservation) => [reservation.reservation_id, reservation])
   );
 
-  // Follow related_entry_id and reservation_id links to a fixed point so refund/correction chains stay complete.
   let expanded = true;
   while (expanded) {
     expanded = false;
@@ -361,10 +352,6 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
     }
   }
 
-  if (matchedEntries.size === 0 && matchedReservations.size === 0) {
-    return `No ledger entries or reservations found for order ${inert(wanted)}.`;
-  }
-
   const entries = [...matchedEntries.values()].sort((left, right) => {
     const timeDiff = Date.parse(left.occurred_at) - Date.parse(right.occurred_at);
     return timeDiff !== 0 ? timeDiff : left.entry_id.localeCompare(right.entry_id);
@@ -373,6 +360,41 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
     const timeDiff = Date.parse(left.created_at) - Date.parse(right.created_at);
     return timeDiff !== 0 ? timeDiff : left.reservation_id.localeCompare(right.reservation_id);
   });
+
+  return { entries, reservations };
+}
+
+export function unitDeltas(entries: Array<{ unit?: string | undefined; amount: number }>, defaultUnit: string): Map<string, bigint> {
+  const totals = new Map<string, bigint>();
+  for (const entry of entries) {
+    const unit = entry.unit ?? defaultUnit;
+    totals.set(unit, (totals.get(unit) ?? 0n) + BigInt(entry.amount));
+  }
+  return totals;
+}
+
+export function formatDeltas(totals: Map<string, bigint>): string {
+  if (totals.size === 0) return "0";
+  return [...totals.entries()].map(([unit, amount]) => signedBigInt(amount, unit)).join(", ");
+}
+
+/** Read-only ledger & reservation debugger for a single order ID. */
+export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: OrderToolOptions): string {
+  const wanted = plainText(orderId);
+  if (!wanted) return "Provide a non-empty order_id to inspect its ledger history.";
+
+  const defaultUnit = snapshot.program.earning.rate.unit;
+  const membersById = new Map(snapshot.members.map((entry) => [entry.member.member_id, entry]));
+  const profilesById = new Map(snapshot.customer_data.profiles.map((profile) => [profile.member_id, profile]));
+  const rewardNames = new Map(snapshot.program.rewards.map(({ reward_id, name }) => [reward_id, name]));
+  const knownMemberIds = knownMemberIdsOf(snapshot);
+  const safeId = (value: string) => truncateId(redactMemberIds(normalizeForInert(value), knownMemberIds));
+
+  const { entries, reservations } = matchOrderActivity(snapshot, wanted);
+
+  if (entries.length === 0 && reservations.length === 0) {
+    return `No ledger entries or reservations found for order ${inert(wanted)}.`;
+  }
 
   const memberIds = [...new Set([
     ...entries.map((entry) => entry.member_id),
@@ -458,7 +480,7 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
   return lines.join("\n");
 }
 
-function estimateUnitAmount(
+export function estimateUnitAmount(
   unit: string,
   orderMinorUnits: number,
   amount: number,
@@ -471,10 +493,11 @@ function estimateUnitAmount(
   return Number.isSafeInteger(computed) ? computed : undefined;
 }
 
-function resolveMember(
+export function resolveMember(
   snapshot: OrderSnapshot,
   query: string,
-  options: OrderToolOptions
+  options: OrderToolOptions,
+  retryToolName = "lip_explain_order"
 ): { member?: OrderMember; caution: string[]; message?: string } {
   const wanted = plainText(query).toLowerCase();
   if (!wanted) return { caution: [], message: "No guest matches that reference or first name." };
@@ -529,7 +552,7 @@ function resolveMember(
         `${found.length} guests match. Which one?`,
         ...found.slice(0, 25).map((entry) => `- ${guestLabel(entry.member.member_id, new Map([[entry.member.member_id, entry]]), profilesById, options.refs)}`),
         ...(found.length > 25 ? [`and ${found.length - 25} more.`] : []),
-        "Call lip_explain_order again with one reference."
+        `Call ${retryToolName} again with one reference.`
       ].join("\n")
     };
   }

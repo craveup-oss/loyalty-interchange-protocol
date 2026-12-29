@@ -5,7 +5,7 @@
  * apps/admin/src/home/assistant-rules.test.ts fails as soon as the two disagree.
  * It imports only plain-text.ts, so the browser can use this file too.
  */
-import { addressesIn, numbersIn } from "./plain-text.js";
+import { addressesIn, digitsOf, numbersIn } from "./plain-text.js";
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -80,6 +80,21 @@ export interface GuestSnapshot {
   };
   /** Worked out before contact details are dropped. Without it, they are compared here. */
   refused_contacts?: RefusedContacts;
+  /** Worked out before contact details are dropped. Stores only member IDs, never raw contacts. */
+  identity_signals?: IdentitySignals;
+}
+
+/**
+ * Non-PII identity conflict signals worked out before contact details are
+ * dropped. Never stores email addresses, phone numbers, or relay domains.
+ */
+export interface IdentitySignals {
+  /** Member IDs whose email uses Apple Private Relay (`@privaterelay.appleid.com`). */
+  apple_private_relay: string[];
+  /** Groups of 2+ member IDs sharing a normalized phone number (last 10 digits). */
+  shared_phone_groups: string[][];
+  /** Groups of 2+ member IDs sharing a normalized email address. */
+  shared_email_groups: string[][];
 }
 
 /** IDs of guests who share an email address or phone number with someone who said no to marketing. */
@@ -204,9 +219,60 @@ const contactOf = ({ member }: Member, profile: Profile | undefined) => ({
 });
 
 /** Erased guests keep their ledger, but nothing that says who they were. */
+export const isErasedMember = ({ member }: Member): boolean =>
+  member.identities?.some(({ issuer }) => issuer === "lip-erasure") ?? false;
+
+/** Erased guests keep their ledger, but nothing that says who they were. */
 function profileFinder({ customer_data: { profiles } }: GuestSnapshot): (guest: Member) => Profile | undefined {
   const byId = new Map(profiles.map((profile) => [profile.member_id, profile]));
-  return ({ member }) => member.identities?.some(({ issuer }) => issuer === "lip-erasure") ? undefined : byId.get(member.member_id);
+  return (guest) => isErasedMember(guest) ? undefined : byId.get(guest.member.member_id);
+}
+
+/** Last ten digits of a phone number, or "" when there are no digits. Shorter numbers match in full. */
+export function normalizedPhone(phone: string | undefined): string {
+  const digits = digitsOf(phone);
+  return digits === "" ? "" : digits.slice(-10);
+}
+
+/**
+ * Computes duplicate-account signals from contact details and discards all raw
+ * emails and phone numbers immediately. Erased guests are excluded entirely.
+ */
+export function identitySignals(snapshot: GuestSnapshot): IdentitySignals {
+  const profileOf = profileFinder(snapshot);
+  const byPhone = new Map<string, Set<string>>();
+  const byEmail = new Map<string, Set<string>>();
+  const relayMembers = new Set<string>();
+  const add = (map: Map<string, Set<string>>, key: string, memberId: string) => {
+    if (!key) return;
+    const group = map.get(key);
+    if (group) group.add(memberId);
+    else map.set(key, new Set([memberId]));
+  };
+
+  for (const guest of snapshot.members) {
+    if (isErasedMember(guest)) continue;
+    const { member_id: id, attributes } = guest.member;
+    const profile = profileOf(guest);
+    const emails = new Set([...addressesIn(profile?.email), ...addressesIn(text(attributes?.email))]);
+    for (const email of emails) {
+      add(byEmail, email, id);
+      if (email.endsWith("@privaterelay.appleid.com")) relayMembers.add(id);
+    }
+    const phones = new Set([normalizedPhone(profile?.phone), normalizedPhone(text(attributes?.phone))]);
+    for (const phone of phones) add(byPhone, phone, id);
+  }
+
+  const groupsOf = (map: Map<string, Set<string>>) =>
+    [...map.values()]
+      .filter((group) => group.size > 1)
+      .map((group) => [...group].sort());
+
+  return {
+    apple_private_relay: [...relayMembers].sort(),
+    shared_phone_groups: groupsOf(byPhone),
+    shared_email_groups: groupsOf(byEmail)
+  };
 }
 
 /** A no wins for everyone who shares the address or number it came from. */

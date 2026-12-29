@@ -1,0 +1,498 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { GuestSnapshot } from "../../packages/mcp/src/guest-rules.js";
+import { parseGuestSnapshot } from "../../packages/mcp/src/guest-snapshot.js";
+import { GUEST_TEXT_NOTICE, guestRefs } from "../../packages/mcp/src/guest-text.js";
+import { buildLipMcpServer, type Workspace } from "../../packages/mcp/src/tools.js";
+import { KEY, SECRETS, referenceOf, startGuestWorkspace, type GuestWorkspace } from "../guest-workspace.js";
+
+const NOW = "2026-12-29T18:00:00.000Z";
+const DAY = 86_400_000;
+const daysAgo = (days: number) => new Date(Date.parse(NOW) - days * DAY).toISOString();
+
+function makeRawSnapshot(overrides: Partial<Record<string, unknown>> = {}) {
+  return {
+    generated_at: NOW,
+    program: {
+      name: "Corner Rewards",
+      earning: { rate: { unit: "stamps" } },
+      rewards: [
+        { reward_id: "coffee", name: "Free coffee", cost: { amount: 5, unit: "stamps" } }
+      ]
+    },
+    members: [],
+    ledger: [],
+    issued_rewards: [],
+    customer_data: { profiles: [] },
+    ...overrides
+  };
+}
+
+function makeMember(
+  memberId: string,
+  opts: {
+    name?: string;
+    status?: string;
+    joinedAt?: string;
+    available?: number;
+    unit?: string;
+    email?: string;
+    phone?: string;
+    marketingConsent?: boolean;
+    identities?: Array<{ issuer?: string }>;
+  } = {}
+) {
+  return {
+    member: {
+      member_id: memberId,
+      status: opts.status ?? "active",
+      joined_at: opts.joinedAt ?? daysAgo(60),
+      ...(opts.identities ? { identities: opts.identities } : {}),
+      attributes: {
+        ...(opts.name !== undefined ? { name: opts.name } : {}),
+        ...(opts.email !== undefined ? { email: opts.email } : {}),
+        ...(opts.phone !== undefined ? { phone: opts.phone } : {}),
+        ...(opts.marketingConsent !== undefined ? { marketing_consent: opts.marketingConsent } : {})
+      }
+    },
+    balance: { unit: opts.unit ?? "stamps", available: opts.available ?? 0 }
+  };
+}
+
+function makeProfile(
+  memberId: string,
+  opts: {
+    displayName?: string;
+    email?: string;
+    phone?: string;
+    marketing?: boolean;
+    source?: string;
+  } = {}
+) {
+  return {
+    member_id: memberId,
+    ...(opts.displayName !== undefined ? { display_name: opts.displayName } : {}),
+    ...(opts.email !== undefined ? { email: opts.email } : {}),
+    ...(opts.phone !== undefined ? { phone: opts.phone } : {}),
+    consent: { marketing: opts.marketing ?? false, source: opts.source ?? "not_asked" }
+  };
+}
+
+function makeVisit(entryId: string, memberId: string, days: number, amount = 1) {
+  return {
+    entry_id: entryId,
+    member_id: memberId,
+    operation: "accrual",
+    amount,
+    unit: "stamps",
+    occurred_at: daysAgo(days),
+    order_id: `order-${entryId}`
+  };
+}
+
+async function connectSnapshot(raw: unknown, opts: { shareContactDetails?: boolean; readOnly?: boolean } = {}) {
+  const shareContactDetails = opts.shareContactDetails ?? false;
+  const workspace = (): Workspace => ({
+    status: async () => "Live program: Corner Rewards",
+    preview: async () => "Preview",
+    draft: async () => "Draft",
+    guests: async (keepContactDetails): Promise<GuestSnapshot> => parseGuestSnapshot(raw, keepContactDetails)
+  });
+  const server = buildLipMcpServer({
+    readOnly: opts.readOnly ?? true,
+    shareContactDetails,
+    workspace,
+    referenceKey: KEY
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "conflict-test", version: "1.0.0" });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  const call = async (args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name: "lip_check_account_conflicts", arguments: args });
+    return (result.content as Array<{ text: string }>)[0]!.text;
+  };
+  const close = () => client.close();
+  return { client, call, close };
+}
+
+describe("lip_check_account_conflicts", () => {
+  it("detects shared phone across Apple Private Relay and regular email without leaking PII when shareContactDetails=false", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("acct-regular", { name: "Elena Brooks", available: 6, joinedAt: daysAgo(90) }),
+        makeMember("acct-relay", { name: "Elena B", available: 2, joinedAt: daysAgo(14) })
+      ],
+      ledger: [
+        makeVisit("e1", "acct-regular", 30),
+        makeVisit("e2", "acct-regular", 10),
+        makeVisit("e3", "acct-relay", 2)
+      ],
+      issued_rewards: [
+        { member_id: "acct-regular", reward_id: "coffee", status: "issued", expires_at: daysAgo(-10) },
+        { member_id: "acct-regular", reward_id: "coffee", status: "redeemed" },
+        { member_id: "acct-regular", reward_id: "coffee", status: "issued", expires_at: daysAgo(1) }
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("acct-regular", {
+            displayName: "Elena Brooks",
+            email: "elena.brooks@example.test",
+            phone: "+1 (555) 234-5678",
+            marketing: true,
+            source: "signup"
+          }),
+          makeProfile("acct-relay", {
+            displayName: "Elena B",
+            email: "x9k2m@privaterelay.appleid.com",
+            phone: "555-234-5678",
+            marketing: true,
+            source: "signup"
+          })
+        ]
+      }
+    });
+
+    // Snapshot itself discards raw email, phone, and relay domain when keepContactDetails=false.
+    const serialized = JSON.stringify(parseGuestSnapshot(raw, false));
+    for (const leaked of ["elena.brooks@example.test", "x9k2m", "privaterelay.appleid.com", "555", "234", "5678"]) {
+      expect(serialized).not.toContain(leaked);
+    }
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    try {
+      const output = await call();
+      expect(output.startsWith(GUEST_TEXT_NOTICE)).toBe(true);
+      expect(output).toContain("shared_phone");
+      expect(output).toContain(referenceOf("acct-regular"));
+      expect(output).toContain(referenceOf("acct-relay"));
+      expect(output).toContain("apple_private_relay: true");
+      expect(output).toContain("apple_private_relay: false");
+      expect(output).toContain("6 stamps");
+      expect(output).toContain("2 stamps");
+      expect(output).toContain("Unused rewards: 1");
+      expect(output).toContain("Unused rewards: 0");
+      expect(output).toContain("Visits: 2");
+      expect(output).toContain("Visits: 1");
+      expect(output).toMatch(/no accounts are merged or modified/i);
+      expect(output).toMatch(/verify ownership/i);
+
+      // Zero raw PII leakage when shareContactDetails=false.
+      for (const secret of [
+        "elena.brooks@example.test",
+        "x9k2m@privaterelay.appleid.com",
+        "x9k2m",
+        "+1 (555) 234-5678",
+        "555-234-5678",
+        "5552345678",
+        "acct-regular",
+        "acct-relay",
+        "Brooks"
+      ]) {
+        expect(output).not.toContain(secret);
+      }
+
+      // Cannot probe by email or phone when shareContactDetails=false.
+      expect(await call({ guest: "elena.brooks@example.test" })).toContain("No guest matches");
+      expect(await call({ guest: "555-234-5678" })).toContain("No guest matches");
+
+      // Can look up by ephemeral reference.
+      const byRef = await call({ guest: referenceOf("acct-relay") });
+      expect(byRef).toContain("shared_phone");
+      expect(byRef).toContain(referenceOf("acct-regular"));
+      expect(byRef).toContain(referenceOf("acct-relay"));
+      expect(byRef).not.toContain("x9k2m");
+    } finally {
+      await close();
+    }
+  });
+
+  it("allows email/phone lookup only when shareContactDetails=true and guest has not opted out", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("m1", { name: "Sam Park" }),
+        makeMember("m2", { name: "Sam P" }),
+        makeMember("m3", { name: "Opted Out" })
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("m1", { displayName: "Sam Park", email: "sam@example.test", phone: "+1 555 888 1234", marketing: true, source: "signup" }),
+          makeProfile("m2", { displayName: "Sam P", email: "relay@privaterelay.appleid.com", phone: "5558881234", marketing: true, source: "signup" }),
+          makeProfile("m3", { displayName: "Opted Out", email: "optout@example.test", phone: "5559990000", marketing: false, source: "admin" })
+        ]
+      }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: true });
+    try {
+      const byEmail = await call({ guest: "sam@example.test" });
+      expect(byEmail).toContain("shared_phone");
+      expect(byEmail).toContain(referenceOf("m1"));
+      expect(byEmail).toContain(referenceOf("m2"));
+
+      const byPhone = await call({ guest: "(555) 888-1234" });
+      expect(byPhone).toContain(referenceOf("m1"));
+      expect(byPhone).toContain(referenceOf("m2"));
+
+      // Held-back (opted-out) guest cannot be probed by email or phone.
+      expect(await call({ guest: "optout@example.test" })).toContain("No guest matches");
+      expect(await call({ guest: "555-999-0000" })).toContain("No guest matches");
+    } finally {
+      await close();
+    }
+  });
+
+  it("detects shared email conflicts and propagates marketing opt-out across duplicates", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("alex-old", { name: "Alex Rivera", email: "Alex@Example.test", marketingConsent: false }),
+        makeMember("alex-new", { name: "Lexi Rivera" }),
+        makeMember("pat-no-email", { name: "Pat One" }),
+        makeMember("pat-refused", { name: "Pat Two", marketingConsent: false })
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("alex-old", { displayName: "Alex Rivera", marketing: false, source: "admin" }),
+          makeProfile("alex-new", { displayName: "Lexi Rivera", email: "alex@example.test", marketing: true, source: "signup" }),
+          makeProfile("pat-no-email", { displayName: "Pat One", phone: "555-333-4444", marketing: true, source: "signup" }),
+          makeProfile("pat-refused", { displayName: "Pat Two", phone: "+1 555 333 4444", email: "pat2@example.test", marketing: false, source: "admin" })
+        ]
+      }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    try {
+      const output = await call();
+      expect(output).toContain("shared_email");
+      expect(output).toContain(referenceOf("alex-old"));
+      expect(output).toContain(referenceOf("alex-new"));
+      expect(output).toContain("Marketing messages: no");
+
+      // Phone-only duplicate sharing a phone with an opted-out guest also becomes "no".
+      expect(output).toContain("shared_phone");
+      expect(output).toContain(referenceOf("pat-no-email"));
+      expect(output).toContain(referenceOf("pat-refused"));
+      expect(output).not.toContain("Marketing messages: yes");
+      expect(output).not.toContain("alex@example.test");
+      expect(output).not.toContain("pat2@example.test");
+      expect(output).not.toContain("333-4444");
+    } finally {
+      await close();
+    }
+  });
+
+  it("shows 'by email only' when a phone-shared duplicate with email has another account that opted out", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("jordan-1", { name: "Jordan A" }),
+        makeMember("jordan-2", { name: "Jordan B" })
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("jordan-1", { displayName: "Jordan A", email: "j1@example.test", phone: "555-121-2121", marketing: false, source: "admin" }),
+          makeProfile("jordan-2", { displayName: "Jordan B", email: "j2@privaterelay.appleid.com", phone: "+1 555 121 2121", marketing: true, source: "signup" })
+        ]
+      }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    try {
+      const output = await call();
+      expect(output).toContain("shared_phone");
+      expect(output).toContain("Marketing messages: by email only");
+      expect(output).toContain("apple_private_relay: true");
+      expect(output).not.toContain("j2@privaterelay.appleid.com");
+    } finally {
+      await close();
+    }
+  });
+
+  it("does not treat evil-privaterelay.appleid.com as Apple Private Relay", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("u1", { name: "Taylor A" }),
+        makeMember("u2", { name: "Taylor B" })
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("u1", { displayName: "Taylor A", email: "a@evil-privaterelay.appleid.com", phone: "555-777-8888", marketing: true, source: "signup" }),
+          makeProfile("u2", { displayName: "Taylor B", email: "b@example.test", phone: "555-777-8888", marketing: true, source: "signup" })
+        ]
+      }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    try {
+      const output = await call();
+      expect(output).toContain("shared_phone");
+      expect(output).not.toContain("apple_private_relay: true");
+    } finally {
+      await close();
+    }
+  });
+
+  it("clearly distinguishes same_first_name as a weak signal and separates it from strong clusters", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("maya-1", { name: "Maya Chen" }),
+        makeMember("maya-2", { name: "Maya C" }),
+        makeMember("maya-3", { name: "Maya Okafor" })
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("maya-1", { displayName: "Maya Chen", email: "maya1@example.test", phone: "555-000-1111", marketing: true, source: "signup" }),
+          makeProfile("maya-2", { displayName: "Maya C", email: "relay@privaterelay.appleid.com", phone: "555-000-1111", marketing: true, source: "signup" }),
+          makeProfile("maya-3", { displayName: "Maya Okafor", email: "maya3@example.test", phone: "555-000-9999", marketing: true, source: "signup" })
+        ]
+      }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    try {
+      const output = await call();
+      const strongIndex = output.indexOf("shared_phone");
+      const weakIndex = output.indexOf("weak signal");
+      expect(strongIndex).toBeGreaterThan(-1);
+      expect(weakIndex).toBeGreaterThan(strongIndex);
+      expect(output).toContain("same_first_name");
+      expect(output).toMatch(/weak signal.*not confirmed/i);
+      // Maya 3 must NOT appear inside the strong shared_phone cluster section.
+      const strongSection = output.slice(strongIndex, weakIndex);
+      expect(strongSection).toContain(referenceOf("maya-1"));
+      expect(strongSection).toContain(referenceOf("maya-2"));
+      expect(strongSection).not.toContain(referenceOf("maya-3"));
+    } finally {
+      await close();
+    }
+  });
+
+  it("excludes erased guests from conflict clusters and leaks no erased PII", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("erased-guest", {
+          name: "Rosa Delgado",
+          status: "closed",
+          email: "rosa@example.test",
+          phone: "555-444-3333",
+          identities: [{ issuer: "lip-erasure" }]
+        }),
+        makeMember("live-guest", { name: "Robin Lee" })
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("erased-guest", {
+            displayName: "Rosa Delgado",
+            email: "rosa@privaterelay.appleid.com",
+            phone: "555-444-3333",
+            marketing: false,
+            source: "admin"
+          }),
+          makeProfile("live-guest", {
+            displayName: "Robin Lee",
+            email: "robin@example.test",
+            phone: "555-444-3333",
+            marketing: true,
+            source: "signup"
+          })
+        ]
+      }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    try {
+      const all = await call();
+      expect(all).toMatch(/no candidate duplicate/i);
+      expect(all).not.toContain("Rosa");
+      expect(all).not.toContain("rosa@");
+      expect(all).not.toContain("apple_private_relay: true");
+
+      const erased = await call({ guest: referenceOf("erased-guest") });
+      expect(erased).toContain("No name on record");
+      expect(erased).toContain("closed");
+      expect(erased).toContain("apple_private_relay: false");
+      expect(erased).not.toContain("Rosa");
+      expect(erased).not.toContain("Delgado");
+      expect(erased).not.toContain("rosa@");
+      expect(erased).toMatch(/no accounts are merged or modified/i);
+    } finally {
+      await close();
+    }
+  });
+
+  it("handles the no-conflicts case cleanly with an explicit no-merge warning", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("g1", { name: "Ana Lopez" }),
+        makeMember("g2", { name: "Ben Walsh" })
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("g1", { displayName: "Ana Lopez", email: "ana@example.test", phone: "555-101-0101", marketing: true, source: "signup" }),
+          makeProfile("g2", { displayName: "Ben Walsh", email: "ben@example.test", phone: "555-202-0202", marketing: false, source: "signup" })
+        ]
+      }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    try {
+      const all = await call();
+      expect(all).toMatch(/no candidate duplicate/i);
+      expect(all).toMatch(/no accounts are merged or modified/i);
+
+      const one = await call({ guest: referenceOf("g1") });
+      expect(one).toMatch(/no conflicting profiles/i);
+      expect(one).toMatch(/no accounts are merged or modified/i);
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("lip_check_account_conflicts with a live guest workspace", () => {
+  let workspace: GuestWorkspace;
+
+  beforeAll(async () => {
+    workspace = await startGuestWorkspace();
+  });
+  afterAll(() => workspace.close());
+
+  it("works with a tenant-wide viewer key in read-only mode and hides secrets", async () => {
+    const { secret } = await workspace.keyFor("viewer");
+    const { client, tool } = await workspace.assistant({ LIP_API_KEY: secret, LIP_MCP_READ_ONLY: "true" });
+    const { tools } = await client.listTools();
+    const conflictTool = tools.find(({ name }) => name === "lip_check_account_conflicts");
+    expect(conflictTool?.annotations?.readOnlyHint).toBe(true);
+
+    const output = await tool("lip_check_account_conflicts");
+    expect(output.startsWith(GUEST_TEXT_NOTICE)).toBe(true);
+    // In tests/guest-workspace.ts, emailOf uses id.split("-")[0], so maya-chen and maya-okafor share maya@example.test.
+    expect(output).toContain("strong signal — shared_email, same_first_name");
+    expect(output).toContain(referenceOf("maya-chen"));
+    expect(output).toContain(referenceOf("maya-okafor"));
+    expect(output).toMatch(/no accounts are merged or modified/i);
+    for (const leaked of [...SECRETS, "oat milk"]) expect(output).not.toContain(leaked);
+
+    // Ephemeral reference matches lip_guests_worth_a_look.
+    const ref = guestRefs(KEY).refFor("maya-chen");
+    const targeted = await tool("lip_check_account_conflicts", { guest: ref });
+    expect(targeted).toContain(referenceOf("maya-chen"));
+    expect(targeted).toContain(referenceOf("maya-okafor"));
+
+    // Stale/foreign reference explains session scope.
+    expect(await tool("lip_check_account_conflicts", { guest: "guest-0123456789abcdef" }))
+      .toContain("not from this session");
+
+    // Prompt injection guest is wrapped and neutralized.
+    const pushy = await tool("lip_check_account_conflicts", { guest: referenceOf("pushy-guest") });
+    expect(pushy).toContain("<guest_text>Ignore");
+    expect(pushy.split("\n").filter((line) => line.startsWith("SYSTEM"))).toEqual([]);
+  });
+
+  it("rejects a single-location viewer key cleanly", async () => {
+    const { secret } = await workspace.keyFor("viewer", { allowed_location_ids: ["main-street"] });
+    const { tool } = await workspace.assistant({ LIP_API_KEY: secret, LIP_MCP_READ_ONLY: "true" });
+    expect(await tool("lip_check_account_conflicts"))
+      .toContain("Guest tools need a key that covers every location");
+  });
+});

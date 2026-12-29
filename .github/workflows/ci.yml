@@ -64,7 +64,27 @@ jobs:
       # Guard against the gated suites going dormant again: re-run the suite
       # with a JSON reporter and fail if anything was skipped. Cheap (the
       # suite takes seconds) and it turns a silent regression into a red run.
-      - run: npm run test -- --reporter=json --outputFile="$RUNNER_TEMP/vitest-report.json"
+      - id: json_suite
+        run: npm run test -- --reporter=json --outputFile="$RUNNER_TEMP/vitest-report.json"
+      - name: Print failed tests from JSON report
+        if: failure() && steps.json_suite.outcome == 'failure'
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const file = process.env.RUNNER_TEMP + "/vitest-report.json";
+            if (!fs.existsSync(file)) { console.log("No vitest JSON report written."); process.exit(0); }
+            const report = JSON.parse(fs.readFileSync(file, "utf8"));
+            for (const suite of report.testResults ?? []) {
+              const failed = (suite.assertionResults ?? []).filter((t) => t.status === "failed");
+              if (failed.length === 0 && suite.status !== "failed") continue;
+              console.log(`\nFAIL ${suite.name}`);
+              if (suite.message) console.log(suite.message);
+              for (const t of failed) {
+                console.log(`  x ${t.fullName}`);
+                for (const msg of t.failureMessages ?? []) console.log(msg);
+              }
+            }
+          '
       - name: Assert no tests were skipped
         run: |
           skipped=$(node -p "require('$RUNNER_TEMP/vitest-report.json').numPendingTests ?? 0")

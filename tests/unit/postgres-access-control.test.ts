@@ -64,21 +64,26 @@ postgresDescribe("API keys on Postgres", () => {
     try {
       const { secret } = await mint(server.access);
       expect(await server.status(secret)).toBe(200);
-      // Terminate while the pool connection is idle so pg emits pool "error".
-      const droppedIdle = await admin.query(
-        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1 AND state = 'idle'",
-        [application]
-      );
-      expect(droppedIdle.rowCount).toBeGreaterThan(0);
+      // Wait for pg_stat_activity to observe the idle pool connection before terminating it.
+      await vi.waitFor(async () => {
+        const droppedIdle = await admin.query(
+          "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1 AND state = 'idle'",
+          [application]
+        );
+        expect(droppedIdle.rowCount).toBeGreaterThan(0);
+      });
       await vi.waitFor(() => expect(lines.length).toBeGreaterThan(0));
       expect(await server.status(secret)).toBe(200);
       const busy = Array.from({ length: 5 }, () => server.access.recordAudit(server.access.rootPrincipal(), "test.write", "test"));
       const settled = Promise.allSettled(busy);
-      const droppedBusy = await admin.query(
-        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1",
-        [application]
-      );
-      expect(droppedBusy.rowCount).toBeGreaterThan(0);
+      // Poll so newly opened backends appear in pg_stat_activity before terminating them.
+      await vi.waitFor(async () => {
+        const droppedBusy = await admin.query(
+          "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1",
+          [application]
+        );
+        expect(droppedBusy.rowCount).toBeGreaterThan(0);
+      });
       await settled;
       expect(await server.status(secret)).toBe(200);
       expect(crashed).toEqual([]);

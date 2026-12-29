@@ -301,22 +301,26 @@ Once connected, ask in your own words:
 - "How is Maya doing?"
 - "Was this week better than last week?"
 
-| Tool                      | What it answers                                                                                               |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `lip_guests_worth_a_look` | Guests close to a reward, gone quiet, or holding a reward they have not used, and why                         |
-| `lip_guest`               | One guest's visits, progress toward the next reward, and whether they agreed to marketing                     |
-| `lip_week_summary`        | Visits in the last 7 days against the 7 before, and eight weeks of first and return visits                    |
-| `lip_list_issued_rewards` | One guest's issued rewards/coupons wallet (active, reserved, redeemed, expired, cancelled) without code values |
-| `lip_order_ledger`        | All ledger entries, adjustments, reversals, and reservations for one order ID                                 |
-| `lip_explain_order`       | Why a candidate order earns points or passes/fails each reward against the live program rules                 |
-| `lip_check_account_conflicts` | Candidate duplicate accounts (shared phone, shared email, or same first name as a weak signal) without merging |
+| Tool                          | What it answers                                                                                                            |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `lip_guests_worth_a_look`     | Guests close to a reward, gone quiet, or holding a reward they have not used, and why                                      |
+| `lip_guest`                   | One guest's visits, progress toward the next reward, and whether they agreed to marketing                                  |
+| `lip_week_summary`            | Visits in the last 7 days against the 7 before, and eight weeks of first and return visits                                 |
+| `lip_list_issued_rewards`     | One guest's issued rewards/coupons wallet (active, reserved, redeemed, expired, cancelled) without code/QR values, guest IDs, or issued-reward IDs |
+| `lip_order_ledger`            | Ledger entries, linked adjustments/reversals (including across orders), and reservations for one order ID                  |
+| `lip_explain_order`           | Estimates why a candidate order earns points or passes/fails each reward against the live program rules                    |
+| `lip_check_account_conflicts` | Candidate duplicate accounts (shared phone, shared email, or same first name as a weak signal) without merging             |
 
-These use the same rules as Admin Home and Members, so the assistant and the
-screen agree. They only read. `lip_preview_gift_payload` validates example
+The first three tools (`lip_guests_worth_a_look`, `lip_guest`, and
+`lip_week_summary`) use the same rules as Admin Home and Members, so the
+assistant and the screen agree. `lip_explain_order` is an estimate that does
+not apply line-item exclusions or tier/membership multipliers, so actual
+accrual can differ. `lip_check_account_conflicts` uses its own matching rules
+(normalizing full phone numbers with US/international country-code rules and
+labeled extension stripping) and never exposes raw emails, phone numbers, or
+internal IDs. All seven only read. `lip_preview_gift_payload` validates example
 issue-reward payloads and webhook events locally without calling a server or
-issuing anything. `lip_check_account_conflicts` normalizes full phone numbers
-(with US/international country-code rules and labeled extension stripping) and
-never exposes raw emails, phone numbers, or internal IDs.
+issuing anything.
 
 ### What leaves your server
 
@@ -328,9 +332,10 @@ its model.
 | Passed to the AI app                                         | Kept back                                                   |
 | ------------------------------------------------------------ | ----------------------------------------------------------- |
 | First name                                                   | Last name, email address, phone number, birth date          |
-| Visit dates and how much each visit earned                   | The guest's ID in your ordering system                      |
-| Progress toward the next reward, and rewards ready to use    | Notes and any other details stored about the guest          |
-| Whether the guest said yes or no to marketing, or was never asked | Staff accounts, keys, webhook addresses, message settings |
+| Visit dates, account status, join date, balance, and how much each visit earned | The guest's ID in your ordering system and issued-reward IDs |
+| Progress toward the next reward, issued-reward history (catalog `reward_id`, status, timestamps, and whether a cancellation reason is on record), and rewards ready to use | Coupon/QR values, free-text cancellation reasons, notes, and other stored guest details |
+| Order-ledger entry, reservation, adjustment, and location IDs (known guest IDs redacted), exact timestamps, and point movements | Staff accounts, keys, webhook addresses, message settings |
+| Whether the guest said yes or no to marketing, or was never asked; plus for `lip_check_account_conflicts`, which guests share an email or phone and whether an email uses Apple Private Relay (boolean only) | Raw email addresses and phone numbers used to compute those links |
 
 - **Guest references.** A result calls a guest by first name and a reference
   such as `guest-3e6bf4d75ee0f5cf`, never by their ID, because an ID can be a
@@ -343,7 +348,10 @@ its model.
   and only for a guest who agreed to marketing. A no wins: they are also
   held back when another guest with the same email address or phone number said
   no. Phone numbers are compared by their last seven digits, so a country code
-  makes no difference. Lists never carry them.
+  makes no difference. Lists never carry them. When contact details are on,
+  `lip_check_account_conflicts` also leaves guests who have not agreed to
+  marketing out of email and phone conflict checks, so results are not a full
+  duplicate scan.
 - **Looking a guest up.** The assistant finds a guest by a reference or by
   first name. Last names are not checked, and the answer says so when you give
   one, so two guests with the same first name are told apart by their visits.
@@ -371,8 +379,12 @@ its model.
 
 Set `LIP_MCP_READ_ONLY=true` to hide every tool that writes. Today those are
 `lip_add_reward_draft` and `lip_draft_program`. The connection snippets above set it. Versions up to 0.4.0
-do not know this setting or the guest tools, so use a newer one. With a
-`viewer` key, drafting is refused by the server whatever the version.
+do not know this setting or the guest tools, and the seven newer tools
+(`lip_list_issued_rewards`, `lip_preview_gift_payload`, `lip_order_ledger`,
+`lip_explain_order`, `lip_check_account_conflicts`, `lip_list_rewards`, and
+`lip_add_reward_draft`) require a release newer than 0.4.1 (or running from
+source). With a `viewer` key, drafting is refused by the server whatever the
+version.
 
 Give the assistant its own key, made in Admin, so you can switch it off without
 touching anything else. Admin shows when each key was last used, which tells
@@ -380,7 +392,7 @@ you whether the assistant is connected.
 
 | Key role   | Works with                                                                                                           | What the key can do on the server                                                                                                      |
 | ---------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `viewer`   | Guest, issued-reward, order-debug, and conflict tools, `lip_list_rewards`, and `lip_workspace_status`                | Read only. Cannot preview, draft or change anything.                                                                                   |
+| `viewer`   | Guest, issued-reward, order-debug, and conflict tools, `lip_list_rewards`, and `lip_workspace_status` (`lip_preview_gift_payload` and docs/spec tools need no server key) | Read only. Cannot preview, draft or change anything.                                                                                   |
 | `operator` | Everything, including `lip_preview_program`, `lip_add_reward_draft`, and `lip_draft_program`                         | Can save a draft but cannot publish it, roll back, change Settings, or manage keys and users. It can also do everything else Admin can. |
 
 Two things to know before choosing:
@@ -419,10 +431,10 @@ OpenRegulars exposes **20 MCP tools** (18 read-only, 2 write tools hidden by `LI
 | `lip_guests_worth_a_look`     | Guests worth getting in touch with, and why                                  |
 | `lip_guest`                   | One guest's visits, reward progress and marketing answer                     |
 | `lip_week_summary`            | This week compared with last                                                 |
-| `lip_list_issued_rewards`     | One guest's issued rewards/coupons wallet (omits code/QR values and IDs)     |
+| `lip_list_issued_rewards`     | One guest's issued rewards/coupons wallet (omits code/QR values, guest IDs, and issued-reward IDs) |
 | `lip_preview_gift_payload`    | Preview and validate an issue-reward request and webhook event locally       |
-| `lip_order_ledger`            | Ledger entries, adjustments, reversals, and reservations for one order ID    |
-| `lip_explain_order`           | Explain earning and reward eligibility for a candidate order                 |
+| `lip_order_ledger`            | Ledger entries, linked adjustments/reversals (including across orders), and reservations for one order ID |
+| `lip_explain_order`           | Estimate earning and reward eligibility for a candidate order                |
 | `lip_check_account_conflicts` | Find candidate duplicate accounts without merging or exposing raw contacts   |
 | `lip_workspace_status`        | Live program, guest count, and any draft                                     |
 | `lip_list_rewards`            | Live reward catalog and any unpublished draft rewards (with diff)            |

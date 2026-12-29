@@ -16,6 +16,26 @@ Published ports bind to host loopback by default. The known local-only Compose
 key is `lip-local-compose-key-change-me`; replace it even for development if the
 host is shared, and never expose that key or the evaluation profile on a network.
 
+A default or sample key from this documentation works only on your own
+computer. The server does not start with one when it listens on a network
+address such as `HOST=0.0.0.0`, when it uses Postgres, or when `LIP_PUBLIC_URL`
+is another address. While one is in use, the server answers only at
+`localhost`, `127.0.0.1` or `[::1]`, and not through a proxy; anything else
+gets `403 development_key_local_only`, health checks included. To use any other
+address, set `LIP_API_KEY` to a long random value, for example from `openssl
+rand -hex 32`.
+
+The Compose file is the one exception. Its services listen on `0.0.0.0` inside
+a container while the port is published only on `127.0.0.1`, so it sets
+`LIP_PUBLISHED_ON_LOOPBACK=true`, which allows the Compose sample key and no
+other. If you change `ports` to a public address and keep both the sample key
+and that setting, anyone who can reach the port can use the key. The server
+cannot detect this. Set `LIP_API_KEY` before you change `ports`.
+
+A proxy or tunnel that changes `Host` to `localhost` and adds no forwarding
+header such as `X-Forwarded-For` cannot be detected either. Set your own key
+before you put one in front.
+
 ## Production checklist
 
 1. Use Node 22 and a pinned image digest built from a reviewed commit.

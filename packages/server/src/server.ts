@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { TSchema } from "@sinclair/typebox";
 import {
   AccrualPostRequestSchema,
@@ -43,11 +44,12 @@ import {
   memberExport,
   type EngagementService
 } from "./engagement.js";
-import type {
-  AccessControlService,
-  TenantPermission,
-  TenantPrincipal,
-  TenantRole
+import {
+  AccessUnavailableError,
+  type AccessControlService,
+  type TenantPermission,
+  type TenantPrincipal,
+  type TenantRole
 } from "./access-control.js";
 import {
   isDemoProgram,
@@ -57,6 +59,12 @@ import {
 import { locationReport } from "./location-reports.js";
 import type { LocationDirectoryService } from "./locations.js";
 import { SettingsError, type SettingsService } from "./settings.js";
+import {
+  COMPOSE_SAMPLE_KEY,
+  isPublishedKey,
+  publishedKeyMayAnswer,
+  publishedKeyMessage
+} from "./published-keys.js";
 import { createRateLimiter, type RateLimitResult } from "./rate-limit.js";
 import {
   answerSettingsPublicRoute,
@@ -67,17 +75,21 @@ import {
 
 const MAX_BODY_BYTES = 1_048_576;
 const DEFAULT_LOCAL_API_KEY = "lip-dev-key";
+const ADMIN_SESSION_SECONDS = 28_800;
 
 /**
- * Static-key hygiene for shared/Postgres deployments: the local development
- * default and short keys are fine for a laptop SQLite runtime but must never
- * reach a multi-tenant or network-exposed host. Call at boot before serving.
+ * Static-key hygiene for shared/Postgres deployments: published and short keys
+ * are fine for a laptop SQLite runtime but must never reach a multi-tenant or
+ * network-exposed host. Call at boot before serving. `publishedOnLoopback`
+ * states that a container's port is published only on 127.0.0.1. It allows the
+ * Compose sample key and nothing else.
  */
-export function assertStrongApiKey(apiKey: string): void {
-  if (apiKey === DEFAULT_LOCAL_API_KEY) {
-    throw new Error(
-      "The default local API key (lip-dev-key) is not allowed for shared deployments; set a strong LIP_API_KEY"
-    );
+export function assertStrongApiKey(
+  apiKey: string,
+  { publishedOnLoopback = false }: { publishedOnLoopback?: boolean } = {}
+): void {
+  if (isPublishedKey(apiKey) && !(publishedOnLoopback && apiKey === COMPOSE_SAMPLE_KEY)) {
+    throw new Error(publishedKeyMessage("LIP_API_KEY"));
   }
   if (apiKey.length < 16) {
     throw new Error("Shared-deployment API keys must contain at least 16 characters");
@@ -89,7 +101,7 @@ export function assertStrongApiKey(apiKey: string): void {
  * other binding is network-exposed and must enforce `assertStrongApiKey`
  * regardless of the storage backend behind the runtime.
  */
-function isLoopbackHost(host: string): boolean {
+export function isLoopbackBind(host: string): boolean {
   const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
   return normalized === "localhost" ||
     normalized === "::1" ||
@@ -257,7 +269,29 @@ function equalSecret(left: string, right: string): boolean {
 
 interface AdminSession {
   csrf: string;
-  principal: TenantPrincipal;
+  expiresAt: number;
+  /** The same moment on performance.now(), for when the computer's clock is set back. */
+  endsAt: number;
+  /** The API key that signed in. Absent for the root key. */
+  keyId?: string;
+}
+
+function sessionEnded({ expiresAt, endsAt }: AdminSession): boolean {
+  return expiresAt <= Date.now() || endsAt <= performance.now();
+}
+
+/** Looks the key up again on every request, so a session never outlives or outranks it. */
+function sessionPrincipal(
+  request: IncomingMessage,
+  options: ServerOptions,
+  sessions: ReadonlyMap<string, AdminSession>
+): Promise<TenantPrincipal | undefined> {
+  return principalOnce(sessionCallers, request, async () => {
+    const session = sessions.get(cookieValue(request, "lip_admin_session") ?? "");
+    if (!session || sessionEnded(session)) return undefined;
+    if (session.keyId === undefined) return rootPrincipal(options);
+    return options.admin?.access?.principalForApiKey(session.keyId);
+  });
 }
 
 function bearerSecret(request: IncomingMessage): string | undefined {
@@ -279,16 +313,51 @@ function rootPrincipal(options: ServerOptions): TenantPrincipal {
   };
 }
 
-async function bearerPrincipal(
+interface Caller {
+  principal: Promise<TenantPrincipal | undefined>;
+  resolve: () => Promise<TenantPrincipal | undefined>;
+}
+const bearerCallers = new WeakMap<IncomingMessage, Caller>();
+const sessionCallers = new WeakMap<IncomingMessage, Caller>();
+
+/** Settled once per request, so its permission, scope, actor and audit entry always agree. */
+function principalOnce(
+  callers: WeakMap<IncomingMessage, Caller>,
+  request: IncomingMessage,
+  resolve: Caller["resolve"]
+): Caller["principal"] {
+  const known = callers.get(request);
+  if (known) return known.principal;
+  const principal = resolve();
+  callers.set(request, { principal, resolve });
+  return principal;
+}
+
+/** Refuses a request whose key or session changed after it was let in. */
+async function assertCallerUnchanged(request: IncomingMessage): Promise<void> {
+  for (const callers of [bearerCallers, sessionCallers]) {
+    const caller = callers.get(request);
+    const principal = await caller?.principal;
+    if (caller && principal && !isDeepStrictEqual(await caller.resolve(), principal)) throw unauthorized();
+  }
+}
+
+function unauthorized(): TransportError {
+  return new TransportError(401, "unauthorized", "Unauthorized", "The key or session is no longer valid");
+}
+
+function bearerPrincipal(
   request: IncomingMessage,
   options: ServerOptions
 ): Promise<TenantPrincipal | undefined> {
-  const secret = bearerSecret(request);
-  if (!secret) return undefined;
-  if (equalSecret(secret, options.apiKey)) {
-    return rootPrincipal(options);
-  }
-  return options.admin?.access?.authenticate(secret);
+  return principalOnce(bearerCallers, request, async () => {
+    const secret = bearerSecret(request);
+    if (!secret) return undefined;
+    if (equalSecret(secret, options.apiKey)) {
+      return rootPrincipal(options);
+    }
+    return options.admin?.access?.authenticate(secret);
+  });
 }
 
 async function protocolAuthorized(
@@ -323,16 +392,20 @@ async function platformPrincipal(
 
 /**
  * Admin API endpoints that resolve and enforce the caller's location scope
- * themselves. Every other admin read returns tenant-wide data, so a
- * location-scoped principal is denied there (fail closed) instead of being
- * silently over-served — new admin endpoints are safe by default until they
- * declare scope handling here.
+ * themselves. Every other admin endpoint reads or changes tenant-wide data, so
+ * a location-scoped principal is denied there (fail closed) — new endpoints
+ * and methods are safe by default until they declare scope handling here.
  */
-const scopeAwareAdminPaths = new Set([
-  "/admin/api/v1/bootstrap",
-  "/admin/api/v1/locations",
-  "/admin/api/v1/locations/delete",
-  "/admin/api/v1/reports/locations"
+const scopeAwareAdminRoutes = new Set([
+  "GET /admin/api/v1/bootstrap",
+  "GET /admin/api/v1/locations",
+  "PUT /admin/api/v1/locations",
+  "POST /admin/api/v1/locations/delete",
+  "GET /admin/api/v1/reports/locations",
+  "PUT /admin/api/v1/access/users",
+  "POST /admin/api/v1/access/api-keys",
+  "POST /admin/api/v1/access/api-keys/rotate",
+  "POST /admin/api/v1/access/api-keys/revoke"
 ]);
 
 const protocolReadPaths = new Set([
@@ -566,10 +639,12 @@ async function isAdminWriteAuthorized(
   const csrfHeader = request.headers["x-lip-csrf"];
   if (!session || !csrfCookie || typeof csrfHeader !== "string") return false;
   const expected = sessions.get(session);
+  const principal = await sessionPrincipal(request, options, sessions);
   return Boolean(
     expected &&
-    (expected.principal.actor_type === "root" ||
-      options.admin?.access?.hasPermission(expected.principal, permission)) &&
+    principal &&
+    (principal.actor_type === "root" ||
+      options.admin?.access?.hasPermission(principal, permission)) &&
     equalSecret(expected.csrf, csrfCookie) &&
     equalSecret(expected.csrf, csrfHeader)
   );
@@ -581,7 +656,17 @@ async function adminPrincipal(
   sessions: ReadonlyMap<string, AdminSession>
 ): Promise<TenantPrincipal | undefined> {
   return await bearerPrincipal(request, options) ??
-    sessions.get(cookieValue(request, "lip_admin_session") ?? "")?.principal;
+    await sessionPrincipal(request, options, sessions);
+}
+
+async function requiredAdminPrincipal(
+  request: IncomingMessage,
+  options: ServerOptions,
+  sessions: ReadonlyMap<string, AdminSession>
+): Promise<TenantPrincipal> {
+  const principal = await adminPrincipal(request, options, sessions);
+  if (!principal) throw unauthorized();
+  return principal;
 }
 
 async function adminActor(
@@ -589,7 +674,7 @@ async function adminActor(
   options: ServerOptions,
   sessions: ReadonlyMap<string, AdminSession>
 ): Promise<string> {
-  return (await adminPrincipal(request, options, sessions))?.actor_id ?? "unknown-admin";
+  return (await requiredAdminPrincipal(request, options, sessions)).actor_id;
 }
 
 const contentTypes: Record<string, string> = {
@@ -717,6 +802,7 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
     }
     chunks.push(chunk);
   }
+  await assertCallerUnchanged(request);
 
   try {
     return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
@@ -929,7 +1015,11 @@ export function createReferenceRequestHandler(
   return (request: IncomingMessage, response: ServerResponse) => {
     const startedAt = performance.now();
     const method = request.method ?? "GET";
-    const path = new URL(request.url ?? "/", "http://localhost").pathname;
+    const rawTarget = request.url ?? "/";
+    const target = URL.canParse(rawTarget, "http://localhost")
+      ? new URL(rawTarget, "http://localhost")
+      : undefined;
+    const path = target?.pathname ?? "";
     const suppliedRequestId = request.headers["x-request-id"];
     const requestId = typeof suppliedRequestId === "string" &&
       /^[A-Za-z0-9._:-]{1,128}$/.test(suppliedRequestId)
@@ -1029,6 +1119,32 @@ export function createReferenceRequestHandler(
       }
     });
 
+    if (!target) {
+      sendJson(
+        response,
+        400,
+        problem(400, "Bad Request", "invalid_request_target", "The request address is not a valid URL"),
+        "application/problem+json"
+      );
+      return;
+    }
+
+    if (!publishedKeyMayAnswer(options.apiKey, request.headers)) {
+      sendJson(
+        response,
+        403,
+        problem(
+          403,
+          "Forbidden",
+          "development_key_local_only",
+          "This server uses a development key from the documentation, so it only answers at localhost, 127.0.0.1 or [::1], and not through a proxy. " +
+          "To use another address, set LIP_API_KEY to a long random value and restart."
+        ),
+        "application/problem+json"
+      );
+      return;
+    }
+
     const enforceRateLimit = (): boolean => {
       if (!rateLimiter) return true;
       const result = rateLimiter(request.socket.remoteAddress ?? "unknown");
@@ -1052,6 +1168,24 @@ export function createReferenceRequestHandler(
           profile: "foodservice/1.0",
           write_frozen: isWriteFrozen()
         });
+        return;
+      }
+
+      if (
+        (path.startsWith("/lip/v1/") || path === "/metrics") &&
+        (await bearerPrincipal(request, options))?.allowed_location_ids
+      ) {
+        sendJson(
+          response,
+          403,
+          problem(
+            403,
+            "Forbidden",
+            "location_scoped_forbidden",
+            "The loyalty protocol covers every location and cannot be used by a location-scoped principal"
+          ),
+          "application/problem+json"
+        );
         return;
       }
 
@@ -1558,13 +1692,21 @@ export function createReferenceRequestHandler(
         }
         const session = randomUUID();
         const csrf = randomUUID();
-        adminSessions.set(session, { csrf, principal });
+        for (const [id, known] of adminSessions) {
+          if (sessionEnded(known)) adminSessions.delete(id);
+        }
+        adminSessions.set(session, {
+          csrf,
+          expiresAt: Date.now() + ADMIN_SESSION_SECONDS * 1_000,
+          endsAt: performance.now() + ADMIN_SESSION_SECONDS * 1_000,
+          ...(principal.actor_type === "root" ? {} : { keyId: principal.actor_id })
+        });
         const cookieAttrs = adminCookieAttributes(request);
         const adminCookiePath = mountedPath(options, "/admin");
         response.writeHead(204, {
           "set-cookie": [
-            `lip_admin_session=${encodeURIComponent(session)}; Path=${adminCookiePath}; HttpOnly${cookieAttrs}; Max-Age=28800`,
-            `lip_admin_csrf=${encodeURIComponent(csrf)}; Path=${adminCookiePath}${cookieAttrs}; Max-Age=28800`
+            `lip_admin_session=${encodeURIComponent(session)}; Path=${adminCookiePath}; HttpOnly${cookieAttrs}; Max-Age=${ADMIN_SESSION_SECONDS}`,
+            `lip_admin_csrf=${encodeURIComponent(csrf)}; Path=${adminCookiePath}${cookieAttrs}; Max-Age=${ADMIN_SESSION_SECONDS}`
           ],
           "x-lip-csrf-token": csrf,
           "cache-control": "no-store"
@@ -1591,9 +1733,8 @@ export function createReferenceRequestHandler(
 
       if (
         adminEnabled &&
-        method === "GET" &&
         path.startsWith("/admin/api/v1/") &&
-        !scopeAwareAdminPaths.has(path)
+        !scopeAwareAdminRoutes.has(`${method} ${path}`)
       ) {
         const principal = await adminPrincipal(request, options, adminSessions);
         const scope = principal && options.admin?.access
@@ -1607,7 +1748,7 @@ export function createReferenceRequestHandler(
               403,
               "Forbidden",
               "location_scoped_forbidden",
-              "This admin endpoint returns tenant-wide data; location-scoped principals must use /admin/api/v1/reports/locations and /admin/api/v1/locations"
+              "This admin endpoint covers every location; location-scoped principals must use /admin/api/v1/reports/locations and /admin/api/v1/locations"
             ),
             "application/problem+json"
           );
@@ -1620,6 +1761,7 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
+        const accessControl = await options.admin?.access?.latestSnapshot();
         const snapshot = options.executeEngineOperation
           ? await options.executeEngineOperation(() => engine.inspectAdmin())
           : engine.inspectAdmin();
@@ -1657,9 +1799,7 @@ export function createReferenceRequestHandler(
             memberships: [],
             audit: []
           },
-          ...(options.admin?.access
-            ? { access_control: options.admin.access.snapshot() }
-            : {}),
+          ...(accessControl ? { access_control: accessControl } : {}),
           engagement: options.admin?.engagement?.snapshot() ?? {
             connectors: [],
             jobs: []
@@ -1700,12 +1840,10 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
-        const principal = await adminPrincipal(request, options, adminSessions);
-        const administers = principal !== undefined && (
-          principal.actor_type === "root" ||
+        const principal = await requiredAdminPrincipal(request, options, adminSessions);
+        const administers = principal.actor_type === "root" ||
           (options.admin?.access?.hasPermission(principal, "access:manage") === true &&
-            !options.admin.access.locationScopeFor(principal))
-        );
+            !options.admin.access.locationScopeFor(principal));
         if (settingsRoute.write) {
           if (!administers) {
             sendJson(
@@ -1879,7 +2017,7 @@ export function createReferenceRequestHandler(
           );
           return;
         }
-        const principal = (await adminPrincipal(request, options, adminSessions))!;
+        const principal = await requiredAdminPrincipal(request, options, adminSessions);
         const body = await readBody(request);
         const values = body && typeof body === "object" && !Array.isArray(body)
           ? body as Record<string, unknown>
@@ -2052,10 +2190,8 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
-        const principal = await adminPrincipal(request, options, adminSessions);
-        const scope = principal && options.admin?.access
-          ? options.admin.access.locationScopeFor(principal)
-          : undefined;
+        const principal = await requiredAdminPrincipal(request, options, adminSessions);
+        const scope = options.admin?.access?.locationScopeFor(principal);
         if (method === "GET" && path === "/admin/api/v1/locations") {
           const locations = locationDirectory.listLocations().filter((location) =>
             !scope || scope.includes(location.location_id)
@@ -2411,8 +2547,7 @@ export function createReferenceRequestHandler(
           );
         }
         setWriteFrozen(values["write_frozen"]);
-        const principal = await bearerPrincipal(request, options) ??
-          await adminPrincipal(request, options, adminSessions);
+        const principal = await adminPrincipal(request, options, adminSessions);
         if (principal) {
           try {
             await options.admin?.access?.recordAudit(
@@ -2533,10 +2668,10 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
-        const principal = await adminPrincipal(request, options, adminSessions);
+        const principal = await requiredAdminPrincipal(request, options, adminSessions);
         if (
           !(await isAdminWriteAuthorized(request, options, adminSessions, "admin:write")) ||
-          (principal && options.admin?.access?.locationScopeFor(principal))
+          options.admin?.access?.locationScopeFor(principal)
         ) {
           sendJson(
             response,
@@ -2587,8 +2722,8 @@ export function createReferenceRequestHandler(
           sendJson(response, 401, problem(401, "Unauthorized", "unauthorized"), "application/problem+json");
           return;
         }
-        const programPrincipal = await adminPrincipal(request, options, adminSessions);
-        if (programPrincipal && options.admin?.access?.locationScopeFor(programPrincipal)) {
+        const programPrincipal = await requiredAdminPrincipal(request, options, adminSessions);
+        if (options.admin?.access?.locationScopeFor(programPrincipal)) {
           sendJson(
             response,
             403,
@@ -2785,6 +2920,16 @@ export function createReferenceRequestHandler(
         );
         return;
       }
+      if (error instanceof AccessUnavailableError) {
+        response.setHeader("retry-after", "2");
+        sendJson(
+          response,
+          error.status,
+          problem(error.status, "Service Unavailable", error.code, error.message),
+          "application/problem+json"
+        );
+        return;
+      }
       if (error instanceof SettingsError) {
         sendJson(
           response,
@@ -2810,12 +2955,12 @@ export function createReferenceServer(engine: LoyaltyEngine, options: ServerOpti
 
 export async function startReferenceServer(
   engine: LoyaltyEngine,
-  options: ServerOptions & { host?: string; port?: number }
+  options: ServerOptions & { host?: string; port?: number; publishedOnLoopback?: boolean }
 ): Promise<RunningServer> {
   const host = options.host ?? "127.0.0.1";
-  // A non-loopback binding accepts traffic from the network: the local
-  // development default key must be rejected even for demo/SQLite runtimes.
-  if (!isLoopbackHost(host)) assertStrongApiKey(options.apiKey);
+  // A non-loopback binding accepts traffic from the network: published keys
+  // must be rejected even for demo/SQLite runtimes.
+  if (!isLoopbackBind(host)) assertStrongApiKey(options.apiKey, options);
   const server = createReferenceServer(engine, options);
   const port = options.port ?? 0;
   await new Promise<void>((resolve, reject) => {

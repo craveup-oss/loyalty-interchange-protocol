@@ -12,6 +12,53 @@
   `source.system` unchanged so idempotency keys match, and move all writers
   for a program together because fallback only runs from new to old. See
   `docs/customer-identity.md`.
+- **A default or sample key from the documentation now works only on your own
+  computer.** This covers `lip-dev-key`, `lip-local-compose-key-change-me` and
+  the placeholders in the guides. The server does not start with one when it
+  listens on a network address such as `0.0.0.0`, uses Postgres, or has a
+  public `LIP_PUBLIC_URL`. A Docker setup of your own that uses the Compose
+  sample key on `0.0.0.0` stops starting until you set `LIP_API_KEY` to a long
+  random value.
+- `docker compose up` still works without setup. The Compose file now passes
+  `LIP_PUBLISHED_ON_LOOPBACK=true`, which allows its sample key because the
+  port is published only on `127.0.0.1`. If you keep your own copy of the file,
+  set your own key. See [docs/deployment.md](docs/deployment.md).
+- While a default or sample key is in use, a request to any address but
+  `localhost`, `127.0.0.1` or `[::1]`, or through a proxy, gets `403
+  development_key_local_only`, health checks included. This includes
+  `host.docker.internal` and container names.
+- **Compose no longer gives Cloud a default `LIP_CLOUD_API_KEY`.** Set your own
+  before `docker compose --profile cloud up`. Cloud does not start with a
+  sample key unless `LIP_CLOUD_HOST` is a loopback address and no public
+  address is set.
+- **Users and API keys limited to certain locations are now refused on every
+  Admin route that covers all locations, on `/metrics` and on all of
+  `/lip/v1`.** Use a key without a location limit for a till or an ordering
+  integration. A limited caller can change only users and keys within its own
+  locations.
+- An Admin session now ends when the API key that opened it is revoked or
+  expires, follows that key's current role and locations, and ends after eight
+  hours on the server too.
+- API keys keep working when many requests arrive at once on Postgres. Servers
+  on one database see each other's new and revoked keys within about two
+  seconds. A key's last-used time is now saved at most once a minute.
+- When the server cannot read its users and keys for more than 30 seconds,
+  issued keys and their sessions get `503 access_unavailable` until it can.
+  `LIP_API_KEY` keeps working.
+- A change to users or keys that the database does not confirm within five
+  seconds gets `503 access_change_unconfirmed`. It may or may not have been
+  saved, so check the list and try again. This matters most when you revoke a
+  key.
+- Fix the server and Cloud stopping when Postgres dropped a connection, for
+  example during a restart. They log `postgres_connection_lost` and connect
+  again.
+- Admin's list of users and keys now shows what another server on the same
+  database changed.
+- A change to users or keys is refused if the caller lost access on another
+  server in the meantime, and a write is refused if its key stopped working
+  while the request was still arriving.
+- A request with an address the server cannot read now gets a 400 answer, in
+  the server, Cloud and the guest wallet.
 - Add Settings > AI provider: choose where drafts are written (a local model,
   LM Studio, an OpenAI-compatible server, Anthropic or Mistral), pick a model
   from the service's own list, save the API key, test the connection, set how

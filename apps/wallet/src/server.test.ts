@@ -1,3 +1,4 @@
+import { connect } from "node:net";
 import { describe, expect, it } from "vitest";
 import { startWalletServer } from "./server.js";
 
@@ -102,6 +103,33 @@ describe("reference wallet BFF", () => {
       });
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: "origin_mismatch" });
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("answers 400 when the request target cannot be read", async () => {
+    const running = await startWalletServer({
+      publicBaseUrl: "http://127.0.0.1:3230",
+      cloudBaseUrl: "http://127.0.0.1:3220",
+      tenantId: "demo-foodservice",
+      providerId: "primary",
+      demo: true
+    });
+    const { hostname, port } = new URL(running.url);
+    try {
+      const answer = await new Promise<string>((resolve, reject) => {
+        let received = "";
+        const socket = connect(Number(port), hostname, () =>
+          socket.write("GET // HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        );
+        socket.setTimeout(3_000, () => socket.destroy(new Error("No answer")));
+        socket.on("data", (chunk) => { received += chunk.toString(); });
+        socket.on("end", () => resolve(received));
+        socket.on("error", reject);
+      });
+      expect(answer).toMatch(/^HTTP\/1\.1 400 /);
+      expect(answer).toContain("\"code\":\"invalid_request_target\"");
     } finally {
       await running.close();
     }

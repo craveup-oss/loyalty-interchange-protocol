@@ -121,7 +121,7 @@ describe("settings admin API", () => {
     });
     expect(scopedRead.status).toBe(403);
     expect(await scopedRead.json()).toMatchObject({ code: "location_scoped_forbidden" });
-    for (const secret of [viewer, await key("operator"), await key("admin", true)]) {
+    for (const secret of [viewer, await key("operator")]) {
       const refused = await put(secret);
       expect(refused.status).toBe(403);
       expect(await refused.json()).toMatchObject({
@@ -129,6 +129,9 @@ describe("settings admin API", () => {
         detail: "Only an owner or admin of the whole workspace can change settings."
       });
     }
+    const scopedWrite = await put(await key("admin", true));
+    expect(scopedWrite.status).toBe(403);
+    expect(await scopedWrite.json()).toMatchObject({ code: "location_scoped_forbidden" });
     expect(settings.read<ReceiptSettings>("receipts").from).toBe("");
 
     const operator = await signIn(url, await key("operator"));

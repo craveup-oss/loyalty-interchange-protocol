@@ -243,7 +243,14 @@ export async function startWalletServer(options: WalletServerOptions): Promise<R
   const server = createServer((request, response) => {
     void (async () => {
       const method = request.method ?? "GET";
-      const url = new URL(request.url ?? "/", publicBaseUrl);
+      const rawTarget = request.url ?? "/";
+      const url = URL.canParse(rawTarget, publicBaseUrl)
+        ? new URL(rawTarget, publicBaseUrl)
+        : undefined;
+      if (!url) {
+        sendProblem(response, 400, "invalid_request_target", "The request address is not a valid URL");
+        return;
+      }
 
       if (method === "GET" && url.pathname === "/health") {
         sendJson(response, 200, { status: "ok", service: "reference-wallet" });

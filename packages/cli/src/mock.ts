@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
+  assertPublishedKeyIsLocal,
   createDemoPlatform,
   startReferenceServer,
   type RunningServer
@@ -44,6 +45,7 @@ async function loadProgram(path: string): Promise<ProgramDefinition> {
 }
 
 export async function startMockServer(options: MockOptions): Promise<RunningServer> {
+  assertPublishedKeyIsLocal(options.apiKey, options.publicUrl, "LIP_API_KEY");
   const program = options.programPath ? await loadProgram(options.programPath) : undefined;
   const platform = await createDemoPlatform({
     databasePath: options.databasePath ?? ":memory:",

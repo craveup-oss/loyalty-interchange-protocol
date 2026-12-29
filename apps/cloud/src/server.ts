@@ -6,6 +6,7 @@ import {
   type ServerResponse
 } from "node:http";
 import type { AddressInfo } from "node:net";
+import { publishedKeyMayAnswer } from "@loyalty-interchange/server";
 import type { CloudAuthenticator } from "./auth.js";
 import { assertIdempotencyKey } from "./credential-operations.js";
 import { CustomerPlatformError } from "./customer-errors.js";
@@ -254,6 +255,14 @@ async function principal(
       "shared_key_retired",
       "The shared Cloud API key is retired; it only bootstraps the first " +
       "operator while none exist. Authenticate with an operator API key (lip_ok_...)."
+    );
+  }
+  if (!publishedKeyMayAnswer(options.apiKey, request.headers)) {
+    throw new CloudError(
+      403,
+      "development_key_local_only",
+      "This Cloud API key is a development key from the documentation, so it only works at localhost, " +
+      "127.0.0.1 or [::1], and not through a proxy. Set LIP_CLOUD_API_KEY to a long random value and restart."
     );
   }
   return {
@@ -671,10 +680,21 @@ export function createCloudServer(
   const metrics = new CloudHttpMetrics();
   return createServer((request, response) => {
     const method = request.method ?? "GET";
-    const url = new URL(request.url ?? "/", "http://cloud.local");
-    const path = url.pathname;
+    const rawTarget = request.url ?? "/";
+    const url = URL.canParse(rawTarget, "http://cloud.local")
+      ? new URL(rawTarget, "http://cloud.local")
+      : undefined;
     response.once("finish", () => metrics.observe(method, response.statusCode));
     const headers = corsHeaders(request, options);
+    if (!url) {
+      sendProblem(
+        response,
+        new CloudError(400, "invalid_request_target", "The request address is not a valid URL"),
+        headers
+      );
+      return;
+    }
+    const path = url.pathname;
     if (method === "OPTIONS") {
       response.writeHead(204, headers);
       response.end();

@@ -1,3 +1,4 @@
+import { request } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
@@ -258,13 +259,14 @@ describe("CloudOperatorService", () => {
 
 describe("Cloud server operator auth", () => {
   async function httpFixture(options: {
+    apiKey?: string;
     sharedKeyDisabled?: boolean;
     rotateSubjects?: string[];
   } = {}) {
     const { repository, operators, cloud } = fixture();
     const rotateSubjects = options.rotateSubjects ?? [];
     const running = await startCloudServer(cloud, {
-      apiKey: sharedKey,
+      apiKey: options.apiKey ?? sharedKey,
       operators,
       port: 0,
       ...(options.sharedKeyDisabled ? { sharedKeyDisabled: true } : {}),
@@ -325,6 +327,40 @@ describe("Cloud server operator auth", () => {
       });
       expect(list.status).toBe(200);
       expect((await list.json() as { data: unknown[] }).data).toHaveLength(1);
+    } finally {
+      await running.close();
+      await cloud.close();
+    }
+  });
+
+  it("accepts a published development key only at this computer's own address", async () => {
+    const { running, cloud, operators } = await httpFixture({ apiKey: "lip-cloud-dev-key" });
+    const ask = (host: string, path: string, key: string, extra: Record<string, string> = {}) => new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const { hostname, port } = new URL(running.url);
+      const sent = request({
+        hostname, port, path, method: path === "/health" ? "GET" : "POST",
+        headers: { host, authorization: `Bearer ${key}`, "content-type": "application/json", ...extra }
+      }, (response) => {
+        let text = "";
+        response.on("data", (chunk) => { text += chunk; });
+        response.on("end", () => resolve({ status: response.statusCode!, text }));
+      });
+      sent.on("error", reject);
+      sent.end(path === "/health" ? undefined : JSON.stringify({ subject: "admin-operator-001", role: "platform-admin" }));
+    });
+    try {
+      const refused = await ask("cloud.example.test", "/cloud/v1/operators", "lip-cloud-dev-key");
+      expect(refused.status).toBe(403);
+      expect(refused.text).toContain("development_key_local_only");
+      const proxied = await ask("localhost:3220", "/cloud/v1/operators", "lip-cloud-dev-key", { "x-forwarded-for": "203.0.113.7" });
+      expect(proxied.status).toBe(403);
+      expect(await operators.countOperators()).toBe(0);
+      expect((await ask("cloud:3220", "/health", "none")).status).toBe(200);
+
+      const created = await ask("localhost:3220", "/cloud/v1/operators", "lip-cloud-dev-key");
+      expect(created.status).toBe(201);
+      const { secret } = (JSON.parse(created.text) as { data: { secret: string } }).data;
+      expect((await ask("cloud:3220", "/cloud/v1/organizations", secret)).status).not.toBe(403);
     } finally {
       await running.close();
       await cloud.close();

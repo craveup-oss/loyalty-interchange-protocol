@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { refusedContacts, type GuestSnapshot } from "./guest-rules.js";
+import { identitySignals, refusedContacts, type GuestSnapshot } from "./guest-rules.js";
 import { inert } from "./guest-text.js";
 
 // Only what the guest tools read is named here. zod drops every other field,
@@ -92,6 +92,7 @@ export function parseGuestSnapshot(raw: unknown, keepContactDetails: boolean): G
   return {
     ...parsed.data,
     refused_contacts: refusedContacts(parsed.data),
+    identity_signals: identitySignals(parsed.data),
     members: parsed.data.members.map(({ member, balance }) => ({
       member: { ...member, ...(member.attributes ? { attributes: { ...member.attributes, email: undefined, phone: undefined } } : {}) },
       balance

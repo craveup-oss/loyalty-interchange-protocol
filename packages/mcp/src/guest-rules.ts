@@ -5,7 +5,7 @@
  * apps/admin/src/home/assistant-rules.test.ts fails as soon as the two disagree.
  * It imports only plain-text.ts, so the browser can use this file too.
  */
-import { addressesIn, numbersIn } from "./plain-text.js";
+import { addressesIn, digitsOf, numbersIn, plainText, westernDigits } from "./plain-text.js";
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -80,6 +80,21 @@ export interface GuestSnapshot {
   };
   /** Worked out before contact details are dropped. Without it, they are compared here. */
   refused_contacts?: RefusedContacts;
+  /** Worked out before contact details are dropped. Stores only member IDs, never raw contacts. */
+  identity_signals?: IdentitySignals;
+}
+
+/**
+ * Non-PII identity conflict signals worked out before contact details are
+ * dropped. Never stores email addresses, phone numbers, or relay domains.
+ */
+export interface IdentitySignals {
+  /** Member IDs whose email uses Apple Private Relay (`@privaterelay.appleid.com`). */
+  apple_private_relay: string[];
+  /** Groups of 2+ member IDs sharing a normalized phone number (last 10 digits). */
+  shared_phone_groups: string[][];
+  /** Groups of 2+ member IDs sharing a normalized email address. */
+  shared_email_groups: string[][];
 }
 
 /** IDs of guests who share an email address or phone number with someone who said no to marketing. */
@@ -204,9 +219,81 @@ const contactOf = ({ member }: Member, profile: Profile | undefined) => ({
 });
 
 /** Erased guests keep their ledger, but nothing that says who they were. */
+export const isErasedMember = ({ member }: Member): boolean =>
+  member.identities?.some(({ issuer }) => issuer === "lip-erasure") ?? false;
+
+/** Erased guests keep their ledger, but nothing that says who they were. */
 function profileFinder({ customer_data: { profiles } }: GuestSnapshot): (guest: Member) => Profile | undefined {
   const byId = new Map(profiles.map((profile) => [profile.member_id, profile]));
-  return ({ member }) => member.identities?.some(({ issuer }) => issuer === "lip-erasure") ? undefined : byId.get(member.member_id);
+  return (guest) => isErasedMember(guest) ? undefined : byId.get(guest.member.member_id);
+}
+
+const MAX_PHONE_LENGTH = 64;
+const PHONE_EXTENSION = /(?<=\d)[\s,;(\[\p{Pd}]*(?:(?:extn?|extension|ex|x)[#\-.:=\s\p{Pd}]*\d+|#\s*\d+|,+\s*\d+)[\s)\]]*$/iu;
+const PLAIN_BASE_PHONE = /^(?:tel:\s*)?\+?[\d\s().\p{Pd}]+$/iu;
+const REPEATED_TEN = /^(\d)\1{9}$/;
+
+/**
+ * Normalized phone key after normalizing digits and stripping labeled
+ * extensions, or "" when over 64 chars, unrecognized text remains, repeated
+ * placeholder digits appear, or digit length does not fit US/international rules.
+ */
+export function normalizedPhone(phone: string | undefined): string {
+  const normalized = westernDigits(plainText(phone));
+  if (normalized.length === 0 || normalized.length > MAX_PHONE_LENGTH) return "";
+  const withoutExtension = normalized.replace(PHONE_EXTENSION, "").trim();
+  if (!PLAIN_BASE_PHONE.test(withoutExtension)) return "";
+  const hasPlus = /^(?:tel:\s*)?\+/iu.test(withoutExtension);
+  const digits = digitsOf(withoutExtension);
+  if (hasPlus) {
+    if (digits.startsWith("1")) return digits.length === 11 && !REPEATED_TEN.test(digits.slice(1)) ? digits.slice(1) : "";
+    if (digits.length < 10 || digits.length > 15) return "";
+    return REPEATED_TEN.test(digits.slice(-10)) ? "" : `+${digits}`;
+  }
+  if (digits.length === 10) return REPEATED_TEN.test(digits) ? "" : digits;
+  if (digits.length === 11 && digits.startsWith("1")) return REPEATED_TEN.test(digits.slice(1)) ? "" : digits.slice(1);
+  return "";
+}
+
+/**
+ * Computes duplicate-account signals from contact details and discards all raw
+ * emails and phone numbers immediately. Erased guests are excluded entirely.
+ */
+export function identitySignals(snapshot: GuestSnapshot): IdentitySignals {
+  const profileOf = profileFinder(snapshot);
+  const byPhone = new Map<string, Set<string>>();
+  const byEmail = new Map<string, Set<string>>();
+  const relayMembers = new Set<string>();
+  const add = (map: Map<string, Set<string>>, key: string, memberId: string) => {
+    if (!key) return;
+    const group = map.get(key);
+    if (group) group.add(memberId);
+    else map.set(key, new Set([memberId]));
+  };
+
+  for (const guest of snapshot.members) {
+    if (isErasedMember(guest)) continue;
+    const { member_id: id, attributes } = guest.member;
+    const profile = profileOf(guest);
+    const emails = new Set([...addressesIn(profile?.email), ...addressesIn(text(attributes?.email))]);
+    for (const email of emails) {
+      add(byEmail, email, id);
+      if (email.endsWith("@privaterelay.appleid.com")) relayMembers.add(id);
+    }
+    const phones = new Set([normalizedPhone(profile?.phone), normalizedPhone(text(attributes?.phone))]);
+    for (const phone of phones) add(byPhone, phone, id);
+  }
+
+  const groupsOf = (map: Map<string, Set<string>>) =>
+    [...map.values()]
+      .filter((group) => group.size > 1)
+      .map((group) => [...group].sort());
+
+  return {
+    apple_private_relay: [...relayMembers].sort(),
+    shared_phone_groups: groupsOf(byPhone),
+    shared_email_groups: groupsOf(byEmail)
+  };
 }
 
 /** A no wins for everyone who shares the address or number it came from. */

@@ -24,7 +24,7 @@ export function addressesIn(email: string | undefined): string[] {
 }
 
 /** Arabic and Persian digits as 0-9. Other lookalikes are plain by now. */
-const westernDigits = (value: string) => value.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) & 15));
+export const westernDigits = (value: string): string => value.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) & 15));
 
 export const digitsOf = (phone: string | undefined): string => westernDigits(plainText(phone)).replace(/\D/g, "");
 

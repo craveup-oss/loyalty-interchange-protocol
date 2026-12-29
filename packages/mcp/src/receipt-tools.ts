@@ -127,7 +127,7 @@ function buildOrderReferenceRegex(orderId: string): RegExp | undefined {
   const core = normalizeForOrderScan(orderId).replace(/^[#\s-]+/, "").replace(/[\s-]+/g, "");
   if (!core) return undefined;
   const pattern = [...core].map(escapeRegExp).join("-?");
-  return new RegExp(`(?:^|[^a-z0-9])#*${pattern}(?=$|[^a-z0-9])`, "i");
+  return new RegExp(`(?:^|[^a-z0-9])${pattern}(?=$|[^a-z0-9])`, "i");
 }
 
 function makeSafeId(snapshot: OrderSnapshot): (value: string) => string {
@@ -372,15 +372,15 @@ export function checkReceiptClaim(
       if (earliestMs > now + CLOCK_SKEW_MS) {
         rejections.push("future_timestamp");
         timestampLine = `Timestamp check: FAIL (occurred_at ${parsedDate.normalized}${dateNote} is in the future in all timezones UTC+14..UTC-12 relative to ${snapshot.generated_at}).`;
-      } else if (latestMs < now - maxAgeMs) {
+      } else if (latestMs <= now - maxAgeMs) {
         rejections.push("claim_too_old");
         timestampLine = `Timestamp check: FAIL (occurred_at ${parsedDate.normalized}${dateNote} is older than the ${maxAgeDays}-day claim window even in UTC-12 as of ${snapshot.generated_at}).`;
       } else if (parsedDate.ms > now + CLOCK_SKEW_MS) {
         verifications.push("date-only receipt is ahead of UTC midnight within UTC+14");
         timestampLine = `Timestamp check: NEEDS VERIFICATION (occurred_at ${parsedDate.normalized}${dateNote} is within 14 hours ahead of snapshot ${snapshot.generated_at} — may be today east of UTC; provide a full ISO-8601 timestamp with timezone offset to confirm).`;
-      } else if (now - parsedDate.ms > maxAgeMs) {
+      } else if (now - earliestMs > maxAgeMs) {
         verifications.push("date-only receipt is on the claim-age boundary across UTC+14..UTC-12");
-        timestampLine = `Timestamp check: NEEDS VERIFICATION (occurred_at ${parsedDate.normalized}${dateNote} is past ${maxAgeDays} days at midnight UTC, but some moments of that day in UTC+14..UTC-12 remain within ${maxAgeDays} days of ${snapshot.generated_at}; provide a full ISO-8601 timestamp with timezone offset to confirm).`;
+        timestampLine = `Timestamp check: NEEDS VERIFICATION (occurred_at ${parsedDate.normalized}${dateNote} spans the ${maxAgeDays}-day claim boundary across UTC+14..UTC-12 as of ${snapshot.generated_at}; provide a full ISO-8601 timestamp with timezone offset to confirm).`;
       } else if (parsedDate.ms > now) {
         timestampLine = `Timestamp check: PASS (occurred_at ${parsedDate.normalized}${dateNote} is within the 5-minute clock-skew grace as of ${snapshot.generated_at}).`;
       } else {

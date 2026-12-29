@@ -827,6 +827,33 @@ describe("lip_check_receipt_claim unit behavior", () => {
     expect(dateOnlyOldBoundary).toContain("Verdict: NEEDS VERIFICATION");
     expect(dateOnlyOldBoundary).toContain("UTC-12");
 
+    // Date-only unambiguously older than 30 days even at end of day in UTC-12 (exclusive end)
+    const dateOnlyExclusiveEnd = checkReceiptClaim(
+      baseSnapshot({ generated_at: "2026-06-15T12:00:00.000Z" }),
+      {
+        order_id: "rcpt-date-exclusive-end",
+        eligible_spend_minor_units: 1000,
+        channel: "counter",
+        occurred_at: "2026-05-15"
+      },
+      opts()
+    );
+    expect(dateOnlyExclusiveEnd).toContain("Verdict: REJECTED (claim_too_old)");
+
+    // Date-only where UTC+14 start (2026-05-16T10:00Z) is past 30 days at 2026-06-15T12:00Z
+    const dateOnlyEarliestEdge = checkReceiptClaim(
+      baseSnapshot({ generated_at: "2026-06-15T12:00:00.000Z" }),
+      {
+        order_id: "rcpt-date-earliest-edge",
+        eligible_spend_minor_units: 1000,
+        channel: "counter",
+        occurred_at: "2026-05-17"
+      },
+      opts()
+    );
+    expect(dateOnlyEarliestEdge).toContain("Verdict: NEEDS VERIFICATION");
+    expect(dateOnlyEarliestEdge).toContain("UTC+14..UTC-12");
+
     // Date-only unambiguously older than 30 days even at end of day in UTC-12
     const dateOnlyTooOld = checkReceiptClaim(
       baseSnapshot({ generated_at: "2026-06-15T12:00:00.000Z" }),

@@ -40,6 +40,29 @@ describe("program management", () => {
         expect.objectContaining({ reward_id: "birthday-reward" })
       );
       await expect(service.deleteReward("missing", "test-admin")).rejects.toThrowError(/not found/);
+
+      await service.upsertReward({
+        ...template,
+        reward_id: "birthday-reward",
+        name: "Birthday reward"
+      }, "test-admin", undefined, { createOnly: true });
+      await expect(
+        service.upsertReward({
+          ...template,
+          reward_id: "birthday-reward",
+          name: "Duplicate"
+        }, "test-admin", undefined, { createOnly: true })
+      ).rejects.toMatchObject({ status: 409 });
+
+      const liveId = makeProgram().rewards[0]!.reward_id;
+      await service.deleteReward(liveId, "test-admin");
+      await expect(
+        service.upsertReward({
+          ...template,
+          reward_id: liveId,
+          name: "Take over live id"
+        }, "test-admin", undefined, { createOnly: true })
+      ).rejects.toMatchObject({ status: 409 });
     } finally {
       await service.close();
       rmSync(directory, { recursive: true, force: true });

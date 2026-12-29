@@ -1,6 +1,14 @@
 import { z } from "zod";
 import type { GuestSnapshot } from "./guest-rules.js";
 import { parseGuestSnapshot } from "./guest-snapshot.js";
+import {
+  buildRewardDefinition,
+  formatAddedRewardResult,
+  formatRewardCatalog,
+  resolveRewardDraftTarget,
+  type AddRewardDraftInput,
+  type RewardDraftInfo
+} from "./reward-tools.js";
 
 const LOCAL_DEVELOPMENT_KEY = "lip-dev-key";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -44,10 +52,11 @@ export function workspaceConnection(
 }
 
 interface Snapshot {
+  generated_at?: string;
   program: { name: string };
   summary: { active_members: number };
   workspace?: { state: string; needs_setup: boolean };
-  program_management?: { active_program?: unknown; draft?: { version: number; updated_at: string } };
+  program_management?: { active_program?: unknown; draft?: RewardDraftInfo & { updated_at: string } };
 }
 interface Preview {
   program: unknown;
@@ -116,6 +125,31 @@ export class WorkspaceClient {
     ].join("\n\n");
   }
 
+  public async listRewards(): Promise<string> {
+    return formatRewardCatalog(await this.snapshot(), this.adminUrl());
+  }
+
+  public async addRewardDraft(input: AddRewardDraftInput): Promise<string> {
+    const target = resolveRewardDraftTarget(await this.snapshot());
+    const built = buildRewardDefinition(input, target);
+    if (!built.ok) return built.message;
+    let saved: { draft?: RewardDraftInfo };
+    try {
+      saved = await this.request<{ draft?: RewardDraftInfo }>("PUT", "program/rewards", {
+        reward: built.reward,
+        expected_draft_version: target.expectedDraftVersion,
+        create_only: true
+      });
+    } catch (error) {
+      if (!(error instanceof WorkspaceRequestError) || error.status !== 409) throw error;
+      if (error.message.includes("already exists")) {
+        return `Not saved. ${error.message}. Check lip_list_rewards and choose a different reward_id to add a new reward without overwriting it.`;
+      }
+      return "Not saved. Someone else changed the draft while this reward was being prepared. Check lip_list_rewards, then try again.";
+    }
+    return formatAddedRewardResult(built.reward, saved, target, this.adminUrl());
+  }
+
   private describe({ simulation }: Preview): string {
     return [
       `Simulated with the real engine; nothing was stored. Orders to first reward: ${simulation.orders_to_reward}`,
@@ -170,7 +204,7 @@ function refusal(status: number, method: string, code: string | undefined): stri
   }
   if (status !== 403) return undefined;
   if (method === "GET" || code === "location_scoped_forbidden") {
-    return "Guest tools need a key that covers every location. This key is limited to some locations.";
+    return "This tool needs a key that covers every location. This key is limited to some locations.";
   }
   return "This key is not allowed to preview or save a draft. Use a key with the operator role that covers every location, or keep to the tools that only read.";
 }

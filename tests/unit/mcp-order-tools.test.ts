@@ -419,6 +419,8 @@ describe("lip_order_ledger", () => {
         status: async () => "ok",
         preview: async () => "ok",
         draft: async () => "ok",
+        listRewards: async () => "No rewards.",
+        addRewardDraft: async () => "Draft reward added.",
         guests: async () => {
           throw new Error("unused");
         },
@@ -672,6 +674,8 @@ describe("lip_explain_order", () => {
         status: async () => "ok",
         preview: async () => "ok",
         draft: async () => "ok",
+        listRewards: async () => "No rewards.",
+        addRewardDraft: async () => "Draft reward added.",
         guests: async () => ({
           generated_at: "2026-12-29T18:00:00.000Z",
           program: {

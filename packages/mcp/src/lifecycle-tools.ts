@@ -1,7 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
-  amountOf,
   identitySignals,
   isErasedMember,
   type GuestFacts,
@@ -45,8 +44,40 @@ const dateOf = (value: string | Date) => {
   if (!Number.isFinite(parsed)) return "unknown date";
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(parsed));
 };
+const formatUnit = (amount: bigint | number, unit: string) =>
+  inert(amount === 1 || amount === 1n ? unit.replace(/s$/, "") : unit);
+const safeAmountOf = (amount: number, unit: string) =>
+  `${new Intl.NumberFormat("en-US").format(amount)} ${formatUnit(amount, unit)}`;
 const formatBigIntAmount = (amount: bigint, unit: string) =>
-  `${new Intl.NumberFormat("en-US").format(amount)} ${amount === 1n ? unit.replace(/s$/, "") : unit}`;
+  `${new Intl.NumberFormat("en-US").format(amount)} ${formatUnit(amount, unit)}`;
+
+function balancesByUnit(
+  snapshot: GuestSnapshot,
+  memberId: string,
+  fallback: { unit: string; available: number }
+): Map<string, { values: number[]; sum: bigint | null }> {
+  const entry = snapshot.members.find(({ member }) => member.member_id === memberId);
+  const rawList = entry?.balances && entry.balances.length > 0 ? entry.balances : [fallback];
+  const map = new Map<string, { values: number[]; sum: bigint | null }>();
+  for (const item of rawList) {
+    const existing = map.get(item.unit) ?? { values: [], sum: 0n };
+    existing.values.push(item.available);
+    existing.sum = existing.sum !== null && Number.isSafeInteger(item.available)
+      ? existing.sum + BigInt(item.available)
+      : null;
+    map.set(item.unit, existing);
+  }
+  return map;
+}
+
+function summarizeUnitBalance(
+  unit: string,
+  entry: { values: number[]; sum: bigint | null } | undefined
+): string {
+  if (!entry) return safeAmountOf(0, unit);
+  if (entry.sum === null) return `unavailable (${inert(unit)}: non-integer or unsafe value)`;
+  return formatBigIntAmount(entry.sum, unit);
+}
 
 function heldBack(guest: GuestFacts): boolean {
   return guest.status === "closed" || guest.marketingConsent !== true || guest.refused !== undefined;
@@ -58,11 +89,35 @@ function marketingAnswer(guest: GuestFacts, erased: boolean): MarketingAnswer {
   return guest.refused === "phone" ? "by email only" : "yes";
 }
 
-function marketingUnion(source: MarketingAnswer, target: MarketingAnswer): { answer: MarketingAnswer; note: string } {
+function marketingDisplay(guest: GuestFacts, erased: boolean): string {
+  const answer = marketingAnswer(guest, erased);
+  if (answer === "not asked" && guest.refused === "phone") {
+    return "not asked (phone restricted by linked opt-out; if opted in later, email only)";
+  }
+  return answer;
+}
+
+function marketingUnion(
+  source: MarketingAnswer,
+  target: MarketingAnswer,
+  phoneRestricted: boolean
+): { answer: MarketingAnswer; note: string } {
   if (source === "no" || target === "no") {
     return {
       answer: "no",
       note: "Strict opt-out wins: at least one account refused marketing or is closed. Never upgrade no to yes."
+    };
+  }
+  if (source === "not asked" || target === "not asked") {
+    if (phoneRestricted || source === "by email only" || target === "by email only") {
+      return {
+        answer: "not asked",
+        note: "Phone marketing is restricted by a linked opt-out. Do not send marketing until asked; if opted in later, email only."
+      };
+    }
+    return {
+      answer: "not asked",
+      note: "Never upgrade not asked to yes without explicit guest consent."
     };
   }
   if (source === "by email only" && target === "by email only") {
@@ -71,22 +126,10 @@ function marketingUnion(source: MarketingAnswer, target: MarketingAnswer): { ans
       note: "Both accounts carry a linked phone opt-out; email only."
     };
   }
-  if (source === "by email only" || target === "by email only") {
-    if (source === "not asked" || target === "not asked") {
-      return {
-        answer: "not asked",
-        note: "One account was not asked and the other has a linked phone opt-out. Do not send marketing until asked; if opted in later, email only."
-      };
-    }
+  if (phoneRestricted || source === "by email only" || target === "by email only") {
     return {
       answer: "by email only",
       note: "Stricter restriction wins: a linked phone opt-out applies across the merged account."
-    };
-  }
-  if (source === "not asked" || target === "not asked") {
-    return {
-      answer: "not asked",
-      note: "Never upgrade not asked to yes without explicit guest consent."
     };
   }
   return { answer: "yes", note: "Both accounts agreed to marketing with no linked opt-out." };
@@ -277,8 +320,30 @@ export function planMemberMerge(
   const targetErased = erasedIds.has(target.memberId);
   const signals = snapshot.identity_signals ?? identitySignals(snapshot);
   const relayIds = new Set(signals.apple_private_relay.filter((id) => !erasedIds.has(id)));
-  const reservedIds = reservedIssuedRewardIds(snapshot);
+  const sourceRelay = relayIndicator(source, sourceErased, relayIds, options.shareContactDetails);
+  const targetRelay = relayIndicator(target, targetErased, relayIds, options.shareContactDetails);
 
+  const cautions = [
+    ...sourceResolved.caution.map((line) => `source_guest: ${line}`),
+    ...targetResolved.caution.map((line) => `target_guest: ${line}`)
+  ];
+
+  if (source.memberId === target.memberId) {
+    return [
+      `${GUEST_TEXT_NOTICE}\nAs of ${dateOf(summary.at)}, read-only member merge rehearsal.\n`,
+      ...cautions,
+      `Source (merge from): ${guestLabel(source, sourceErased, options)} | status: ${statusDisplay(source, sourceErased)} | joined: ${dateOf(source.joinedAt)} | apple_private_relay: ${sourceRelay}`,
+      `Target (keep): ${guestLabel(target, targetErased, options)} | status: ${statusDisplay(target, targetErased)} | joined: ${dateOf(target.joinedAt)} | apple_private_relay: ${targetRelay}`,
+      "",
+      "Merge eligibility: BLOCKED (1 blocker found)",
+      "Blockers:",
+      "- Same guest: source_guest and target_guest resolve to the same account. Nothing to merge.",
+      "",
+      MERGE_READ_ONLY_FOOTER
+    ].join("\n");
+  }
+
+  const reservedIds = reservedIssuedRewardIds(snapshot);
   const sourceReservations = activeReservationsCount(snapshot, source.memberId, nowMs);
   const targetReservations = activeReservationsCount(snapshot, target.memberId, nowMs);
   const sourceRewards = countIssuedRewards(snapshot, source.memberId, reservedIds, nowMs);
@@ -286,15 +351,23 @@ export function planMemberMerge(
   const combinedRewards = addRewardCounts(sourceRewards, targetRewards);
   const overlappingOrders = overlappingAccrualOrderCount(snapshot, source.memberId, target.memberId);
 
+  const sourceBalances = balancesByUnit(snapshot, source.memberId, source.balance);
+  const targetBalances = balancesByUnit(snapshot, target.memberId, target.balance);
+  const sourceHasNonZeroBalance = [...sourceBalances.values()].some(({ sum }) => sum === null || sum !== 0n);
+
   const blockers: string[] = [];
-  if (source.memberId === target.memberId) {
-    blockers.push("Same guest: source_guest and target_guest resolve to the same account.");
-  }
   if (sourceErased || targetErased) {
     const which = sourceErased && targetErased ? "Both accounts are" : sourceErased ? "Source account is" : "Target account is";
-    blockers.push(`Erased account (hard block): ${which} erased (lip-erasure marker on record). Erased guests keep ledger history only and must never be merged.`);
+    blockers.push(`Erased account (hard block): ${which} erased (lip-erasure marker on record). Erased guests retain ledger history only and must never be merged.`);
   }
-  if (!sourceErased && !targetErased && source.memberId !== target.memberId && target.status !== "active") {
+  if (!sourceErased && source.status !== "active") {
+    blockers.push(
+      sourceHasNonZeroBalance
+        ? `Source status: source account is "${inert(source.status)}" (not active) with non-zero balance. Debiting a non-active source via postManualAdjustment fails with member_not_active, and there is no reactivate endpoint.`
+        : `Source status: source account is "${inert(source.status)}" (not active). Manual balance adjustments on a non-active source fail with member_not_active, and there is no reactivate endpoint.`
+    );
+  }
+  if (!targetErased && target.status !== "active") {
     blockers.push(`Target status: target account is "${inert(target.status)}" (not active). Consolidate into an active target account.`);
   }
   if (source.balance.unit !== target.balance.unit) {
@@ -308,15 +381,43 @@ export function planMemberMerge(
     !Number.isSafeInteger(source.balance.available) ||
     !Number.isSafeInteger(target.balance.available)
   ) {
-    blockers.push("Balance overflow/invalid integer: at least one balance is not a safe integer.");
+    blockers.push(`Balance overflow/invalid integer (${inert(source.balance.unit)}): at least one balance is not a safe integer.`);
     combinedBalanceLine = "unavailable (non-integer or unsafe balance value)";
   } else {
     const sum = BigInt(source.balance.available) + BigInt(target.balance.available);
     if (sum > BigInt(Number.MAX_SAFE_INTEGER) || sum < BigInt(Number.MIN_SAFE_INTEGER)) {
-      blockers.push(`Safe-integer overflow: combined balance (${new Intl.NumberFormat("en-US").format(sum)}) exceeds Number.MAX_SAFE_INTEGER.`);
+      blockers.push(`Safe-integer overflow (${inert(source.balance.unit)}): combined balance (${new Intl.NumberFormat("en-US").format(sum)}) exceeds Number.MAX_SAFE_INTEGER.`);
       combinedBalanceLine = `overflow (${formatBigIntAmount(sum, source.balance.unit)} exceeds safe integer limit)`;
     } else {
       combinedBalanceLine = formatBigIntAmount(sum, source.balance.unit);
+    }
+  }
+
+  const secondaryLines: string[] = [];
+  const secondaryUnitsWithBalance: string[] = [];
+  const allUnits = [...new Set([...sourceBalances.keys(), ...targetBalances.keys()])];
+  const primaryUnits = new Set([source.balance.unit, target.balance.unit]);
+  let hasNegativeBalance = source.balance.available < 0 || target.balance.available < 0;
+  for (const unit of allUnits) {
+    if (primaryUnits.has(unit)) continue;
+    const srcEntry = sourceBalances.get(unit);
+    const tgtEntry = targetBalances.get(unit);
+    const srcSum = srcEntry ? srcEntry.sum : 0n;
+    const tgtSum = tgtEntry ? tgtEntry.sum : 0n;
+    if (srcSum === 0n && tgtSum === 0n) continue;
+    secondaryUnitsWithBalance.push(inert(unit));
+    if (srcSum === null || tgtSum === null) {
+      blockers.push(`Balance overflow/invalid integer (${inert(unit)}): at least one secondary balance is not a safe integer.`);
+      secondaryLines.push(`  - ${inert(unit)}: unavailable (source: ${summarizeUnitBalance(unit, srcEntry)}, target: ${summarizeUnitBalance(unit, tgtEntry)})`);
+      continue;
+    }
+    if (srcSum < 0n || tgtSum < 0n) hasNegativeBalance = true;
+    const combined = srcSum + tgtSum;
+    if (combined > BigInt(Number.MAX_SAFE_INTEGER) || combined < BigInt(Number.MIN_SAFE_INTEGER)) {
+      blockers.push(`Safe-integer overflow (${inert(unit)}): combined secondary balance (${new Intl.NumberFormat("en-US").format(combined)}) exceeds Number.MAX_SAFE_INTEGER.`);
+      secondaryLines.push(`  - ${inert(unit)}: overflow (${formatBigIntAmount(combined, unit)} exceeds safe integer limit; source: ${formatBigIntAmount(srcSum, unit)}, target: ${formatBigIntAmount(tgtSum, unit)})`);
+    } else {
+      secondaryLines.push(`  - ${inert(unit)}: ${formatBigIntAmount(combined, unit)} (source: ${formatBigIntAmount(srcSum, unit)}, target: ${formatBigIntAmount(tgtSum, unit)})`);
     }
   }
 
@@ -326,26 +427,21 @@ export function planMemberMerge(
 
   const sourceMarketing = marketingAnswer(source, sourceErased);
   const targetMarketing = marketingAnswer(target, targetErased);
-  const mergedMarketing = marketingUnion(sourceMarketing, targetMarketing);
+  const phoneRestricted = source.refused === "phone" || target.refused === "phone";
+  const mergedMarketing = marketingUnion(sourceMarketing, targetMarketing, phoneRestricted);
   const combinedLastVisit = laterIso(source.lastVisitAt, target.lastVisitAt);
   const combinedJoined = earlierIso(source.joinedAt, target.joinedAt);
   const combinedVisits = source.visits.length + target.visits.length;
   const sharedSignal = sharedContactSummary(source, target, sourceErased, targetErased, signals, options.shareContactDetails);
-  const sourceRelay = relayIndicator(source, sourceErased, relayIds, options.shareContactDetails);
-  const targetRelay = relayIndicator(target, targetErased, relayIds, options.shareContactDetails);
 
-  const cautions = [
-    ...sourceResolved.caution.map((line) => `source_guest: ${line}`),
-    ...targetResolved.caution.map((line) => `target_guest: ${line}`)
-  ];
   const warnings: string[] = [];
-  if (!sourceErased && source.status !== "active") {
-    warnings.push(`Source account status is "${inert(source.status)}" — verify why before transferring balances or rewards.`);
+  if (secondaryUnitsWithBalance.length > 0) {
+    warnings.push(`Secondary balance(s) present (${secondaryUnitsWithBalance.join(", ")}). Transfer each non-zero unit separately before closing the source so no balance is stranded.`);
   }
   if (overlappingOrders > 0) {
     warnings.push(`${overlappingOrders} overlapping accrual order record(s) found across both accounts — check for duplicate credits in Admin before transferring balances.`);
   }
-  if (source.balance.available < 0 || target.balance.available < 0) {
+  if (hasNegativeBalance) {
     warnings.push("At least one account has a negative balance; verify prior reversals or adjustments before consolidating.");
   }
 
@@ -365,24 +461,25 @@ export function planMemberMerge(
     ...(warnings.length > 0 ? ["Warnings:", ...warnings.map((warning) => `- ${warning}`)] : []),
     "",
     "Union preview (read-only):",
-    `- Combined available balance: ${combinedBalanceLine} (source: ${amountOf(source.balance.available, source.balance.unit)}, target: ${amountOf(target.balance.available, target.balance.unit)})`,
+    `- Combined available balance: ${combinedBalanceLine} (source: ${safeAmountOf(source.balance.available, source.balance.unit)}, target: ${safeAmountOf(target.balance.available, target.balance.unit)})`,
+    ...(secondaryLines.length > 0 ? ["- Secondary balances (combined):", ...secondaryLines] : []),
     `- Active reservations: ${sourceReservations + targetReservations} total (source: ${sourceReservations}, target: ${targetReservations})`,
     `- Issued rewards (combined): ${formatRewardCounts(combinedRewards)}`,
     `  - Source issued rewards: ${formatRewardCounts(sourceRewards)}`,
     `  - Target issued rewards: ${formatRewardCounts(targetRewards)}`,
     `- Visits: ${combinedVisits} total (source: ${source.visits.length}, target: ${target.visits.length}) | earliest join: ${dateOf(combinedJoined)} | combined last visit: ${combinedLastVisit ? dateOf(combinedLastVisit) : "none"}`,
-    `- Marketing consent union: ${mergedMarketing.answer} (source: ${sourceMarketing}, target: ${targetMarketing}). ${mergedMarketing.note}`,
+    `- Marketing consent union: ${mergedMarketing.answer} (source: ${marketingDisplay(source, sourceErased)}, target: ${marketingDisplay(target, targetErased)}). ${mergedMarketing.note}`,
     "",
     "Manual / Admin consolidation checklist:",
     "Note: OpenRegulars has no one-click automated merge endpoint yet (no /admin/api/v1/members/merge route). Consolidation requires explicit Admin/API steps with idempotency keys:",
     "1. Verify ownership of both accounts out-of-band in Admin (order history, contact details, or receipt proof — never rely on first name alone).",
     "2. Resolve every active online reservation (capture or reverse each before moving balances or rewards).",
     "3. Inspect duplicate rewards, overlapping orders, or prior adjustments to avoid double-crediting.",
-    "4. Transfer available balance with explicit idempotent manual adjustments (debit source, credit target in the same unit).",
-    "5. Cancel transferable active issued rewards on source (avoid PII in cancellation_reason, which is not cleared on erasure) and reissue on target with new idempotency keys.",
-    "6. Preserve marketing consent strictly (never upgrade no -> yes or not asked -> yes).",
-    "7. Close the source account in Admin (POST /admin/api/v1/members/cancel), retaining its ledger history closed.",
-    "8. Re-verify the target account's balance, issued rewards, and marketing status in Admin.",
+    "4. Debit source first, confirm success, then credit target (using separate idempotency keys in the same unit, repeating for every non-zero secondary balance unit).",
+    "5. Cancel transferable active issued rewards on source and reissue on target with new idempotency keys. Avoid PII in cancellation_reason on issued rewards and reason on manual adjustments — neither is cleared on erasure.",
+    "6. Preserve marketing consent strictly (never upgrade no -> yes or not asked -> yes; keep linked phone restrictions).",
+    "7. Close the source account in Admin (POST /admin/api/v1/members/cancel), retaining its ledger history closed. Permanent losses to confirm first: (a) source login identity stays bound to the closed account (future enroll returns HTTP 409 member_not_active lockout); (b) paid membership attributes (attributes.membership) are not transferred automatically; (c) Tier progress is not transferred and is lost unless reconciled.",
+    "8. Re-verify the target account's balances (every unit), issued rewards, and marketing status in Admin.",
     "",
     MERGE_READ_ONLY_FOOTER
   ].join("\n");
@@ -472,10 +569,11 @@ function actionDetails(
       "- Sets member.status = \"closed\", replaces identities with the single lip-erasure marker (issuer: \"lip-erasure\", type: \"loyalty_id\", value: member_id), deletes member.attributes, and scrubs cached member snapshots from idempotency records.",
       "- Removes customer-data profile and clears event properties to {} (events retain pseudonymous member_id for reporting).",
       "- Drops enrollment events from pending webhook deliveries and webhook history, and strips erased guest details from engagement message jobs.",
-      "- Retains pseudonymous member_id, balances, and immutable ledger history anonymously.",
+      "- Retains original member_id, balances, and immutable ledger history under that pseudonymous ID. If member_id itself is or contains personal data (for example, a phone number or email address), it persists unchanged in the ledger and the lip-erasure marker.",
       "- Admin verification: POST /admin/api/v1/members/inspect checks engine.inspectMemberErasure and that customerData, webhookManager, and engagement no longer hold details.",
       "- Important gaps & warnings:",
       "  - Free-text cancellation_reason on issued rewards is NOT cleared by eraseMember (MCP strips it from tool output, but avoid storing PII there).",
+      "  - Free-text reason on manual adjustments in the ledger is NOT cleared by eraseMember.",
       "  - AI conversation history, prompts, and logs outside OpenRegulars are NOT erased by this action and must be handled separately.",
       "  - setMemberMembership fails with HTTP 409 member_not_active on erased members.",
       ...(activeReservations > 0
@@ -506,15 +604,20 @@ export function planMemberLifecycle(
   const reservedIds = reservedIssuedRewardIds(snapshot);
   const rewards = countIssuedRewards(snapshot, guest.memberId, reservedIds, nowMs);
   const activeReservations = activeReservationsCount(snapshot, guest.memberId, nowMs);
-  const marketing = marketingAnswer(guest, erased);
+  const marketing = marketingDisplay(guest, erased);
   const details = actionDetails(action, guest, erased, activeReservations);
+  const balances = balancesByUnit(snapshot, guest.memberId, guest.balance);
+  const secondaryBalances = [...balances.entries()]
+    .filter(([unit, entry]) => unit !== guest.balance.unit && (entry.sum === null || entry.sum !== 0n))
+    .map(([unit, entry]) => summarizeUnitBalance(unit, entry));
 
   return [
     `${GUEST_TEXT_NOTICE}\nAs of ${dateOf(summary.at)}, read-only lifecycle rehearsal for action "${action}".\n`,
     ...caution,
     `Guest: ${guestLabel(guest, erased, options)}`,
     `Current status: ${statusDisplay(guest, erased)} | Joined: ${dateOf(guest.joinedAt)}`,
-    `Balance: ${amountOf(guest.balance.available, guest.balance.unit)}`,
+    `Balance: ${safeAmountOf(guest.balance.available, guest.balance.unit)}`,
+    ...(secondaryBalances.length > 0 ? [`Secondary balances: ${secondaryBalances.join(", ")}`] : []),
     `Issued rewards: ${formatRewardCounts(rewards)}`,
     `Active reservations: ${activeReservations}`,
     `Visits: ${guest.visits.length} (last visit: ${guest.lastVisitAt ? dateOf(guest.lastVisitAt) : "none"})`,

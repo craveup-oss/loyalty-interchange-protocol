@@ -41,6 +41,7 @@ export interface GuestSnapshot {
       attributes?: { name?: unknown; email?: unknown; phone?: unknown; marketing_consent?: unknown } | undefined;
     };
     balance: { unit: string; available: number };
+    balances?: Array<{ unit: string; available: number }> | undefined;
   }>;
   ledger: Array<{
     entry_id: string;

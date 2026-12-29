@@ -386,6 +386,23 @@ export function collectOrderActivity(index: OrderActivityIndex, orderId: string)
     }
   }
 
+  const visitedReservations = new Set<string>();
+  const expandReservation = (reservationId: string) => {
+    if (visitedReservations.has(reservationId)) return;
+    visitedReservations.add(reservationId);
+    const res = index.reservationById.get(reservationId);
+    if (res && !matchedReservations.has(res.reservation_id)) {
+      matchedReservations.set(res.reservation_id, res);
+      reservationQueue.push(res);
+    }
+    for (const sibling of index.entriesByReservation.get(reservationId) ?? []) {
+      if (!matchedEntries.has(sibling.entry_id)) {
+        matchedEntries.set(sibling.entry_id, sibling);
+        entryQueue.push(sibling);
+      }
+    }
+  };
+
   let ei = 0;
   let ri = 0;
   while (ei < entryQueue.length || ri < reservationQueue.length) {
@@ -404,28 +421,11 @@ export function collectOrderActivity(index: OrderActivityIndex, orderId: string)
           entryQueue.push(child);
         }
       }
-      if (current.reservation_id) {
-        const res = index.reservationById.get(current.reservation_id);
-        if (res && !matchedReservations.has(res.reservation_id)) {
-          matchedReservations.set(res.reservation_id, res);
-          reservationQueue.push(res);
-        }
-        for (const sibling of index.entriesByReservation.get(current.reservation_id) ?? []) {
-          if (!matchedEntries.has(sibling.entry_id)) {
-            matchedEntries.set(sibling.entry_id, sibling);
-            entryQueue.push(sibling);
-          }
-        }
-      }
+      if (current.reservation_id) expandReservation(current.reservation_id);
     }
     while (ri < reservationQueue.length) {
       const res = reservationQueue[ri++]!;
-      for (const linked of index.entriesByReservation.get(res.reservation_id) ?? []) {
-        if (!matchedEntries.has(linked.entry_id)) {
-          matchedEntries.set(linked.entry_id, linked);
-          entryQueue.push(linked);
-        }
-      }
+      expandReservation(res.reservation_id);
     }
   }
 

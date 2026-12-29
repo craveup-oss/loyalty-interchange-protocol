@@ -27,6 +27,7 @@ import { plainText } from "./plain-text.js";
 const DAY_MS = 86_400_000;
 const CLOCK_SKEW_MS = 5 * 60_000;
 const EAST_OF_UTC_MS = 14 * 60 * 60_000;
+const WEST_OF_UTC_MS = 12 * 60 * 60_000;
 const DEFAULT_MAX_AGE_DAYS = 30;
 const DEFAULT_LOOKBACK_DAYS = 30;
 const MAX_ANOMALY_ORDERS = 25;
@@ -123,12 +124,10 @@ function normalizeForOrderScan(value: string): string {
 }
 
 function buildOrderReferenceRegex(orderId: string): RegExp | undefined {
-  const core = normalizeForOrderScan(orderId).replace(/^#-?/, "").replace(/-$/, "");
+  const core = normalizeForOrderScan(orderId).replace(/^[#\s-]+/, "").replace(/[\s-]+/g, "");
   if (!core) return undefined;
-  const parts = core.split("-").filter(Boolean);
-  if (parts.length === 0) return undefined;
-  const pattern = parts.map(escapeRegExp).join("-?");
-  return new RegExp(`(?:^|[^a-z0-9])#?${pattern}(?=$|[^a-z0-9])`, "i");
+  const pattern = [...core].map(escapeRegExp).join("-?");
+  return new RegExp(`(?:^|[^a-z0-9])#*${pattern}(?=$|[^a-z0-9])`, "i");
 }
 
 function makeSafeId(snapshot: OrderSnapshot): (value: string) => string {
@@ -291,9 +290,9 @@ export function checkReceiptClaim(
           `Duplicate check: FAIL — DO NOT CREDIT — already posted (${summaryParts.join("; ")}).`
         );
       } else if (earnedEntries.length > 0) {
-        verifications.push("existing accrual or earning adjustment was reversed or adjusted to zero/negative");
+        verifications.push("existing accrual or earning adjustment is zero-amount, reversed, or adjusted to zero/negative");
         duplicateLines.push(
-          `Duplicate check: NEEDS VERIFICATION (order ${displayOrderId} already has earning activity that was reversed/adjusted; verify reason before issuing any credit — ${summaryParts.join("; ")}).`
+          `Duplicate check: NEEDS VERIFICATION (order ${displayOrderId} already has earning activity that is zero-amount, reversed, or adjusted; verify reason before issuing any credit — ${summaryParts.join("; ")}).`
         );
       } else {
         verifications.push("existing redemption or reservation on order_id without earning delta");
@@ -365,13 +364,32 @@ export function checkReceiptClaim(
     const dateNote = parsedDate.dateOnly
       ? " (date-only input evaluated at midnight UTC 00:00:00Z; stores east/west of UTC may differ by ±1 day)"
       : "";
-    if (parsedDate.dateOnly && parsedDate.ms > now + CLOCK_SKEW_MS && parsedDate.ms <= now + EAST_OF_UTC_MS) {
-      verifications.push("date-only receipt is ahead of UTC midnight within UTC+14");
-      timestampLine = `Timestamp check: NEEDS VERIFICATION (occurred_at ${parsedDate.normalized}${dateNote} is within 14 hours ahead of snapshot ${snapshot.generated_at} — may be today east of UTC; provide a full ISO-8601 timestamp with timezone offset to confirm).`;
+    const maxAgeMs = maxAgeDays * DAY_MS;
+    if (parsedDate.dateOnly) {
+      // A calendar date spans UTC+14 start (ms - 14h) through UTC-12 end (ms + 24h + 12h).
+      const earliestMs = parsedDate.ms - EAST_OF_UTC_MS;
+      const latestMs = parsedDate.ms + DAY_MS + WEST_OF_UTC_MS;
+      if (earliestMs > now + CLOCK_SKEW_MS) {
+        rejections.push("future_timestamp");
+        timestampLine = `Timestamp check: FAIL (occurred_at ${parsedDate.normalized}${dateNote} is in the future in all timezones UTC+14..UTC-12 relative to ${snapshot.generated_at}).`;
+      } else if (latestMs < now - maxAgeMs) {
+        rejections.push("claim_too_old");
+        timestampLine = `Timestamp check: FAIL (occurred_at ${parsedDate.normalized}${dateNote} is older than the ${maxAgeDays}-day claim window even in UTC-12 as of ${snapshot.generated_at}).`;
+      } else if (parsedDate.ms > now + CLOCK_SKEW_MS) {
+        verifications.push("date-only receipt is ahead of UTC midnight within UTC+14");
+        timestampLine = `Timestamp check: NEEDS VERIFICATION (occurred_at ${parsedDate.normalized}${dateNote} is within 14 hours ahead of snapshot ${snapshot.generated_at} — may be today east of UTC; provide a full ISO-8601 timestamp with timezone offset to confirm).`;
+      } else if (now - parsedDate.ms > maxAgeMs) {
+        verifications.push("date-only receipt is on the claim-age boundary across UTC+14..UTC-12");
+        timestampLine = `Timestamp check: NEEDS VERIFICATION (occurred_at ${parsedDate.normalized}${dateNote} is past ${maxAgeDays} days at midnight UTC, but some moments of that day in UTC+14..UTC-12 remain within ${maxAgeDays} days of ${snapshot.generated_at}; provide a full ISO-8601 timestamp with timezone offset to confirm).`;
+      } else if (parsedDate.ms > now) {
+        timestampLine = `Timestamp check: PASS (occurred_at ${parsedDate.normalized}${dateNote} is within the 5-minute clock-skew grace as of ${snapshot.generated_at}).`;
+      } else {
+        timestampLine = `Timestamp check: PASS (occurred_at ${parsedDate.normalized}${dateNote} is ${formatAgeDays(ageMs)} old, within the ${maxAgeDays}-day window as of ${snapshot.generated_at}).`;
+      }
     } else if (parsedDate.ms > now + CLOCK_SKEW_MS) {
       rejections.push("future_timestamp");
       timestampLine = `Timestamp check: FAIL (occurred_at ${parsedDate.normalized}${dateNote} is in the future relative to ${snapshot.generated_at}, beyond the 5-minute clock-skew grace).`;
-    } else if (ageMs > maxAgeDays * DAY_MS) {
+    } else if (ageMs > maxAgeMs) {
       rejections.push("claim_too_old");
       timestampLine = `Timestamp check: FAIL (occurred_at ${parsedDate.normalized}${dateNote} is ${formatAgeDays(ageMs)} old, exceeding the ${maxAgeDays}-day claim window as of ${snapshot.generated_at}).`;
     } else if (parsedDate.ms > now) {

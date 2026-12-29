@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { guestRefs } from "../../packages/mcp/src/guest-text.js";
-import { parseOrderSnapshot, type OrderSnapshot } from "../../packages/mcp/src/order-tools.js";
+import { buildActivityIndex, collectOrderActivity, parseOrderSnapshot, type OrderSnapshot } from "../../packages/mcp/src/order-tools.js";
 import { checkReceiptClaim, summarizeUnlinkedOrders } from "../../packages/mcp/src/receipt-tools.js";
 import { buildLipMcpServer, type Workspace } from "../../packages/mcp/src/tools.js";
 import { KEY, PHONE_ID, referenceOf, startGuestWorkspace, type GuestWorkspace } from "../guest-workspace.js";
@@ -285,7 +285,7 @@ describe("lip_check_receipt_claim unit behavior", () => {
       opts()
     );
     expect(reversedOut).toContain("Verdict: NEEDS VERIFICATION");
-    expect(reversedOut).toContain("reversed/adjusted");
+    expect(reversedOut).toContain("zero-amount, reversed, or adjusted");
     expect(reversedOut).toContain("net delta 0 points");
   });
 
@@ -812,6 +812,148 @@ describe("lip_check_receipt_claim unit behavior", () => {
     );
     expect(dateOnlyEast).toContain("Verdict: NEEDS VERIFICATION");
     expect(dateOnlyEast).toContain("east of UTC");
+
+    // Date-only on the old boundary (2026-05-16 checked at 2026-06-15T12:00Z): still within 30d in UTC-12..UTC+14
+    const dateOnlyOldBoundary = checkReceiptClaim(
+      baseSnapshot({ generated_at: "2026-06-15T12:00:00.000Z" }),
+      {
+        order_id: "rcpt-date-old-edge",
+        eligible_spend_minor_units: 1000,
+        channel: "counter",
+        occurred_at: "2026-05-16"
+      },
+      opts()
+    );
+    expect(dateOnlyOldBoundary).toContain("Verdict: NEEDS VERIFICATION");
+    expect(dateOnlyOldBoundary).toContain("UTC-12");
+
+    // Date-only unambiguously older than 30 days even at end of day in UTC-12
+    const dateOnlyTooOld = checkReceiptClaim(
+      baseSnapshot({ generated_at: "2026-06-15T12:00:00.000Z" }),
+      {
+        order_id: "rcpt-date-too-old",
+        eligible_spend_minor_units: 1000,
+        channel: "counter",
+        occurred_at: "2026-05-14"
+      },
+      opts()
+    );
+    expect(dateOnlyTooOld).toContain("Verdict: REJECTED (claim_too_old)");
+  });
+
+  it("matches manual credit references symmetrically across separators and repeated # prefixes", () => {
+    const snap = baseSnapshot({
+      ledger: [
+        {
+          entry_id: "ent-sym-1",
+          member_id: "maya-chen",
+          operation: "manual",
+          amount: 100,
+          unit: "points",
+          occurred_at: isoOffset(-1 * DAY),
+          reason: "Manual credit for RCPT1001"
+        },
+        {
+          entry_id: "ent-sym-2",
+          member_id: "maya-chen",
+          operation: "manual",
+          amount: 100,
+          unit: "points",
+          occurred_at: isoOffset(-1 * DAY),
+          reason: "Manual credit for #RCPT-2002"
+        },
+        {
+          entry_id: "ent-sym-3",
+          member_id: "maya-chen",
+          operation: "manual",
+          amount: 100,
+          unit: "points",
+          occurred_at: isoOffset(-1 * DAY),
+          reason: "Manual credit for order 12"
+        }
+      ]
+    });
+
+    const dashToCompact = checkReceiptClaim(
+      snap,
+      { order_id: "rcpt-1001", eligible_spend_minor_units: 1000, channel: "counter", occurred_at: isoOffset(-1 * DAY) },
+      opts()
+    );
+    expect(dashToCompact).toContain("Verdict: NEEDS VERIFICATION");
+    expect(dashToCompact).toContain("ent-sym-1");
+
+    const compactToHashDash = checkReceiptClaim(
+      snap,
+      { order_id: "rcpt2002", eligible_spend_minor_units: 1000, channel: "counter", occurred_at: isoOffset(-1 * DAY) },
+      opts()
+    );
+    expect(compactToHashDash).toContain("Verdict: NEEDS VERIFICATION");
+    expect(compactToHashDash).toContain("ent-sym-2");
+
+    const doubleHashToPlain = checkReceiptClaim(
+      snap,
+      { order_id: "##12", eligible_spend_minor_units: 1000, channel: "counter", occurred_at: isoOffset(-1 * DAY) },
+      opts()
+    );
+    expect(doubleHashToPlain).toContain("Verdict: NEEDS VERIFICATION");
+    expect(doubleHashToPlain).toContain("ent-sym-3");
+  });
+
+  it("describes zero-amount accruals accurately", () => {
+    const snap = baseSnapshot({
+      ledger: [
+        {
+          entry_id: "ent-zero-1",
+          member_id: "maya-chen",
+          operation: "accrual",
+          amount: 0,
+          unit: "points",
+          occurred_at: isoOffset(-1 * DAY),
+          order_id: "ord-zero"
+        }
+      ]
+    });
+    const out = checkReceiptClaim(
+      snap,
+      { order_id: "ord-zero", eligible_spend_minor_units: 1000, channel: "counter", occurred_at: isoOffset(-1 * DAY) },
+      opts()
+    );
+    expect(out).toContain("Verdict: NEEDS VERIFICATION");
+    expect(out).toContain("zero-amount, reversed, or adjusted");
+  });
+
+  it("expands each reservation_id bucket at most once during order-chain BFS", () => {
+    const snap = baseSnapshot({
+      reservations: [
+        {
+          reservation_id: "res-shared",
+          redemption_id: "red-shared",
+          member_id: "maya-chen",
+          reward_id: "free-drip",
+          order_id: "ord-shared",
+          status: "reserved",
+          cost: { amount: 100, unit: "points" },
+          created_at: isoOffset(-1 * DAY),
+          expires_at: isoOffset(1 * DAY)
+        }
+      ],
+      ledger: Array.from({ length: 5 }, (_, i) => ({
+        entry_id: `ent-shared-${i}`,
+        member_id: "maya-chen",
+        operation: "adjustment",
+        amount: 10,
+        unit: "points",
+        occurred_at: isoOffset(-1 * DAY + i * 1000),
+        reservation_id: "res-shared",
+        ...(i === 0 ? { order_id: "ord-shared" } : {})
+      }))
+    });
+    const index = buildActivityIndex(snap);
+    const spy = vi.spyOn(index.entriesByReservation, "get");
+    const result = collectOrderActivity(index, "ord-shared");
+    expect(result.entries).toHaveLength(5);
+    expect(result.reservations).toHaveLength(1);
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });
 

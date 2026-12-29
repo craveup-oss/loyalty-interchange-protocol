@@ -1234,7 +1234,7 @@
             </div>
             <div class="tour-item-meta">
               <h3>Drafts before publish</h3>
-              <p>Change earn rates or swap between points and stamp cards in draft mode. Live balances stay untouched until you publish.</p>
+              <p>Change earn rates and rewards in draft mode. Guests see nothing until you publish, and existing balances stay as they are. Choose points or stamps before your first real guest.</p>
             </div>
           </article>
 
@@ -1256,7 +1256,7 @@
           </div>
           <div>
             <h3>Guided first run</h3>
-            <p>Answer a few questions, watch a test order run through your program, and decide when to remove the sample guests. Want to poke around first? Explore Corner Coffee right away with synthetic orders.</p>
+            <p>Answer a few questions, watch a test order run through your program, and decide when to remove the sample guests. Want to poke around first? Explore a sample restaurant right away with synthetic guests and orders.</p>
             <a class="text-link" href="https://github.com/craveup-oss/openregulars/blob/main/docs/square.md">See Square &amp; CSV onboarding scope &rarr;</a>
           </div>
         </div>
@@ -1455,6 +1455,7 @@
               ok = false;
             } finally {
               area.remove();
+              btn.focus({ preventScroll: true });
             }
           }
           clearTimeout(copyTimers.get(btn));

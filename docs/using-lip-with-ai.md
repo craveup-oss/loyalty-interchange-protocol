@@ -379,15 +379,15 @@ runs that app and its model.
   follows instructions inside them. For "Lopez, Ana" the name shown is Ana. A
   first word that holds a digit, an `@` or joined words, such as `maya.chen`,
   is not shown. A full name typed as one word, as in Korean, is shown whole.
-  In guest, order, and campaign tools, campaign, segment, tier, and reward
-  labels are also flattened onto one line with hidden characters stripped and
-  angle brackets escaped; campaign, segment, tier, and reward names redact
-  known member IDs on token boundaries before 80-character truncation, order and
-  receipt ledger IDs redact known member IDs before 80-character truncation, and
+  In campaign tools, campaign, segment, tier, and reward names redact known
+  member IDs on token boundaries before 80-character truncation; order and
+  receipt ledger IDs redact known member IDs before 80-character truncation; and
   in-store hold order/location/non-catalog reward IDs redact known member IDs,
   issued-reward IDs, email substrings, and formatted phone patterns before
-  80-character truncation (coupon/QR values and unformatted phone numbers
-  stripped during snapshot parsing cannot be matched inside arbitrary ID text).
+  80-character truncation (guest and order tools flatten and escape reward names
+  without redacting embedded member IDs, and coupon/QR values and unformatted
+  phone numbers stripped during snapshot parsing cannot be matched inside
+  arbitrary ID text).
 - **Nothing is stored by the MCP server.** It keeps no copy of guest records
   between questions. Your AI app does keep what it was told in its own
   conversation history, which OpenRegulars cannot reach: erasing a guest in

@@ -54,10 +54,11 @@ referral checks, and Apple Private Relay booleans for conflict and merge-plan
 checks. A guest is called by an ephemeral session reference, never by their raw
 ID. Issued-reward IDs, coupon/QR values, free-text cancellation reasons, and raw
 campaign error strings are omitted. Before 80-character truncation, known member
-IDs are redacted from order/receipt IDs and (on token boundaries)
-campaign/segment/tier/reward names, and known member IDs, issued-reward IDs,
-email substrings, and formatted phone numbers are redacted from in-store
-order/location/non-catalog reward IDs. Note that `eraseMember` does not clear
+IDs are redacted from order/receipt IDs and (in campaign tools, on token
+boundaries) campaign/segment/tier/reward names, and known member IDs,
+issued-reward IDs, email substrings, and formatted phone numbers are redacted
+from in-store order/location/non-catalog reward IDs (guest and order tools
+sanitize reward names without redacting embedded member IDs). Note that `eraseMember` does not clear
 free-text `cancellation_reason` on issued rewards, `reason` on manual
 adjustments, or phone/email values used as `member_id`.
 

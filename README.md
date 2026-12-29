@@ -14,7 +14,7 @@
 
 <p align="center">
   Open-source points, stamp cards, guest records, rewards, and an exact checkout ledger on your own server.<br />
-  No vendor account required, no per-location fees, and every write is guarded against retries and refunds.
+  No vendor account required, no per-location fees. Checkout writes are safe to retry with the same key, and refunds post linked adjustments.
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
   <img src="docs/images/readme/hero.png" alt="OpenRegulars Admin showing regulars close to a reward, guests gone quiet, and weekly return visits" width="960" />
 </p>
 
-<p align="center"><sub>Real product screenshots with sample Corner Coffee data. The built-in local demo loads a separate sample restaurant with synthetic guests and orders.</sub></p>
+<p align="center"><sub>Hero screenshot shows sample Corner Coffee data. Other screenshots show the built-in sample restaurant or demo wallet; the local demo loads synthetic guests and orders.</sub></p>
 
 ## Quickstart
 
@@ -93,7 +93,7 @@ Edit earn rates and rewards in draft mode. Guests see nothing until you publish,
 
 ### Know Your Regulars
 
-See guests one visit from a reward, regulars gone quiet for 21 days, and unused rewards. Open any guest for visit history, stamp progress, and marketing consent.
+See guests one visit from a reward, regulars (3+ visits) gone quiet for 21 days, and unused rewards. Open any guest for visit history, stamp progress, and marketing consent.
 
 [Admin guide &rarr;](https://loyalty-interchange.mintlify.app/guides/reference-platform)
 
@@ -107,7 +107,7 @@ See guests one visit from a reward, regulars gone quiet for 21 days, and unused 
 
 ### Consent-Aware Outreach
 
-Pick a group, edit the message yourself, and open it in your own email client or copy the opted-in addresses. OpenRegulars never emails guests automatically.
+Pick a group, edit the message yourself, and open it in your own email client or copy the opted-in addresses. There is no built-in email or SMS sender; operators can queue segment messages to a webhook connector they configure.
 
 [Engagement docs &rarr;](docs/engagement.md)
 
@@ -182,12 +182,12 @@ OpenRegulars ships an official MCP server (`@loyalty-interchange/mcp`) for both 
 | --- | --- | --- |
 | "Who should I reach out to this week?" | `lip_guests_worth_a_look` | Lists regulars close to a reward, gone quiet (21 days), or holding an unused reward, with marketing consent status |
 | "How is Maya doing?" | `lip_guest` | Shows visit history, reward progress, and consent for one guest |
-| "Was this week better than last?" | `lip_week_summary` | Returns 8-week first vs. return visit counts only (no guest details) |
+| "Was this week better than last?" | `lip_week_summary` | Compares the last 7 days with the prior 7, plus 8-week first vs. return visits and attention-group totals (no guest details) |
 | "What's live right now?" | `lip_workspace_status` | Shows active rules, guest count, and any unpublished draft |
-| "What if we did buy 10, get 1 free?" | `lip_preview_program` | Simulates the rule without saving anything |
-| "Save that as a draft" | `lip_draft_program` | Saves an unpublished draft for human review in Admin (hidden when `LIP_MCP_READ_ONLY=true`) |
+| "What if we did buy 10, get 1 free?" | `lip_preview_program` | Simulates the rule without saving anything (requires `operator` key) |
+| "Save that as a draft" | `lip_draft_program` | Replaces the whole program with one earning rule and one reward as an unpublished draft (requires `operator` key; hidden when `LIP_MCP_READ_ONLY=true`). Edit multi-reward or tiered programs in Admin Configure |
 
-Guest contact details (email, phone, full name, birth date) are **off by default** and guests are identified by ephemeral session references instead of raw IDs. Give the assistant a `viewer` key for read-only questions. See [Using OpenRegulars with AI](docs/using-lip-with-ai.md) for setup, security boundaries, and the full list of spec/SDK tools (`llms.txt`, schema validation, checkout checklists, TypeScript snippets).
+First names, visit dates, earnings, reward progress, and marketing answers go to your AI app and its provider. Last names, email addresses, phone numbers, birth dates, and raw guest IDs are held back by default, and guests are addressed by ephemeral session references. Use a `viewer` key for guest and status questions. `lip_preview_program` and `lip_draft_program` require a tenant-wide `operator` key (which has broader server permissions); `LIP_MCP_READ_ONLY` only hides write tools without narrowing the key itself. See [Using OpenRegulars with AI](docs/using-lip-with-ai.md) for setup, key scope, and the full list of spec/SDK tools.
 
 ## Also Included
 
@@ -199,11 +199,11 @@ Guest contact details (email, phone, full name, birth date) are **off by default
 - **[CLI](docs/running-lip.md):** `serve`, `doctor`, `test`, and `validate` from the terminal.
 - **[Open protocol](spec/README.md):** portable checkout contract with black-box conformance tests.
 
-## Honest Boundaries (Pre-1.0)
+## Limits (pre-1.0)
 
 OpenRegulars is built for restaurants, ordering platforms, and agencies with a developer or technical owner to wire it to a POS or ordering flow.
 
-- **Not a turnkey marketing SaaS:** it does not send bulk email or SMS to guests. Connecting Gmail in Settings currently supports a self-addressed test email only, and AI provider settings currently support connection tests and sample drafts (guest drafting is not wired into Admin yet).
+- **Not a turnkey marketing SaaS:** there is no built-in email or SMS delivery. Operators can queue segment messages to a webhook connector they configure. Connecting Gmail in Settings currently supports a self-addressed test email only, and AI provider settings currently support connection tests and sample drafts (guest drafting is not wired into Admin yet).
 - **Pre-1.0 software:** tests verify the supplied implementation and fixtures, not third-party production SLOs. Community support via GitHub.
 - **Former name:** previously called Loyalty Interchange Protocol. npm packages (`@loyalty-interchange/*`), `lip` CLI, and `/lip/v1` routes keep those names for compatibility.
 
@@ -215,7 +215,7 @@ OpenRegulars is built for restaurants, ordering platforms, and agencies with a d
 - **Bugs:** [Open an issue](https://github.com/craveup-oss/openregulars/issues)
 - **Design partners:** [Bring one real ordering or refund edge](docs/design-partners.md)
 - **Security:** Report privately via [SECURITY.md](SECURITY.md)
-- **Privacy:** [Telemetry](docs/telemetry.md) is off by default. The landing page makes one disclosed unauthenticated request to GitHub for the star badge. The daily update check is optional and sends nothing about your install.
+- **Privacy:** [Telemetry](docs/telemetry.md) is off by default. The landing page makes one disclosed unauthenticated request to GitHub for the star badge. The daily update check is **on by default**, can be turned off in Settings &gt; About or with `LIP_UPDATE_CHECK=false`, sends no install details, and exposes the server's IP address to GitHub.
 
 ## Developing & License
 

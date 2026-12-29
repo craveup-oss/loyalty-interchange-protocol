@@ -3,183 +3,1311 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Open-source restaurant loyalty platform | OpenRegulars</title>
-  <meta name="description" content="Self-host restaurant loyalty with a marketer workspace, guest wallet, customer data API, campaigns, Square adapter, and an open checkout protocol." />
+  <title>OpenRegulars — Open-source restaurant loyalty you own</title>
+  <meta name="description" content="Self-host restaurant loyalty with points, stamp cards, guest records, rewards, email drafts, a guest wallet, and an exact checkout ledger. Apache-2.0, Node 22+." />
   <meta name="posthog-key" content="" />
   <meta name="posthog-host" content="https://us.i.posthog.com" />
   <meta name="robots" content="index,follow,max-image-preview:large" />
   <link rel="canonical" href="https://craveup-oss.github.io/openregulars/" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="The open-source loyalty platform for restaurant technology teams" />
-  <meta property="og:description" content="Own the marketer workflow, guest wallet, customer data, campaigns, and checkout lifecycle in one Apache-2.0 stack." />
+  <meta property="og:title" content="OpenRegulars — The open-source loyalty platform you own" />
+  <meta property="og:description" content="Points, stamp cards, guest records, rewards, and email drafts on your own server. No vendor account, no per-location fees." />
   <meta property="og:url" content="https://craveup-oss.github.io/openregulars/" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="theme-color" content="#08110b" />
+  <meta property="og:image" content="https://craveup-oss.github.io/openregulars/assets/images/hero-og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="750" />
+  <meta property="og:image:alt" content="OpenRegulars Admin dashboard showing regulars one visit from a reward and weekly return visits" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="OpenRegulars — Open-source restaurant loyalty you own" />
+  <meta name="twitter:description" content="Self-host restaurant loyalty with points, stamp cards, rewards, email drafts, and an exact checkout ledger." />
+  <meta name="twitter:image" content="https://craveup-oss.github.io/openregulars/assets/images/hero-og.png" />
+  <meta name="theme-color" content="#f3f1ea" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#151816" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4a38'/%3E%3Cg transform='translate(7 7) scale(0.75)' fill='none' stroke='%23fff' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7'/%3E%3Cpath d='M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8'/%3E%3Cpath d='M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4'/%3E%3Cpath d='M2 7h20'/%3E%3Cpath d='M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7'/%3E%3C/g%3E%3C/svg%3E" />
+  <link rel="preload" href="./assets/fonts/newsreader-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="./assets/fonts/geist-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="./assets/images/hero.webp" as="image" type="image/webp" />
+  <script>
+    (() => {
+      try {
+        const stored = localStorage.getItem("or-theme");
+        const dark = stored === "dark" || (!stored && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      } catch {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "OpenRegulars",
-    "applicationCategory": "DeveloperApplication",
+    "applicationCategory": "BusinessApplication",
     "operatingSystem": "Linux, macOS, Windows",
     "url": "https://craveup-oss.github.io/openregulars/",
     "downloadUrl": "https://www.npmjs.com/org/loyalty-interchange",
     "codeRepository": "https://github.com/craveup-oss/openregulars",
     "license": "https://www.apache.org/licenses/LICENSE-2.0",
     "softwareVersion": "0.4.1",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
     "description": "Open-source restaurant loyalty platform with a marketer workspace, guest wallet BFF, customer data API, campaigns, adapters, and a vendor-neutral transaction protocol."
   }
   </script>
   <style>
-    :root {
-      --bg: #08110b; --surface: #0e1811; --surface-2: #132018;
-      --border: #223327; --text: #ecf6ee; --dim: #a2b5a6;
-      --green: #52e184; --green-deep: #168a42; --amber: #f4c95d;
-      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    @font-face {
+      font-family: "Newsreader";
+      font-style: normal;
+      font-weight: 200 800;
+      font-display: swap;
+      src: url("./assets/fonts/newsreader-normal.woff2") format("woff2");
     }
-    * { box-sizing: border-box; }
+    @font-face {
+      font-family: "Newsreader";
+      font-style: italic;
+      font-weight: 200 800;
+      font-display: swap;
+      src: url("./assets/fonts/newsreader-italic.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Geist";
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+      src: url("./assets/fonts/geist-normal.woff2") format("woff2");
+    }
+
+    :root {
+      --paper: #f3f1ea;
+      --paper-nav: rgba(243, 241, 234, 0.86);
+      --surface: #faf9f5;
+      --card: #ffffff;
+      --canvas: #e9e6dc;
+      --ink: #181c19;
+      --ink-2: #363d37;
+      --muted: #5d635d;
+      --line: rgba(24, 28, 25, 0.11);
+      --line-strong: rgba(24, 28, 25, 0.21);
+      --accent: #1d4a38;
+      --accent-hover: #143628;
+      --accent-ink: #ffffff;
+      --accent-soft: #e0ece4;
+      --amber: #8a5308;
+      --amber-soft: #f9eed4;
+      --amber-border: rgba(180, 114, 15, 0.28);
+      --band: #16241d;
+      --band-surface: #1d2e25;
+      --band-ink: #f3f2ec;
+      --band-muted: #b0beb5;
+      --band-line: rgba(243, 242, 236, 0.13);
+      --band-accent: #8ad6a9;
+      --code-bg: #16211b;
+      --code-bar: #121b16;
+      --code-ink: #d9e6dd;
+      --code-muted: #93a79a;
+      --code-line: rgba(217, 230, 221, 0.13);
+      --shadow-sm: 0 1px 2px rgba(24, 28, 25, 0.05), 0 4px 12px rgba(24, 28, 25, 0.04);
+      --shadow-frame: 0 24px 64px -20px rgba(20, 32, 25, 0.22), 0 2px 10px rgba(20, 32, 25, 0.07);
+      --shadow-shot: 0 14px 36px -16px rgba(20, 32, 25, 0.18), 0 1px 4px rgba(20, 32, 25, 0.06);
+      --serif: "Newsreader", Georgia, "Times New Roman", serif;
+      --sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+      --grain-opacity: 0.03;
+      color-scheme: light;
+    }
+
+    html[data-theme="dark"] {
+      --paper: #151816;
+      --paper-nav: rgba(21, 24, 22, 0.86);
+      --surface: #1b1f1c;
+      --card: #212622;
+      --canvas: #101311;
+      --ink: #eeede7;
+      --ink-2: #d2d6cf;
+      --muted: #9ba39c;
+      --line: rgba(238, 237, 231, 0.11);
+      --line-strong: rgba(238, 237, 231, 0.21);
+      --accent: #74c996;
+      --accent-hover: #91d9ae;
+      --accent-ink: #102016;
+      --accent-soft: rgba(116, 201, 150, 0.14);
+      --amber: #f0c26c;
+      --amber-soft: rgba(240, 194, 108, 0.12);
+      --amber-border: rgba(240, 194, 108, 0.28);
+      --band: #0d1410;
+      --band-surface: #152019;
+      --band-ink: #f1f0ea;
+      --band-muted: #9fb0a5;
+      --band-line: rgba(241, 240, 234, 0.12);
+      --band-accent: #8ad6a9;
+      --code-bg: #0f1512;
+      --code-bar: #0b100d;
+      --code-ink: #d9e6dd;
+      --code-muted: #8ea194;
+      --code-line: rgba(217, 230, 221, 0.12);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+      --shadow-frame: 0 28px 72px -18px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.06);
+      --shadow-shot: 0 16px 40px -16px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
+      --grain-opacity: 0.04;
+      color-scheme: dark;
+    }
+    html[data-theme="dark"] .window-frame img,
+    html[data-theme="dark"] .shot img {
+      filter: brightness(0.92) contrast(1.02);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
-    body { margin: 0; overflow-x: hidden; background: var(--bg); color: var(--text); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+    body {
+      margin: 0;
+      overflow-x: hidden;
+      background: var(--paper);
+      color: var(--ink);
+      font: 400 16px/1.6 var(--sans);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      position: relative;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      pointer-events: none;
+      opacity: var(--grain-opacity);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
     a { color: inherit; }
-    .container { width: min(1120px, calc(100% - 40px)); margin-inline: auto; }
-    .skip { position: absolute; left: 12px; top: -80px; z-index: 10; background: var(--text); color: var(--bg); padding: 8px 12px; border-radius: 8px; }
-    .skip:focus { top: 12px; }
-    nav { display: flex; align-items: center; justify-content: space-between; min-height: 72px; gap: 20px; }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; text-decoration: none; }
-    .mark { width: 30px; height: 30px; }
-    .nav-links { display: flex; align-items: center; gap: 20px; font-size: 14px; color: var(--dim); }
-    .nav-links a { text-decoration: none; }
-    .nav-links a:hover { color: var(--text); }
-    .hero { position: relative; overflow: clip; padding: 96px 0 76px; text-align: center; }
-    .hero::before { content: ""; position: absolute; z-index: -1; inset: -160px -20vw auto; height: 600px; background: radial-gradient(ellipse at center, rgba(55, 207, 103, .15), transparent 65%); }
-    .eyebrow { display: inline-flex; gap: 8px; align-items: center; padding: 5px 13px; border: 1px solid var(--border); border-radius: 999px; color: var(--green); background: rgba(82, 225, 132, .05); font-size: 13px; }
-    h1 { max-width: 900px; margin: 24px auto 20px; font-size: clamp(42px, 7vw, 72px); line-height: 1.03; letter-spacing: -.045em; }
-    h1 span { color: var(--green); }
-    .lead { max-width: 720px; margin: 0 auto; color: var(--dim); font-size: clamp(17px, 2.5vw, 20px); }
-    .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 32px; }
-    .button { display: inline-flex; min-width: 0; max-width: 100%; min-height: 46px; align-items: center; justify-content: center; padding: 10px 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); text-align: center; text-decoration: none; overflow-wrap: anywhere; font-weight: 700; cursor: pointer; }
-    .button.primary { border-color: #1eae56; background: var(--green-deep); box-shadow: 0 10px 35px rgba(22, 138, 66, .25); }
-    .button:hover { transform: translateY(-1px); }
-    .proof { margin: 44px auto 0; display: grid; grid-template-columns: repeat(3, 1fr); max-width: 780px; border: 1px solid var(--border); border-radius: 14px; background: rgba(14, 24, 17, .76); text-align: left; }
-    .proof div { padding: 18px; min-width: 0; }
-    .proof div + div { border-left: 1px solid var(--border); }
-    .proof strong { display: block; font-size: 14px; }
-    .proof span { color: var(--dim); font-size: 13px; }
-    section { padding: 76px 0; }
-    .section-head { max-width: 720px; margin-bottom: 34px; }
+    img { display: block; max-width: 100%; height: auto; }
+    button { font: inherit; color: inherit; }
+    code, pre { font-family: var(--mono); }
+    pre {
+      margin: 0;
+      max-width: 100%;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .container { width: min(1140px, calc(100% - 48px)); margin-inline: auto; }
+    .container-narrow { width: min(860px, calc(100% - 48px)); margin-inline: auto; }
+
+    .skip {
+      position: absolute;
+      left: 16px;
+      top: -80px;
+      z-index: 200;
+      background: var(--ink);
+      color: var(--paper);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 14px;
+      text-decoration: none;
+    }
+    .skip:focus { top: 16px; }
+
+    /* Navigation */
+    .nav-wrap {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--paper-nav);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      min-height: 64px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 15px;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+    }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: #1d4a38;
+      display: grid;
+      place-items: center;
+      color: #fff;
+      flex: 0 0 auto;
+    }
+    .brand-mark svg { width: 16px; height: 16px; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .nav-links a {
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+    .nav-links a:hover { color: var(--ink); }
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .icon-btn:hover {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--line-strong);
+    }
+    .icon-btn svg { width: 16px; height: 16px; }
+    .icon-sun { display: none; }
+    html[data-theme="dark"] .icon-sun { display: block; }
+    html[data-theme="dark"] .icon-moon { display: none; }
+
+    .gh-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .gh-link:hover { border-color: var(--line-strong); background: var(--card); }
+    .gh-link svg { width: 15px; height: 15px; flex: 0 0 auto; }
+    .gh-stars {
+      padding-left: 7px;
+      border-left: 1px solid var(--line);
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      display: none;
+    }
+    .gh-stars.loaded { display: inline; }
+
+    /* Buttons */
+    .button {
+      display: inline-flex;
+      min-width: 0;
+      max-width: 100%;
+      min-height: 44px;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 20px;
+      border: 1px solid var(--line-strong);
+      border-radius: 9px;
+      background: var(--card);
+      color: var(--ink);
+      text-align: center;
+      text-decoration: none;
+      overflow-wrap: anywhere;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .button:hover { transform: translateY(-1px); border-color: var(--muted); }
+    .button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .button.primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+    .button.ghost {
+      background: transparent;
+      box-shadow: none;
+    }
+
+    /* Typography helpers */
+    .eyebrow {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin: 0 0 14px;
+    }
+    h1, h2, h3 {
+      margin: 0;
+      font-weight: 400;
+      letter-spacing: -0.025em;
+    }
+    h1 {
+      font-family: var(--serif);
+      font-size: clamp(44px, 6.2vw, 76px);
+      line-height: 1.03;
+      letter-spacing: -0.03em;
+      text-wrap: balance;
+    }
+    h1 em, h2 em { font-style: italic; color: var(--accent); }
+    h2 {
+      font-family: var(--serif);
+      font-size: clamp(32px, 4.4vw, 50px);
+      line-height: 1.08;
+      text-wrap: balance;
+    }
+    h3 {
+      font-family: var(--sans);
+      font-weight: 600;
+      font-size: 17px;
+      letter-spacing: -0.015em;
+      line-height: 1.3;
+    }
+
+    /* Hero */
+    .hero {
+      position: relative;
+      overflow: clip;
+      padding: 72px 0 88px;
+      text-align: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink-2);
+      font-size: 12.5px;
+      font-weight: 500;
+      margin-bottom: 26px;
+      text-decoration: none;
+    }
+    .pill-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+    .hero h1 { max-width: 920px; margin-inline: auto; }
+    .lead {
+      max-width: 620px;
+      margin: 22px auto 0;
+      color: var(--muted);
+      font-size: clamp(16.5px, 2vw, 19px);
+      line-height: 1.58;
+      text-wrap: balance;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 32px;
+    }
+    .hero-note {
+      margin: 16px auto 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Browser / App window frame */
+    .hero-stage {
+      margin: 56px auto 0;
+      max-width: 1040px;
+      text-align: left;
+    }
+    .window-frame {
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      overflow: hidden;
+      box-shadow: var(--shadow-frame);
+    }
+    .window-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      height: 36px;
+      padding: 0 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .window-dots { display: flex; gap: 6px; flex: 0 0 auto; }
+    .window-dots i {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--line-strong);
+      display: block;
+    }
+    .window-url {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .window-frame img { width: 100%; height: auto; display: block; }
+    .stage-caption {
+      margin: 14px 0 0;
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Sections */
+    section { padding: 88px 0; }
+    .section-border { border-top: 1px solid var(--line); }
+    .section-head { max-width: 680px; margin-bottom: 48px; }
     .section-head.center { margin-inline: auto; text-align: center; }
-    h2 { margin: 0 0 12px; font-size: clamp(30px, 5vw, 45px); line-height: 1.12; letter-spacing: -.03em; }
-    .section-head p { margin: 0; color: var(--dim); }
-    .walkthrough { border: 1px solid var(--border); border-radius: 18px; background: var(--surface); overflow: hidden; }
-    .walk-top { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-width: 0; }
-    .steps { padding: 18px; border-right: 1px solid var(--border); }
-    .step { width: 100%; display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: center; padding: 10px; border: 0; border-radius: 9px; background: transparent; color: var(--dim); text-align: left; cursor: pointer; }
+    .section-head p {
+      margin: 14px 0 0;
+      color: var(--muted);
+      font-size: 17px;
+      line-height: 1.58;
+    }
+
+    /* How it works */
+    .how-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 28px;
+    }
+    .how-step {
+      min-width: 0;
+      padding-top: 18px;
+      border-top: 1px solid var(--line-strong);
+    }
+    .how-num {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--accent);
+      margin-bottom: 14px;
+      display: block;
+    }
+    .how-step h3 { margin-bottom: 8px; }
+    .how-step p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14.5px;
+      line-height: 1.58;
+    }
+    .how-step code {
+      font-size: 12.5px;
+      background: var(--canvas);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--ink);
+    }
+
+    /* Contrast band */
+    .band {
+      background: var(--band);
+      color: var(--band-ink);
+      padding: 96px 0;
+      position: relative;
+      overflow: clip;
+    }
+    .band .eyebrow { color: var(--band-accent); }
+    .band h2 { max-width: 720px; color: var(--band-ink); }
+    .band h2 em { color: var(--band-accent); }
+    .band-lead {
+      max-width: 620px;
+      margin: 18px 0 0;
+      color: var(--band-muted);
+      font-size: 17.5px;
+      line-height: 1.6;
+    }
+    .band-grid {
+      margin-top: 52px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+    }
+    .band-card {
+      min-width: 0;
+      padding: 26px;
+      border-radius: 12px;
+      border: 1px solid var(--band-line);
+      background: var(--band-surface);
+    }
+    .band-card h3 { color: var(--band-ink); margin-bottom: 10px; font-size: 16px; }
+    .band-card p { margin: 0; color: var(--band-muted); font-size: 14.5px; line-height: 1.6; }
+    .band-card code {
+      font-size: 12.5px;
+      color: var(--band-accent);
+      background: rgba(138, 214, 169, 0.1);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    /* Product Tour */
+    .tour-feature {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
+      gap: 40px;
+      align-items: center;
+      margin-bottom: 48px;
+    }
+    .shot {
+      min-width: 0;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      overflow: hidden;
+      background: var(--card);
+      box-shadow: var(--shadow-shot);
+    }
+    .shot img { width: 100%; height: auto; }
+    .tour-copy { min-width: 0; }
+    .tour-copy small {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+    .tour-copy h3 {
+      font-family: var(--serif);
+      font-weight: 400;
+      font-size: clamp(26px, 3vw, 34px);
+      line-height: 1.15;
+      margin-bottom: 12px;
+    }
+    .tour-copy p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15.5px;
+      line-height: 1.6;
+    }
+    .text-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 16px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+    .tour-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 28px;
+    }
+    .tour-item { min-width: 0; }
+    .tour-item-meta { padding: 18px 2px 0; }
+    .tour-item-meta h3 { font-size: 17px; margin-bottom: 6px; }
+    .tour-item-meta p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.56; }
+    .tour-item-meta .text-link { margin-top: 10px; font-size: 13.5px; }
+
+    .setup-strip {
+      margin-top: 48px;
+      display: grid;
+      grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+      gap: 36px;
+      align-items: center;
+      padding: 28px;
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .setup-strip .shot { box-shadow: var(--shadow-sm); }
+    .setup-strip h3 {
+      font-family: var(--serif);
+      font-weight: 400;
+      font-size: 26px;
+      line-height: 1.18;
+      margin-bottom: 10px;
+    }
+    .setup-strip p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
+
+    /* Ownership & Privacy */
+    .ownership-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--line);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .ownership-cell {
+      min-width: 0;
+      background: var(--surface);
+      padding: 30px 32px;
+    }
+    .ownership-cell h3 { margin-bottom: 8px; }
+    .ownership-cell p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
+    .ownership-cell a {
+      display: inline-block;
+      margin-top: 12px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .ownership-cell a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+    /* Install */
+    .install-panel {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+    .install-row {
+      display: grid;
+      grid-template-columns: 120px minmax(0, 1fr) auto;
+      gap: 16px;
+      align-items: center;
+      padding: 18px 22px;
+    }
+    .install-row + .install-row { border-top: 1px solid var(--line); }
+    .install-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .install-cmd {
+      min-width: 0;
+      font-family: var(--mono);
+      font-size: 13.5px;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+    .copy-btn {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink-2);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+    }
+    .copy-btn:hover { border-color: var(--line-strong); color: var(--ink); background: var(--canvas); }
+    .copy-btn.copied {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .install-foot {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-top: 16px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .install-foot a {
+      color: var(--accent);
+      font-weight: 500;
+      text-decoration: none;
+    }
+    .install-foot a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+    /* Walkthrough */
+    .walkthrough {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--card);
+      overflow: hidden;
+      box-shadow: var(--shadow-shot);
+    }
+    .walk-top {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+      min-width: 0;
+    }
+    .steps {
+      padding: 16px;
+      border-right: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .step {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 26px minmax(0, 1fr);
+      gap: 10px;
+      align-items: center;
+      padding: 10px 11px;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--muted);
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
     .step + .step { margin-top: 4px; }
-    .step:hover, .step.active { background: var(--surface-2); color: var(--text); }
-    .step.done .step-number { background: var(--green-deep); color: white; }
-    .step-number { width: 26px; height: 26px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 50%; font: 12px var(--mono); }
-    .step-label strong { display: block; font-size: 13px; }
-    .step-label span { font-size: 11px; color: var(--dim); }
+    .step:hover { background: var(--canvas); color: var(--ink); }
+    .step.active {
+      background: var(--card);
+      color: var(--ink);
+      border-color: var(--line);
+      box-shadow: var(--shadow-sm);
+    }
+    .step.done .step-number {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .step-number {
+      width: 24px;
+      height: 24px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--line-strong);
+      border-radius: 50%;
+      font: 500 11.5px var(--mono);
+    }
+    .step-label { min-width: 0; }
+    .step-label strong { display: block; font-size: 13.5px; font-weight: 550; }
+    .step-label span {
+      display: block;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .simulation { min-width: 0; padding: 24px; }
-    .sim-head { display: flex; justify-content: space-between; gap: 16px; align-items: start; margin-bottom: 20px; }
-    .sim-head h3 { margin: 0 0 4px; font-size: 20px; }
-    .sim-head p { margin: 0; color: var(--dim); font-size: 14px; }
-    .balance { flex: 0 0 auto; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; font: 12px var(--mono); color: var(--green); }
-    .io-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }
-    .io { min-width: 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #09100b; }
-    .io header { display: flex; justify-content: space-between; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--border); color: var(--dim); font: 11px var(--mono); }
-    pre { margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
-    .io pre { min-height: 260px; padding: 14px; color: #cfe2d2; font: 12px/1.55 var(--mono); }
-    .effect { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-top: 12px; padding: 13px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
-    .effect strong { display: block; font-size: 13px; }
-    .effect span { color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
-    .effect .delta { color: var(--green); font: 12px var(--mono); }
-    .walk-controls { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 18px; border-top: 1px solid var(--border); background: #0b140e; }
-    .walk-controls p { margin: 0; color: var(--dim); font-size: 12px; }
-    .control-buttons { display: flex; gap: 8px; }
-    .control-buttons button { min-height: 38px; padding: 7px 13px; }
-    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-    .card { min-width: 0; padding: 22px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
-    .card h3 { margin: 8px 0; font-size: 17px; }
-    .card p { margin: 0; color: var(--dim); font-size: 14px; }
-    .card a { display: inline-block; margin-top: 14px; color: var(--green); font-size: 13px; text-decoration: none; }
-    .path-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-    .path { min-width: 0; padding: 28px; border: 1px solid var(--border); border-radius: 16px; background: linear-gradient(150deg, var(--surface-2), var(--surface)); }
-    .path small { color: var(--green); text-transform: uppercase; letter-spacing: .08em; }
-    .path h3 { margin: 8px 0; font-size: 22px; }
-    .path p { color: var(--dim); font-size: 14px; }
-    .path a { color: var(--green); font-weight: 700; text-decoration: none; }
-    .boundary { padding: 24px; border-left: 3px solid var(--amber); border-radius: 0 12px 12px 0; background: rgba(244, 201, 93, .06); color: var(--dim); }
-    .boundary strong { color: var(--text); }
-    footer { margin-top: 40px; border-top: 1px solid var(--border); }
-    footer .container { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; padding-block: 30px; color: var(--dim); font-size: 13px; }
-    footer a { margin-right: 16px; text-decoration: none; }
-    @media (max-width: 860px) {
-      .nav-links a:first-child { display: none; }
-      .proof, .grid, .path-grid { grid-template-columns: 1fr; }
-      .proof div + div { border-left: 0; border-top: 1px solid var(--border); }
+    .sim-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: flex-start;
+      margin-bottom: 18px;
+    }
+    .sim-head h3 { font-size: 19px; margin-bottom: 4px; }
+    .sim-head p { margin: 0; color: var(--muted); font-size: 14px; }
+    .balance {
+      flex: 0 0 auto;
+      padding: 6px 11px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--accent-soft);
+      font: 500 12px var(--mono);
+      color: var(--accent);
+      white-space: nowrap;
+    }
+    .io-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      min-width: 0;
+    }
+    .io {
+      min-width: 0;
+      border: 1px solid var(--code-line);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--code-bg);
+    }
+    .io header {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--code-line);
+      background: var(--code-bar);
+      color: var(--code-muted);
+      font: 500 11px var(--mono);
+    }
+    .io pre {
+      min-height: 256px;
+      max-height: 360px;
+      overflow-y: auto;
+      padding: 14px;
+      color: var(--code-ink);
+      font: 12px/1.55 var(--mono);
+    }
+    .effect {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: center;
+      margin-top: 12px;
+      padding: 13px 15px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--surface);
+    }
+    .effect strong { display: block; font-size: 13px; margin-bottom: 2px; }
+    .effect span { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+    .effect .delta {
+      color: var(--accent);
+      font: 600 12.5px var(--mono);
+      white-space: nowrap;
+    }
+    .walk-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 20px;
+      border-top: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .walk-controls p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12.5px;
+      overflow-wrap: anywhere;
+    }
+    .walk-controls code {
+      color: var(--ink);
+      font-size: 12px;
+      background: var(--canvas);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .control-buttons { display: flex; gap: 8px; flex: 0 0 auto; }
+    .control-buttons .button { min-height: 38px; padding: 7px 14px; font-size: 13.5px; }
+
+    /* Audience & Boundary */
+    .paths-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .path {
+      min-width: 0;
+      padding: 28px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--surface);
+    }
+    .path small {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+    .path h3 { font-size: 18px; margin-bottom: 8px; }
+    .path p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.58; }
+    .path .text-link { margin-top: 14px; font-size: 13.5px; }
+
+    .boundary {
+      margin-top: 24px;
+      padding: 20px 22px;
+      border: 1px solid var(--amber-border);
+      border-radius: 12px;
+      background: var(--amber-soft);
+      color: var(--ink-2);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .boundary strong { color: var(--amber); font-weight: 600; }
+
+    /* Finale */
+    .finale {
+      padding: 96px 0 88px;
+      text-align: center;
+      border-top: 1px solid var(--line);
+    }
+    .finale h2 { max-width: 620px; margin-inline: auto; }
+    .finale p {
+      max-width: 500px;
+      margin: 16px auto 0;
+      color: var(--muted);
+      font-size: 16.5px;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-block: 28px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+    .footer-links a { text-decoration: none; transition: color 0.15s ease; }
+    .footer-links a:hover { color: var(--ink); }
+
+    /* Responsive */
+    @media (max-width: 960px) {
+      .how-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .band-grid, .paths-grid { grid-template-columns: 1fr; }
+      .tour-feature { grid-template-columns: 1fr; gap: 24px; }
+      .setup-strip { grid-template-columns: 1fr; gap: 22px; }
       .walk-top { grid-template-columns: 1fr; }
-      .steps { display: flex; gap: 6px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+      .steps {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+        padding: 12px;
+      }
       .step { flex: 0 0 auto; width: auto; }
       .step-label span { display: none; }
     }
-    @media (max-width: 620px) {
-      .container { width: min(100% - 28px, 1120px); }
-      nav { min-height: 62px; }
-      .brand { font-size: 14px; }
-      .nav-links { gap: 12px; }
-      .nav-links a:nth-child(2) { display: none; }
-      .hero { padding: 70px 0 50px; }
-      h1 { font-size: clamp(36px, 10.5vw, 42px); }
-      h1 span { display: block; }
-      section { padding: 54px 0; }
+
+    @media (max-width: 720px) {
+      .container, .container-narrow { width: min(100% - 32px, 1140px); }
+      .nav-links { display: none; }
+      .hero { padding: 52px 0 60px; }
+      .hero-stage { margin-top: 40px; }
+      section { padding: 64px 0; }
+      .band { padding: 68px 0; }
+      .how-grid, .tour-grid, .ownership-grid { grid-template-columns: 1fr; }
+      .install-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+      .install-label { grid-column: 1 / -1; }
       .io-grid { grid-template-columns: minmax(0, 1fr); }
-      .io pre { min-height: 0; max-height: 280px; overflow-y: auto; }
-      .sim-head, .walk-controls { align-items: stretch; flex-direction: column; }
+      .io pre { min-height: 0; max-height: 280px; }
+      .sim-head, .walk-controls { flex-direction: column; align-items: stretch; }
       .balance { align-self: flex-start; }
       .control-buttons { width: 100%; }
       .control-buttons .button { flex: 1; }
       .effect { grid-template-columns: minmax(0, 1fr); }
+      .window-bar { height: 32px; padding: 0 10px; }
+      .window-bar-spacer { display: none; }
     }
-    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
   </style>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <div class="container">
-    <nav aria-label="Primary">
-      <a class="brand" href="./"><svg class="mark" viewBox="0 4 24 24" fill="none" aria-hidden="true"><rect y="4" width="24" height="24" rx="6" fill="#16A34A"/><path d="M7 12h7a3.5 3.5 0 0 1 0 7h-2M11 16l-3 3 3 3" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>OpenRegulars</a>
-      <div class="nav-links">
-        <a href="#walkthrough">Walkthrough</a>
-        <a href="https://loyalty-interchange.mintlify.app">Docs</a>
-        <a href="https://github.com/craveup-oss/openregulars">GitHub</a>
-      </div>
-    </nav>
+
+  <div class="nav-wrap">
+    <div class="container">
+      <nav aria-label="Primary">
+        <a class="brand" href="./">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7" />
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+              <path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4" />
+              <path d="M2 7h20" />
+              <path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7" />
+            </svg>
+          </span>
+          OpenRegulars
+        </a>
+
+        <div class="nav-links">
+          <a href="#how">How it works</a>
+          <a href="#tour">Tour</a>
+          <a href="#privacy">Ownership</a>
+          <a href="#install">Install</a>
+          <a href="#walkthrough">Walkthrough</a>
+          <a href="https://loyalty-interchange.mintlify.app">Docs</a>
+        </div>
+
+        <div class="nav-right">
+          <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle light or dark theme">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-17.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
+            </svg>
+          </button>
+          <a class="gh-link" href="https://github.com/craveup-oss/openregulars" aria-label="OpenRegulars on GitHub">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+            </svg>
+            <span>GitHub</span>
+            <span class="gh-stars" id="gh-stars"></span>
+          </a>
+        </div>
+      </nav>
+    </div>
   </div>
 
   <main id="main">
     <header class="hero">
       <div class="container">
-        <span class="eyebrow">Apache-2.0 · OpenRegulars 0.4.1 · Node 22</span>
-        <h1>The open-source loyalty platform for <span>restaurant technology teams.</span></h1>
-        <p class="lead">Own the marketer workspace, customer data, campaigns, guest wallet, and checkout lifecycle. Self-host the Apache-2.0 stack or use the open protocol inside an existing ordering platform.</p>
+        <a class="pill" href="https://github.com/craveup-oss/openregulars/releases/tag/v0.4.1">
+          <span class="pill-dot" aria-hidden="true"></span>
+          v0.4.1 &middot; Apache-2.0 &middot; Node 22+
+        </a>
+        <h1>The open-source loyalty platform <em>you actually own.</em></h1>
+        <p class="lead">Points, stamp cards, guest records, rewards, and email drafts on your own server. No vendor account required, no per-location fees, and your data leaves whenever you do.</p>
         <div class="actions">
-          <a class="button primary" href="#walkthrough" data-analytics-event="walkthrough_started">Run the lifecycle</a>
-          <a class="button" href="https://loyalty-interchange.mintlify.app/get-started/quickstart" data-analytics-event="docs_quickstart">Self-host the quickstart</a>
+          <a class="button primary" href="#install" data-analytics-event="self_host_selected">Install in 2 minutes</a>
+          <a class="button" href="#walkthrough" data-analytics-event="walkthrough_started">Try checkout walkthrough</a>
         </div>
-        <div class="proof" aria-label="Product evidence">
-          <div><strong>Marketer + guest experience</strong><span>Segments, campaigns, holdouts, attribution, branded wallet</span></div>
-          <div><strong>Restaurant transaction core</strong><span>Modifiers, split tender, offline replay, void, refund</span></div>
-          <div><strong>Deployable evidence</strong><span>Docker, Postgres, OpenAPI, SDK, fixture certification, conformance</span></div>
+        <p class="hero-note">Free under Apache-2.0. Runs on SQLite out of the box or Postgres in production.</p>
+
+        <div class="hero-stage">
+          <div class="window-frame">
+            <div class="window-bar" aria-hidden="true">
+              <div class="window-dots"><i></i><i></i><i></i></div>
+              <span class="window-url">127.0.0.1:3210/admin</span>
+              <span class="window-bar-spacer" style="width: 39px"></span>
+            </div>
+            <img src="./assets/images/hero.webp" width="1600" height="1000" alt="OpenRegulars Admin home screen showing regulars who are almost at a reward, guests who have gone quiet, and a weekly return-visit chart" fetchpriority="high" />
+          </div>
+          <p class="stage-caption">Real screenshot from OpenRegulars 0.4.1 with sample Corner Coffee data. Nothing leaves your machine.</p>
         </div>
       </div>
     </header>
 
-    <section id="walkthrough" aria-labelledby="walkthrough-title">
+    <section id="how" class="section-border">
       <div class="container">
         <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2>From empty folder to first reward in an afternoon.</h2>
+          <p>Start locally with sample guests, tune your rules in plain English, and connect your ordering system when you are ready.</p>
+        </div>
+        <div class="how-grid">
+          <div class="how-step">
+            <span class="how-num">01</span>
+            <h3>Start your own server</h3>
+            <p>Run two commands on Node 22 or start Docker Compose with Postgres. SQLite works locally with zero setup.</p>
+          </div>
+          <div class="how-step">
+            <span class="how-num">02</span>
+            <h3>Pick points or stamps</h3>
+            <p>Choose points and tiers or a simple stamp card. Changes stay as a draft until you review and publish.</p>
+          </div>
+          <div class="how-step">
+            <span class="how-num">03</span>
+            <h3>Reach regulars who drift</h3>
+            <p>Spot guests one visit from a reward or regulars gone quiet for 30 days. Draft an email from the same screen.</p>
+          </div>
+          <div class="how-step">
+            <span class="how-num">04</span>
+            <h3>Keep balances exact</h3>
+            <p>Every order, retry, hold, and refund writes an append-only ledger entry guarded by an <code>idempotency_key</code>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="band">
+      <div class="container">
+        <p class="eyebrow">Why teams build on this</p>
+        <h2>Balances stay right &mdash; even on <em>retries and refunds.</em></h2>
+        <p class="band-lead">Most loyalty tools hide checkout math behind a closed API. When a card declines or a POS retries a webhook, points vanish or double-post. OpenRegulars keeps the transaction rules explicit and inspectable.</p>
+        <div class="band-grid">
+          <div class="band-card">
+            <h3>Card fails mid-checkout</h3>
+            <p>Reserve reward points while payment runs. If authorization drops, reverse the hold automatically so the guest never loses a reward to a failed order.</p>
+          </div>
+          <div class="band-card">
+            <h3>POS sends an order twice</h3>
+            <p>Every write carries a stable <code>idempotency_key</code>. Replays return the exact original response instead of awarding points a second time.</p>
+          </div>
+          <div class="band-card">
+            <h3>Guest refunds one item</h3>
+            <p>Partial refunds append a source-linked adjustment entry that reverses only the eligible earned points. Past ledger rows are never rewritten.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <section id="tour">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Inside the app</p>
+          <h2>Real screens, ready to run.</h2>
+          <p>No mockups or stock cards. Every screen below ships in OpenRegulars 0.4.1.</p>
+        </div>
+
+        <div class="tour-feature">
+          <div class="shot">
+            <img src="./assets/images/marketing.webp" width="1600" height="1067" loading="lazy" alt="Marketer workspace showing Almost there, Gone quiet, and Reward waiting audiences alongside an editable email draft" />
+          </div>
+          <div class="tour-copy">
+            <small>Marketer workspace</small>
+            <h3>Write to the right guests without blasting everyone.</h3>
+            <p>Build consent-aware groups for regulars one visit away, guests gone quiet, and rewards waiting unused. Edit the message yourself, open it in your mail client, or connect Gmail and your own AI model to draft replies.</p>
+            <a class="text-link" href="https://github.com/craveup-oss/openregulars/blob/main/docs/platform-api.md">Explore the platform API &rarr;</a>
+          </div>
+        </div>
+
+        <div class="tour-grid">
+          <article class="tour-item">
+            <div class="shot">
+              <img src="./assets/images/members.webp" width="1600" height="1067" loading="lazy" alt="Members screen showing Maya Chen with 9 of 10 stamps toward a free coffee and marketing consent control" />
+            </div>
+            <div class="tour-item-meta">
+              <h3>Members and stamp progress</h3>
+              <p>Search by name or email, check exact stamp progress toward the next reward, and respect opt-outs with one click.</p>
+            </div>
+          </article>
+
+          <article class="tour-item">
+            <div class="shot">
+              <img src="./assets/images/ledger.webp" width="1600" height="1067" loading="lazy" alt="Immutable ledger table showing accrual, redemption, and adjustment entries linked to order references" />
+            </div>
+            <div class="tour-item-meta">
+              <h3>Audit ledger</h3>
+              <p>Every accrual, redemption, and refund adjustment links back to the source order ID. Filter by operation or search references.</p>
+              <a class="text-link" href="https://github.com/craveup-oss/openregulars/blob/main/docs/idempotency.md">Read how idempotency works &rarr;</a>
+            </div>
+          </article>
+
+          <article class="tour-item">
+            <div class="shot">
+              <img src="./assets/images/program.webp" width="1600" height="1067" loading="lazy" alt="Program builder showing published revision 1, earn rate controls, and points or stamp card templates" />
+            </div>
+            <div class="tour-item-meta">
+              <h3>Drafts before publish</h3>
+              <p>Change earn rates or swap between points and stamp cards in draft mode. Live balances stay untouched until you publish.</p>
+            </div>
+          </article>
+
+          <article class="tour-item">
+            <div class="shot">
+              <img src="./assets/images/wallet.webp" width="1600" height="1067" loading="lazy" alt="Reference guest wallet displaying 1,700 available points, tier progress bar, and ready rewards" />
+            </div>
+            <div class="tour-item-meta">
+              <h3>Reference guest wallet</h3>
+              <p>A responsive branded wallet backed by OIDC Authorization Code + PKCE and a BFF that keeps merchant keys off guest devices.</p>
+              <a class="text-link" href="https://github.com/craveup-oss/openregulars/blob/main/docs/wallet.md">Review the wallet boundary &rarr;</a>
+            </div>
+          </article>
+        </div>
+
+        <div class="setup-strip">
+          <div class="shot">
+            <img src="./assets/images/setup-guide.webp" width="760" height="560" loading="lazy" alt="Guided setup screen asking whether to set up a restaurant or explore with sample guests first" />
+          </div>
+          <div>
+            <h3>Guided first run</h3>
+            <p>Answer a few questions, watch a test order run through your program, and decide when to remove the sample guests. Want to poke around first? Explore Corner Coffee right away with synthetic orders.</p>
+            <a class="text-link" href="https://github.com/craveup-oss/openregulars/blob/main/docs/square.md">See Square &amp; CSV onboarding scope &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy" class="section-border">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Data ownership</p>
+          <h2>Your database. Your email. Your AI key.</h2>
+          <p>There is no hosted Crave dependency inside OpenRegulars. Every external service is optional and swappable.</p>
+        </div>
+        <div class="ownership-grid">
+          <div class="ownership-cell">
+            <h3>Your database and exports</h3>
+            <p>Run SQLite for small deployments or tenant-scoped Postgres for scale. Export checksummed full-state archives and migration plans anytime.</p>
+            <a href="https://github.com/craveup-oss/openregulars/blob/main/docs/member-migration.md">Read the migration guide &rarr;</a>
+          </div>
+          <div class="ownership-cell">
+            <h3>Your email sender</h3>
+            <p>Connect your own Gmail account to draft and send outreach, or stay copy-paste only with zero email credentials stored.</p>
+            <a href="https://github.com/craveup-oss/openregulars/blob/main/docs/security-and-operations.md">Security and operations &rarr;</a>
+          </div>
+          <div class="ownership-cell">
+            <h3>Your AI model (optional)</h3>
+            <p>Run Ollama or LM Studio on your own hardware, bring an Anthropic or Mistral key, or leave AI turned off completely.</p>
+            <a href="https://loyalty-interchange.mintlify.app/guides/reference-platform">Reference platform docs &rarr;</a>
+          </div>
+          <div class="ownership-cell">
+            <h3>Your customer identity</h3>
+            <p>Keep login inside Clerk, Auth0, or your existing app. OpenRegulars verifies through your BFF and stores only an opaque member ID.</p>
+            <a href="https://loyalty-interchange.mintlify.app/guides/customer-identity">Identity boundary guide &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="section-border">
+      <div class="container-narrow">
+        <div class="section-head center">
+          <p class="eyebrow">Install</p>
+          <h2>Run it locally right now.</h2>
+          <p>Requires Node 22 or newer. No account, API key, or Docker needed for your first look.</p>
+        </div>
+        <div class="install-panel">
+          <div class="install-row">
+            <span class="install-label">1. Clone</span>
+            <code class="install-cmd" id="cmd-1">git clone https://github.com/craveup-oss/openregulars.git &amp;&amp; cd openregulars</code>
+            <button class="copy-btn" type="button" data-copy="cmd-1">Copy</button>
+          </div>
+          <div class="install-row">
+            <span class="install-label">2. Start</span>
+            <code class="install-cmd" id="cmd-2">npm install &amp;&amp; npm start</code>
+            <button class="copy-btn" type="button" data-copy="cmd-2">Copy</button>
+          </div>
+          <div class="install-row">
+            <span class="install-label">3. Open</span>
+            <code class="install-cmd" id="cmd-3">http://127.0.0.1:3210/admin/</code>
+            <button class="copy-btn" type="button" data-copy="cmd-3">Copy</button>
+          </div>
+        </div>
+        <div class="install-foot">
+          <span>Prefer Docker Compose with Postgres and black-box conformance tests?</span>
+          <a href="https://loyalty-interchange.mintlify.app/get-started/quickstart" data-analytics-event="docs_quickstart">Self-host quickstart &rarr;</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="walkthrough" class="section-border" aria-labelledby="walkthrough-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Interactive walkthrough</p>
           <h2 id="walkthrough-title">Run checkout through refund.</h2>
-          <p>This deterministic simulation runs entirely in your browser with synthetic data. It sends no order, identity, or credential anywhere. Select a step or run them in sequence.</p>
+          <p>Under the hood, every step is a plain JSON request. This simulation runs entirely in your browser with synthetic data and sends nothing over the network.</p>
         </div>
         <div class="walkthrough">
           <div class="walk-top">
@@ -187,7 +1315,7 @@
             <div class="simulation" aria-live="polite">
               <div class="sim-head">
                 <div><h3 id="step-title"></h3><p id="step-description"></p></div>
-                <div class="balance" id="balance">600 points · 600 available</div>
+                <div class="balance" id="balance">600 points &middot; 600 available</div>
               </div>
               <div class="io-grid">
                 <article class="io"><header><span>REQUEST</span><span id="operation"></span></header><pre id="request"></pre></article>
@@ -204,72 +1332,128 @@
       </div>
     </section>
 
-    <section aria-labelledby="product-title">
+    <section class="section-border" aria-labelledby="audience-title">
       <div class="container">
-        <div class="section-head center"><h2 id="product-title">A loyalty operating system you can inspect.</h2><p>The platform layer handles day-to-day growth workflows. The separate OpenRegulars protocol keeps checkout behavior portable for POS, ordering, payment, and loyalty integrations.</p></div>
-        <div class="grid">
-          <article class="card"><span>◫</span><h3>Marketer workspace</h3><p>Build consent-aware audiences, schedule campaigns, reserve deterministic holdouts, and measure conversion within an attribution window.</p><a href="https://github.com/craveup-oss/openregulars/blob/main/docs/platform-api.md">Explore the platform API →</a></article>
-          <article class="card"><span>◎</span><h3>Reference guest wallet</h3><p>Use a branded, responsive wallet with OIDC Authorization Code + PKCE and a BFF that keeps merchant credentials off the device.</p><a href="https://github.com/craveup-oss/openregulars/blob/main/docs/wallet.md">Review the wallet boundary →</a></article>
-          <article class="card"><span>⇢</span><h3>Restaurant onboarding</h3><p>Import consented members from bounded CSV files and map current Square Orders and refunds through typed, synthetic certification fixtures.</p><a href="https://github.com/craveup-oss/openregulars/blob/main/docs/square.md">Review Square scope →</a></article>
+        <div class="section-head">
+          <p class="eyebrow">Who uses it</p>
+          <h2 id="audience-title">Built for teams that want to own the stack.</h2>
+          <p>Start with the reference app, embed the protocol inside an existing ordering platform, or pair with us on one real POS edge.</p>
+        </div>
+        <div class="paths-grid">
+          <article class="path">
+            <small>Self-host</small>
+            <h3>Operators and technical owners</h3>
+            <p>Run across locations on your own Postgres instance with migrations, backups, and full export rights.</p>
+            <a class="text-link" href="https://loyalty-interchange.mintlify.app/get-started/quickstart" data-analytics-event="self_host_selected">Open quickstart &rarr;</a>
+          </article>
+          <article class="path">
+            <small>Embed</small>
+            <h3>POS and ordering platforms</h3>
+            <p>Add loyalty without handing your ledger, campaigns, or checkout contract to a closed third-party vendor.</p>
+            <a class="text-link" href="https://github.com/craveup-oss/openregulars/blob/main/docs/ordering-adapters.md">Read adapter contract &rarr;</a>
+          </article>
+          <article class="path">
+            <small>Design partner</small>
+            <h3>Agencies and early integrators</h3>
+            <p>Bring one ordering or refund integration. We work through a certified adapter and migration rehearsal together.</p>
+            <a class="text-link" href="https://github.com/craveup-oss/openregulars/blob/main/docs/design-partners.md" data-analytics-event="design_partner_selected">Design partner details &rarr;</a>
+          </article>
+        </div>
+
+        <div class="boundary">
+          <strong>Honest boundary:</strong> OpenRegulars 0.4.1 is pre-1.0 software. It is not the right fit yet if you want a no-code hosted service with no technical owner. Tests and fixtures verify the supplied implementation; they do not claim third-party adoption, vendor endorsement, or production SLO guarantees.
         </div>
       </div>
     </section>
 
-    <section aria-labelledby="audience-title">
+    <section class="finale">
       <div class="container">
-        <div class="section-head"><h2 id="audience-title">Built for teams that own the integration.</h2><p>OpenRegulars is strongest when restaurant loyalty has to connect cleanly to ordering, payments, refunds, locations, and existing customer identity.</p></div>
-        <div class="path-grid">
-          <article class="path"><small>Platforms</small><h3>POS and ordering products</h3><p>Add a loyalty product without outsourcing the core ledger, campaign data, or checkout contract to a closed vendor.</p></article>
-          <article class="path"><small>Operators</small><h3>Multi-unit technical teams</h3><p>Run a portable stack across brands and locations when data ownership, migrations, and refund correctness matter.</p></article>
-          <article class="path"><small>Integrators</small><h3>Restaurant agencies and builders</h3><p>Start from tested APIs and adapters instead of rebuilding balances, idempotency, wallets, and campaign plumbing for every client.</p></article>
-        </div>
-        <div class="boundary" style="margin-top: 18px"><strong>Not the best fit yet:</strong> a restaurant that wants a no-code, turnkey consumer marketing service with no technical owner. This repository is pre-1.0 infrastructure and a reference product, not a claim of feature parity with every mature commercial suite.</div>
-      </div>
-    </section>
-
-    <section aria-labelledby="moat-title">
-      <div class="container">
-        <div class="section-head center"><h2 id="moat-title">The durable moat is lifecycle correctness.</h2><p>Campaign tooling is useful; trustworthy ordering behavior is foundational. OpenRegulars makes both inspectable while keeping the portable transaction contract explicit.</p></div>
-        <div class="grid">
-          <article class="card"><span>↻</span><h3>Retry without double posting</h3><p>Stable business keys, exact replay, explicit payload conflict, immutable ledger linkage.</p><a href="https://github.com/craveup-oss/openregulars/blob/main/docs/idempotency.md">Read idempotency →</a></article>
-          <article class="card"><span>⌁</span><h3>Certify the source mapping</h3><p>A typed adapter contract and fixture runner cover modifiers, combos, tenders, comps, offline delivery, void, and refund.</p><a href="https://github.com/craveup-oss/openregulars/blob/main/docs/ordering-adapters.md">Read adapter guide →</a></article>
-          <article class="card"><span>⇄</span><h3>Leave with your state</h3><p>Checksummed full-state archives plus member/opening-balance plans and reconciliation reports.</p><a href="https://github.com/craveup-oss/openregulars/blob/main/docs/member-migration.md">Read migration guide →</a></article>
-          <article class="card"><span>▦</span><h3>Operate the open stack</h3><p>SQLite or normalized tenant-scoped Postgres, Admin, webhooks, metrics, key rotation, and conformance.</p><a href="https://loyalty-interchange.mintlify.app/guides/reference-platform">Reference platform →</a></article>
-          <article class="card"><span>◇</span><h3>Choose with evidence</h3><p>Compare lifecycle, portability, recovery, integration effort, marketer workflow, and ownership.</p><a href="https://github.com/craveup-oss/openregulars/blob/main/docs/provider-selection.md">Provider selection →</a></article>
-          <article class="card"><span>◎</span><h3>Keep identity separate</h3><p>Your BFF verifies the customer and retains the merchant key. OpenRegulars receives only an opaque member id.</p><a href="https://loyalty-interchange.mintlify.app/guides/customer-identity">Identity boundary →</a></article>
+        <h2>Own your regulars.<br /><em>Not a vendor license.</em></h2>
+        <p>Apache-2.0 source, real screenshots, and a quickstart that runs without creating an account.</p>
+        <div class="actions">
+          <a class="button primary" href="#install">Install locally</a>
+          <a class="button" href="https://github.com/craveup-oss/openregulars">Browse on GitHub</a>
         </div>
       </div>
-    </section>
-
-    <section aria-labelledby="paths-title">
-      <div class="container">
-        <div class="section-head"><h2 id="paths-title">Choose the next proof.</h2><p>The protocol, reference implementation, and managed path stay explicit so adoption never depends on lock-in.</p></div>
-        <div class="path-grid">
-          <article class="path"><small>Evaluate</small><h3>Browser walkthrough</h3><p>Finish the synthetic lifecycle above and inspect every request, result, key, and ledger effect.</p><a href="#walkthrough">Reset and run it →</a></article>
-          <article class="path"><small>Build</small><h3>Self-host</h3><p>Clone the Apache-2.0 stack, start Docker, inspect Admin, then run black-box conformance.</p><a href="https://loyalty-interchange.mintlify.app/get-started/quickstart" data-analytics-event="self_host_selected">Open quickstart →</a></article>
-          <article class="path"><small>Partner</small><h3>Map a real source</h3><p>Bring one ordering/refund edge. Produce a certified adapter, migration rehearsal, and cutover record.</p><a href="https://github.com/craveup-oss/openregulars/blob/main/docs/design-partners.md" data-analytics-event="design_partner_selected">Design partner details →</a></article>
-        </div>
-      </div>
-    </section>
-
-    <section>
-      <div class="container"><div class="boundary"><strong>Truthful boundary:</strong> OpenRegulars 0.4.1 is pre-1.0 software. The repository tests and reports prove behavior of the supplied implementation and fixtures; they do not prove independent adoption, vendor endorsement, production SLO attainment, or benchmark leadership.</div></div>
     </section>
   </main>
 
-  <footer><div class="container"><span>OpenRegulars · Apache-2.0</span><span><a href="https://github.com/craveup-oss/openregulars">GitHub</a><a href="https://loyalty-interchange.mintlify.app">Docs</a><a href="https://github.com/craveup-oss/openregulars/discussions">Discussions</a><a href="mailto:opensource@craveup.com">Contact</a></span></div></footer>
+  <footer>
+    <div class="container footer-inner">
+      <span>OpenRegulars &middot; Apache-2.0 &middot; v0.4.1</span>
+      <div class="footer-links">
+        <a href="https://github.com/craveup-oss/openregulars">GitHub</a>
+        <a href="https://loyalty-interchange.mintlify.app">Docs</a>
+        <a href="https://github.com/craveup-oss/openregulars/blob/main/docs/provider-selection.md">Compare options</a>
+        <a href="https://github.com/craveup-oss/openregulars/discussions">Discussions</a>
+        <a href="https://github.com/craveup-oss/openregulars/security/advisories">Security</a>
+        <a href="mailto:opensource@craveup.com">Contact</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const toggle = document.getElementById("theme-toggle");
+      if (toggle) {
+        toggle.addEventListener("click", () => {
+          const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+          document.documentElement.dataset.theme = next;
+          try { localStorage.setItem("or-theme", next); } catch {}
+        });
+      }
+
+      document.querySelectorAll("[data-copy]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const target = document.getElementById(btn.dataset.copy);
+          if (!target) return;
+          const text = target.textContent.trim();
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            document.body.appendChild(area);
+            area.select();
+            document.execCommand("copy");
+            area.remove();
+          }
+          const original = btn.textContent;
+          btn.textContent = "Copied";
+          btn.classList.add("copied");
+          setTimeout(() => { btn.textContent = original; btn.classList.remove("copied"); }, 1400);
+        });
+      });
+
+      const starsEl = document.getElementById("gh-stars");
+      if (starsEl && window.fetch) {
+        fetch("https://api.github.com/repos/craveup-oss/openregulars", { headers: { Accept: "application/vnd.github+json" } })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (!data || typeof data.stargazers_count !== "number") return;
+            starsEl.textContent = data.stargazers_count >= 1000
+              ? `${(data.stargazers_count / 1000).toFixed(1)}k`
+              : String(data.stargazers_count);
+            starsEl.classList.add("loaded");
+          })
+          .catch(() => {});
+      }
+    })();
+  </script>
 
   <script>
     const base = { protocol_version: "1.0", profile: "foodservice/1.0", source: { system: "browser-walkthrough" } };
     const order = { order_id: "order-demo-1001", scope: { program_id: "demo-foodservice", location_id: "location-7" }, member_id: "member-demo", channel: "mobile", status: "paid", lines: [{ line_id: "burger", kind: "item", quantity: 1, subtotal: { amount: 1200, currency: "USD" } }, { line_id: "cheese", kind: "modifier", parent_line_id: "burger", quantity: 1, subtotal: { amount: 200, currency: "USD" } }], totals: { subtotal: { amount: 1400, currency: "USD" }, discount: { amount: 200, currency: "USD" }, tax: { amount: 96, currency: "USD" }, tip: { amount: 200, currency: "USD" }, service_charge: { amount: 0, currency: "USD" }, total: { amount: 1496, currency: "USD" } }, tenders: [{ tender_id: "card", type: "card", amount: { amount: 996, currency: "USD" } }, { tender_id: "gift", type: "gift_card", amount: { amount: 500, currency: "USD" } }] };
     const operations = [
-      { label: "Evaluate", verb: "POST /orders/evaluate", key: "evaluate:order-demo-1001", description: "Preview earning and reward eligibility before payment.", request: { member_id: "member-demo", order }, response: { evaluation_id: "eval_demo_1", estimated_accrual: { unit: "points", amount: 120 }, eligible_rewards: ["five-off"] }, ledger: "No mutation. Evaluation expires after the configured quote window.", delta: "+120 estimated", balance: "600 points · 600 available" },
-      { label: "Reserve", verb: "POST /redemptions/reserve", key: "reserve:checkout-failed:five-off", description: "Hold reward value while the first payment attempt runs.", request: { redemption_id: "redeem_failed_1", member_id: "member-demo", reward_id: "five-off", order: { ...order, order_id: "checkout-failed", status: "open", tenders: undefined } }, response: { reservation: { reservation_id: "res_failed_1", status: "reserved", cost: { unit: "points", amount: 500 } } }, ledger: "Reservation holds 500 points; balance is unchanged but available value falls.", delta: "−500 available", balance: "600 points · 100 available" },
-      { label: "Reverse", verb: "POST /redemptions/reverse", key: "reverse:checkout-failed:res_failed_1", description: "Release the hold after payment failure.", request: { reservation_id: "res_failed_1", reason: "Payment authorization failed" }, response: { reservation: { reservation_id: "res_failed_1", status: "reversed" }, balances: [{ unit: "points", amount: 600, reserved: 0, available: 600 }] }, ledger: "redemption.reversed releases the failed checkout reservation.", delta: "+500 available", balance: "600 points · 600 available" },
-      { label: "Reserve retry", verb: "POST /redemptions/reserve", key: "reserve:order-demo-1001:five-off", description: "Create a new hold for the successful checkout; do not reuse the failed event key.", request: { redemption_id: "redeem_success_1", member_id: "member-demo", reward_id: "five-off", order: { ...order, status: "open", tenders: undefined } }, response: { reservation: { reservation_id: "res_success_1", status: "reserved", cost: { unit: "points", amount: 500 } } }, ledger: "A distinct checkout event creates a distinct reservation and idempotency key.", delta: "−500 available", balance: "600 points · 100 available" },
-      { label: "Accrue", verb: "POST /accruals", key: "accrual:order-demo-1001", description: "Post earning once the payment provider settles.", request: { member_id: "member-demo", evaluation_id: "eval_demo_1", order }, response: { entry: { entry_id: "ledger_accrual_1", type: "accrual", amount: 120, source_order_id: "order-demo-1001" }, balances: [{ unit: "points", amount: 720, reserved: 500, available: 220 }] }, ledger: "One source-linked accrual adds 120; an identical delivery returns this result.", delta: "+120 points", balance: "720 points · 220 available" },
-      { label: "Capture", verb: "POST /redemptions/capture", key: "capture:order-demo-1001:res_success_1", description: "Finalize the reserved reward against the paid order.", request: { reservation_id: "res_success_1", order_id: "order-demo-1001" }, response: { reservation: { reservation_id: "res_success_1", status: "captured" }, balances: [{ unit: "points", amount: 220, reserved: 0, available: 220 }] }, ledger: "redemption.captured consumes the 500-point hold exactly once.", delta: "−500 points", balance: "220 points · 220 available" },
-      { label: "Refund adjust", verb: "POST /orders/adjust", key: "adjustment:order-demo-1001:refund-1", description: "Claw back earning for a partial refund without inventing a negative purchase.", request: { member_id: "member-demo", program_id: "demo-foodservice", adjustment: { adjustment_id: "refund-1", original_order_id: "order-demo-1001", type: "partial_refund", order_total_delta: { amount: -300, currency: "USD" }, eligible_spend_delta: { amount: -240, currency: "USD" } } }, response: { entry: { entry_id: "ledger_adjustment_1", type: "adjustment", amount: -24, source_order_id: "order-demo-1001" }, balances: [{ unit: "points", amount: 196, reserved: 0, available: 196 }] }, ledger: "A source-linked adjustment reverses 24 of the original earned points.", delta: "−24 points", balance: "196 points · 196 available" }
+      { label: "Evaluate", verb: "POST /orders/evaluate", key: "evaluate:order-demo-1001", description: "Preview earning and reward eligibility before payment.", request: { member_id: "member-demo", order }, response: { evaluation_id: "eval_demo_1", estimated_accrual: { unit: "points", amount: 120 }, eligible_rewards: ["five-off"] }, ledger: "No mutation. Evaluation expires after the configured quote window.", delta: "+120 estimated", balance: "600 points \u00b7 600 available" },
+      { label: "Reserve", verb: "POST /redemptions/reserve", key: "reserve:checkout-failed:five-off", description: "Hold reward value while the first payment attempt runs.", request: { redemption_id: "redeem_failed_1", member_id: "member-demo", reward_id: "five-off", order: { ...order, order_id: "checkout-failed", status: "open", tenders: undefined } }, response: { reservation: { reservation_id: "res_failed_1", status: "reserved", cost: { unit: "points", amount: 500 } } }, ledger: "Reservation holds 500 points; balance is unchanged but available value falls.", delta: "\u2212500 available", balance: "600 points \u00b7 100 available" },
+      { label: "Reverse", verb: "POST /redemptions/reverse", key: "reverse:checkout-failed:res_failed_1", description: "Release the hold after payment failure.", request: { reservation_id: "res_failed_1", reason: "Payment authorization failed" }, response: { reservation: { reservation_id: "res_failed_1", status: "reversed" }, balances: [{ unit: "points", amount: 600, reserved: 0, available: 600 }] }, ledger: "redemption.reversed releases the failed checkout reservation.", delta: "+500 available", balance: "600 points \u00b7 600 available" },
+      { label: "Reserve retry", verb: "POST /redemptions/reserve", key: "reserve:order-demo-1001:five-off", description: "Create a new hold for the successful checkout; do not reuse the failed event key.", request: { redemption_id: "redeem_success_1", member_id: "member-demo", reward_id: "five-off", order: { ...order, status: "open", tenders: undefined } }, response: { reservation: { reservation_id: "res_success_1", status: "reserved", cost: { unit: "points", amount: 500 } } }, ledger: "A distinct checkout event creates a distinct reservation and idempotency key.", delta: "\u2212500 available", balance: "600 points \u00b7 100 available" },
+      { label: "Accrue", verb: "POST /accruals", key: "accrual:order-demo-1001", description: "Post earning once the payment provider settles.", request: { member_id: "member-demo", evaluation_id: "eval_demo_1", order }, response: { entry: { entry_id: "ledger_accrual_1", type: "accrual", amount: 120, source_order_id: "order-demo-1001" }, balances: [{ unit: "points", amount: 720, reserved: 500, available: 220 }] }, ledger: "One source-linked accrual adds 120; an identical delivery returns this result.", delta: "+120 points", balance: "720 points \u00b7 220 available" },
+      { label: "Capture", verb: "POST /redemptions/capture", key: "capture:order-demo-1001:res_success_1", description: "Finalize the reserved reward against the paid order.", request: { reservation_id: "res_success_1", order_id: "order-demo-1001" }, response: { reservation: { reservation_id: "res_success_1", status: "captured" }, balances: [{ unit: "points", amount: 220, reserved: 0, available: 220 }] }, ledger: "redemption.captured consumes the 500-point hold exactly once.", delta: "\u2212500 points", balance: "220 points \u00b7 220 available" },
+      { label: "Refund adjust", verb: "POST /orders/adjust", key: "adjustment:order-demo-1001:refund-1", description: "Claw back earning for a partial refund without inventing a negative purchase.", request: { member_id: "member-demo", program_id: "demo-foodservice", adjustment: { adjustment_id: "refund-1", original_order_id: "order-demo-1001", type: "partial_refund", order_total_delta: { amount: -300, currency: "USD" }, eligible_spend_delta: { amount: -240, currency: "USD" } } }, response: { entry: { entry_id: "ledger_adjustment_1", type: "adjustment", amount: -24, source_order_id: "order-demo-1001" }, balances: [{ unit: "points", amount: 196, reserved: 0, available: 196 }] }, ledger: "A source-linked adjustment reverses 24 of the original earned points.", delta: "\u221224 points", balance: "196 points \u00b7 196 available" }
     ];
     let current = 0; let completed = -1;
     const $ = (id) => document.getElementById(id);
@@ -292,6 +1476,7 @@
     document.querySelectorAll("[data-analytics-event]").forEach((node) => node.addEventListener("click", () => emit(node.dataset.analyticsEvent)));
     render();
   </script>
+
   <script>
     (() => {
       const key = document.querySelector('meta[name="posthog-key"]')?.content.trim();

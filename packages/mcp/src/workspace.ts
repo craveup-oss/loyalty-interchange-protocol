@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseCampaignSnapshot, type CampaignSnapshot } from "./campaign-tools.js";
 import type { GuestSnapshot } from "./guest-rules.js";
 import { parseGuestSnapshot } from "./guest-snapshot.js";
 import {
@@ -103,6 +104,11 @@ export class WorkspaceClient {
   /** Order ledger, reservations, balances, and earning/reward rules for read-only debugging. */
   public async orders(keepContactDetails: boolean): Promise<OrderSnapshot> {
     return parseOrderSnapshot(await this.request("GET", "snapshot"), keepContactDetails);
+  }
+
+  /** Campaigns, segments, and aggregate run counts for read-only inspection. */
+  public async campaigns(keepContactDetails: boolean): Promise<CampaignSnapshot> {
+    return parseCampaignSnapshot(await this.request("GET", "snapshot"), keepContactDetails);
   }
 
   public async preview(answers: SetupAnswers): Promise<string> {

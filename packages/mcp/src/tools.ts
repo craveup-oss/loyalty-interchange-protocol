@@ -1,6 +1,7 @@
 import { schemaRegistry } from "@loyalty-interchange/protocol";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { registerCampaignTools, type CampaignSnapshot } from "./campaign-tools.js";
 import { registerConflictTools } from "./conflict-tools.js";
 import { summarizeGuests, type GuestSnapshot } from "./guest-rules.js";
 import { registerGiftTools } from "./gift-tools.js";
@@ -41,6 +42,7 @@ export interface Workspace {
   addRewardDraft(input: AddRewardDraftInput): Promise<string>;
   guests(keepContactDetails: boolean): Promise<GuestSnapshot>;
   orders?(keepContactDetails: boolean): Promise<OrderSnapshot>;
+  campaigns?(keepContactDetails: boolean): Promise<CampaignSnapshot>;
 }
 
 export interface LipToolOptions {
@@ -69,7 +71,7 @@ export function buildLipMcpServer({ readOnly, shareContactDetails, workspace, re
         readOnly
           ? "This connection is read-only. To look at a restaurant's program or reward catalog, call lip_workspace_status or lip_list_rewards. lip_preview_program tries out a program without saving it, and needs a key with the operator role. Changes are made by a person in Admin."
           : "To set up or change a restaurant's program, call lip_workspace_status, then lip_preview_program, then lip_draft_program. To inspect or safely add a reward without replacing the whole program, call lip_list_rewards and lip_add_reward_draft. Publishing is always done by a person in Admin.",
-        "For questions about guests, call lip_guests_worth_a_look, lip_guest, lip_week_summary and lip_list_issued_rewards. lip_preview_gift_payload previews issued-reward payloads without issuing or sending anything. For separating in-store scan codes from online checkout holds, call lip_check_redemption_conflicts and lip_preview_in_store_token. For debugging orders or reward eligibility, call lip_order_ledger and lip_explain_order. For missed-purchase receipt claims and recent order anomalies, call lip_check_receipt_claim and lip_summarize_unlinked_orders. For duplicate accounts or locked-out guests, call lip_check_account_conflicts. For read-only merge or account lifecycle rehearsals (suspend, reactivate, close, erase), call lip_plan_member_merge and lip_member_lifecycle_plan. For referral programs, call lip_preview_referral_rules to simulate rules locally and lip_check_referral_eligibility to check an advocate/referee pair. They only read. No tool sends a message, merges accounts, or changes a guest's points or rewards; the owner does that in Admin. Marketing may go only to guests whose marketing answer is yes, and only by email when it is by email only.",
+        "For questions about guests, call lip_guests_worth_a_look, lip_guest, lip_week_summary and lip_list_issued_rewards. lip_preview_gift_payload previews issued-reward payloads without issuing or sending anything. For separating in-store scan codes from online checkout holds, call lip_check_redemption_conflicts and lip_preview_in_store_token. For debugging orders or reward eligibility, call lip_order_ledger and lip_explain_order. For missed-purchase receipt claims and recent order anomalies, call lip_check_receipt_claim and lip_summarize_unlinked_orders. For campaigns and segments, call lip_list_campaigns, lip_list_segments and lip_preview_segment. For duplicate accounts or locked-out guests, call lip_check_account_conflicts. For read-only merge or account lifecycle rehearsals (suspend, reactivate, close, erase), call lip_plan_member_merge and lip_member_lifecycle_plan. For referral programs, call lip_preview_referral_rules to simulate rules locally and lip_check_referral_eligibility to check an advocate/referee pair. They only read. No tool sends a message, merges accounts, or changes a guest's points or rewards; the owner does that in Admin. Marketing may go only to guests whose marketing answer is yes, and only by email when it is by email only.",
         GUEST_TEXT_NOTICE,
         "Use lip_index and lip_read_doc before implementing loyalty features.",
         "OpenRegulars is a transaction protocol — customer auth lives in the app BFF, not OpenRegulars.",
@@ -244,6 +246,18 @@ export function buildLipMcpServer({ readOnly, shareContactDetails, workspace, re
     async () => {
       const snapshot = await workspace().guests(shareContactDetails);
       return { snapshot, summary: summarizeGuests(snapshot) };
+    }
+  );
+
+  registerCampaignTools(
+    server,
+    { shareContactDetails, refs },
+    async () => {
+      const ws = workspace();
+      if (!ws.campaigns) {
+        throw new Error("Campaign and segment data is not available on this workspace connection.");
+      }
+      return ws.campaigns(shareContactDetails);
     }
   );
 

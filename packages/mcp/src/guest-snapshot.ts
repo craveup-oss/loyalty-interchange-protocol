@@ -62,8 +62,10 @@ const snapshotSchema = z.object({
     ...(reason ? { has_cancellation_reason: true } : {})
   }))),
   reservations: z.array(z.object({
+    member_id: z.string().optional(),
     issued_reward_id: z.string().optional(),
-    status: z.string()
+    status: z.string(),
+    expires_at: time.optional()
   })).optional(),
   customer_data: z.object({
     profiles: z.array(z.object({

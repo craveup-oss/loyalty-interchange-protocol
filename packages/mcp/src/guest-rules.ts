@@ -65,8 +65,10 @@ export interface GuestSnapshot {
     artifact?: { type: "code" | "qr_code" } | undefined;
   }>;
   reservations?: Array<{
+    member_id?: string | undefined;
     issued_reward_id?: string | undefined;
     status: string;
+    expires_at?: string | undefined;
   }> | undefined;
   customer_data: {
     profiles: Array<{

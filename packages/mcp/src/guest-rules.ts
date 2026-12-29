@@ -228,21 +228,31 @@ function profileFinder({ customer_data: { profiles } }: GuestSnapshot): (guest: 
   return (guest) => isErasedMember(guest) ? undefined : byId.get(guest.member.member_id);
 }
 
-const PHONE_EXTENSION = /(?<=\d)[\s,;(\[\p{Pd}]*(?:(?:extn?|extension|ex|x)[#\-.:=\s\p{Pd}]*\d+|#\s*\d+|,+\s*\d+).*$/iu;
-const PLAIN_BASE_PHONE = /^(?:tel:\s*)?[\d\s().+\p{Pd}]+$/iu;
+const MAX_PHONE_LENGTH = 64;
+const PHONE_EXTENSION = /(?<=\d)[\s,;(\[\p{Pd}]*(?:(?:extn?|extension|ex|x)[#\-.:=\s\p{Pd}]*\d+|#\s*\d+|,+\s*\d+)[\s)\]]*$/iu;
+const PLAIN_BASE_PHONE = /^(?:tel:\s*)?\+?[\d\s().\p{Pd}]+$/iu;
+const REPEATED_TEN = /^(\d)\1{9}$/;
 
 /**
- * Last ten digits of a single phone number after normalizing digits and
- * stripping extensions, or "" when unrecognized text remains, shorter than 10
- * digits, longer than E.164 (15 digits), or all one repeated placeholder digit.
+ * Normalized phone key after normalizing digits and stripping labeled
+ * extensions, or "" when over 64 chars, unrecognized text remains, repeated
+ * placeholder digits appear, or digit length does not fit US/international rules.
  */
 export function normalizedPhone(phone: string | undefined): string {
-  const withoutExtension = westernDigits(plainText(phone)).replace(PHONE_EXTENSION, "").trim();
+  const normalized = westernDigits(plainText(phone));
+  if (normalized.length === 0 || normalized.length > MAX_PHONE_LENGTH) return "";
+  const withoutExtension = normalized.replace(PHONE_EXTENSION, "").trim();
   if (!PLAIN_BASE_PHONE.test(withoutExtension)) return "";
+  const hasPlus = /^(?:tel:\s*)?\+/iu.test(withoutExtension);
   const digits = digitsOf(withoutExtension);
-  if (digits.length < 10 || digits.length > 15) return "";
-  const key = digits.slice(-10);
-  return /^(\d)\1{9}$/.test(key) ? "" : key;
+  if (hasPlus) {
+    if (digits.startsWith("1")) return digits.length === 11 && !REPEATED_TEN.test(digits.slice(1)) ? digits.slice(1) : "";
+    if (digits.length < 10 || digits.length > 15) return "";
+    return REPEATED_TEN.test(digits.slice(-10)) ? "" : digits;
+  }
+  if (digits.length === 10) return REPEATED_TEN.test(digits) ? "" : digits;
+  if (digits.length === 11 && digits.startsWith("1")) return REPEATED_TEN.test(digits.slice(1)) ? "" : digits.slice(1);
+  return "";
 }
 
 /**

@@ -840,6 +840,38 @@ describe("lip_check_account_conflicts", () => {
     const firstLink = directLine.split(";")[0]!;
     expect(firstLink).toContain(tailRef);
   });
+
+  it("rejects unlabeled trailing digits, trailing prose after extension, mid-string +, and >64-char inputs in normalizedPhone", () => {
+    const cases: Array<[string, string]> = [
+      ["sp-1", "415-203-4567 89"],
+      ["sp-2", "415-203-4567 (89)"],
+      ["sp-3", "415-203-4567 - 89"],
+      ["sp-4", "555-222-3333 x1 or 520-345-6789"],
+      ["sp-5", "520-345-6789"],
+      ["sp-6", `${",".repeat(500)}415-203-4567`],
+      ["sp-7", "415-203+4567"],
+      ["sp-8", "+44 20 7946 0958"],
+      ["sp-9", "+33 20 7946 0958"],
+      ["sp-10", "+1 415 203 4567"],
+      ["sp-11", "1-415-203-4567"]
+    ];
+    const members = cases.map(([id], i) => makeMember(id, { name: `Case${String.fromCharCode(65 + i)}` }));
+    const profiles = cases.map(([id, phone], i) =>
+      makeProfile(id, { displayName: `Case${String.fromCharCode(65 + i)}`, email: `${id}@example.test`, phone, marketing: true, source: "signup" })
+    );
+    const snapshot = parseGuestSnapshot(makeRawSnapshot({ members, customer_data: { profiles } }), false);
+    const summary = summarizeGuests(snapshot);
+    const refs = guestRefs(KEY);
+    const output = checkAccountConflicts(snapshot, summary, { shareContactDetails: false, refs });
+
+    // Only sp-10 (+1 415 203 4567) and sp-11 (1-415-203-4567) should match.
+    expect(output).toContain("Found 1 strong-signal cluster(s) and 0 weak-signal cluster(s).");
+    expect(output).toContain(refs.refFor("sp-10"));
+    expect(output).toContain(refs.refFor("sp-11"));
+    for (const id of ["sp-1", "sp-2", "sp-3", "sp-4", "sp-5", "sp-6", "sp-7", "sp-8", "sp-9"]) {
+      expect(output).not.toContain(refs.refFor(id));
+    }
+  });
 });
 
 describe("lip_check_account_conflicts with a live guest workspace", () => {

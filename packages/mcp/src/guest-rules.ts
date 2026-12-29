@@ -228,15 +228,17 @@ function profileFinder({ customer_data: { profiles } }: GuestSnapshot): (guest: 
   return (guest) => isErasedMember(guest) ? undefined : byId.get(guest.member.member_id);
 }
 
-const PHONE_EXTENSION = /(?<=\d)\s*\(?\s*(?:(?:;\s*)?(?:ext(?:ension)?|ex|x)[#\-.:=\s]*\d+|#\s*\d+|,\s*\d+).*$/iu;
+const PHONE_EXTENSION = /(?<=\d)[\s,;(\[\p{Pd}]*(?:(?:extn?|extension|ex|x)[#\-.:=\s\p{Pd}]*\d+|#\s*\d+|,+\s*\d+).*$/iu;
+const PLAIN_BASE_PHONE = /^(?:tel:\s*)?[\d\s().+\p{Pd}]+$/iu;
 
 /**
  * Last ten digits of a single phone number after normalizing digits and
- * stripping extensions, or "" when shorter than 10 digits, longer than E.164
- * (15 digits), or all one repeated placeholder digit (such as 0000000000).
+ * stripping extensions, or "" when unrecognized text remains, shorter than 10
+ * digits, longer than E.164 (15 digits), or all one repeated placeholder digit.
  */
 export function normalizedPhone(phone: string | undefined): string {
-  const withoutExtension = westernDigits(plainText(phone)).replace(PHONE_EXTENSION, "");
+  const withoutExtension = westernDigits(plainText(phone)).replace(PHONE_EXTENSION, "").trim();
+  if (!PLAIN_BASE_PHONE.test(withoutExtension)) return "";
   const digits = digitsOf(withoutExtension);
   if (digits.length < 10 || digits.length > 15) return "";
   const key = digits.slice(-10);

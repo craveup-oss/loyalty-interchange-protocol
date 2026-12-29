@@ -5,7 +5,7 @@ import {
   type GuestFacts, type GuestSnapshot, type GuestSummary
 } from "./guest-rules.js";
 import { GUEST_TEXT_NOTICE, firstNameOf, guestText, inert, isGuestRef, type GuestRefs } from "./guest-text.js";
-import { addressesIn, plainText, westernDigits } from "./plain-text.js";
+import { addressesIn, plainText } from "./plain-text.js";
 
 const WHERE_RESULTS_GO = "Results go to the AI app you use and to whoever runs it.";
 const NO_MERGE_WARNING =
@@ -19,7 +19,7 @@ const CLUSTERS_SHOWN = 25;
 const MAX_MEMBERS_PER_CLUSTER = 25;
 const MAX_PROFILES_TOTAL = 100;
 const MAX_EDGES_SHOWN = 25;
-const ONE_PHONE_QUERY = /^(?:tel:\s*)?[\d\s().+\p{Pd}]+$/u;
+const MAX_EXACT_CLIQUE_SIZE = 64;
 
 export type ConflictSignal = "shared_phone" | "shared_email" | "same_first_name";
 type StrongBaseSignal = "shared_phone" | "shared_email";
@@ -106,6 +106,8 @@ function isTransitiveComponent(component: string[], groups: DirectGroup[]): bool
   const size = component.length;
   if (size <= 2 || groups.length <= 1) return false;
   if (groups.some((group) => group.members.length === size)) return false;
+  // Above this size, conservatively avoid any quadratic peer scan.
+  if (size > MAX_EXACT_CLIQUE_SIZE) return true;
 
   const indexById = new Map(component.map((id, index) => [id, index]));
   const memberGroups: number[][] = Array.from({ length: size }, () => []);
@@ -116,9 +118,12 @@ function isTransitiveComponent(component: string[], groups: DirectGroup[]): bool
     }
   }
 
+  // Check members with the fewest groups first so leaf/bridge nodes fail immediately.
+  const order = Array.from({ length: size }, (_, i) => i)
+    .sort((left, right) => memberGroups[left]!.length - memberGroups[right]!.length);
   const seen = new Int32Array(size);
   let stamp = 0;
-  for (let i = 0; i < size; i++) {
+  for (const i of order) {
     const groupIndices = memberGroups[i]!;
     let maxPeers = 0;
     for (const g of groupIndices) maxPeers += groups[g]!.members.length - 1;
@@ -324,7 +329,8 @@ function orderMembersForDisplay(cluster: ConflictCluster, matchedIds: Set<string
 function formatVisibleDirectLinks(
   cluster: ConflictCluster,
   shownMembers: string[],
-  refOf: RefOf
+  refOf: RefOf,
+  matchedIds?: Set<string>
 ): string | undefined {
   if (!cluster.transitive || cluster.groups.length === 0) return undefined;
   const shownSet = new Set(shownMembers);
@@ -349,8 +355,10 @@ function formatVisibleDirectLinks(
     }
   }
 
+  const touchesMatched = (edge: { a: string; b: string }) =>
+    matchedIds && (matchedIds.has(edge.a) || matchedIds.has(edge.b)) ? 0 : 1;
   const edges = [...pairSignals.values()]
-    .sort((left, right) => refSort(left.a, right.a) || refSort(left.b, right.b));
+    .sort((left, right) => touchesMatched(left) - touchesMatched(right) || refSort(left.a, right.a) || refSort(left.b, right.b));
   if (edges.length === 0) return undefined;
 
   const shownEdges = edges.slice(0, MAX_EDGES_SHOWN);
@@ -434,7 +442,7 @@ function formatClusters(
     remainingProfiles -= take;
 
     const lines = [formatClusterHeader(cluster, renderedClusters)];
-    const directLinks = formatVisibleDirectLinks(cluster, shownMembers, data.refOf);
+    const directLinks = formatVisibleDirectLinks(cluster, shownMembers, data.refOf, matchedIds);
     if (directLinks) lines.push(directLinks);
     for (const id of shownMembers) {
       const guest = data.factsById.get(id)!;
@@ -466,10 +474,8 @@ function isWholeEmailQuery(wanted: string): boolean {
   return found.length === 1 && found[0] === wanted;
 }
 
-function isWholePhoneQuery(wanted: string): string {
-  if (!ONE_PHONE_QUERY.test(westernDigits(wanted))) return "";
-  return normalizedPhone(wanted);
-}
+// normalizedPhone already fails closed if unexpected tokens remain outside tel: and trailing extensions.
+const isWholePhoneQuery = (wanted: string): string => normalizedPhone(wanted);
 
 function matchGuests(
   summary: GuestSummary,
@@ -570,8 +576,9 @@ export function checkAccountConflicts(
     };
   };
 
-  if (query !== undefined) {
-    const { found, byReference, byContactQuery, firstNameCaution } = matchGuests(summary, query, erasedIds, options, refOf);
+  const activeQuery = query !== undefined && plainText(query) !== "" ? query : undefined;
+  if (activeQuery !== undefined) {
+    const { found, byReference, byContactQuery, firstNameCaution } = matchGuests(summary, activeQuery, erasedIds, options, refOf);
     if (byReference && found.length === 0) {
       return [
         heading,

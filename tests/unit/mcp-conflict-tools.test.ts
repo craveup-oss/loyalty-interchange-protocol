@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { GuestSnapshot } from "../../packages/mcp/src/guest-rules.js";
+import { checkAccountConflicts } from "../../packages/mcp/src/conflict-tools.js";
+import { summarizeGuests, type GuestSnapshot } from "../../packages/mcp/src/guest-rules.js";
 import { parseGuestSnapshot } from "../../packages/mcp/src/guest-snapshot.js";
 import { GUEST_TEXT_NOTICE, guestRefs } from "../../packages/mcp/src/guest-text.js";
 import { buildLipMcpServer, type Workspace } from "../../packages/mcp/src/tools.js";
@@ -235,6 +236,13 @@ describe("lip_check_account_conflicts", () => {
       expect(byPhone).toContain(referenceOf("m1"));
       expect(byPhone).toContain(referenceOf("m2"));
 
+      // Valid phone-extension queries match when contact sharing is on.
+      for (const q of ["555-888-1234 ext. 12", "555-888-1234 x12", "tel:+1-555-888-1234;ext=12"]) {
+        const byExt = await call({ guest: q });
+        expect(byExt).toContain("shared_phone");
+        expect(byExt).toContain(referenceOf("m1"));
+      }
+
       // Held-back (opted-out) guest cannot be probed by email or phone.
       expect(await call({ guest: "optout@example.test" })).toContain("No guest matches");
       expect(await call({ guest: "555-999-0000" })).toContain("No guest matches");
@@ -443,6 +451,10 @@ describe("lip_check_account_conflicts", () => {
       const one = await call({ guest: referenceOf("g1") });
       expect(one).toMatch(/no conflicting profiles/i);
       expect(one).toMatch(/no accounts are merged or modified/i);
+
+      // Empty / whitespace-only guest behaves as omitted (full scan).
+      expect(await call({ guest: "" })).toContain("No candidate duplicate account clusters found");
+      expect(await call({ guest: "   " })).toContain("No candidate duplicate account clusters found");
     } finally {
       await close();
     }
@@ -526,7 +538,15 @@ describe("lip_check_account_conflicts", () => {
         makeMember("ext-space-hash", { name: "Neo L" }),
         makeMember("ext-dash", { name: "Ora M" }),
         makeMember("ext-semi", { name: "Paz N" }),
-        makeMember("ext-persian", { name: "Remy O" })
+        makeMember("ext-persian", { name: "Remy O" }),
+        makeMember("ext-comma", { name: "Shea P" }),
+        makeMember("ext-spaced-dash", { name: "Tate Q" }),
+        makeMember("ext-extn", { name: "Uma R" }),
+        makeMember("ext-bracket", { name: "Vera S" }),
+        makeMember("ext-endash", { name: "Wren T" }),
+        makeMember("ext-double-comma", { name: "Yael U" }),
+        makeMember("fail-closed-a", { name: "Zane V" }),
+        makeMember("fail-closed-b", { name: "Zora W" })
       ],
       customer_data: {
         profiles: [
@@ -544,7 +564,15 @@ describe("lip_check_account_conflicts", () => {
           makeProfile("ext-space-hash", { displayName: "Neo L", email: "neo@example.test", phone: "415-203-4567 ext #89", marketing: true, source: "signup" }),
           makeProfile("ext-dash", { displayName: "Ora M", email: "ora@example.test", phone: "415-203-4567 ext-89", marketing: true, source: "signup" }),
           makeProfile("ext-semi", { displayName: "Paz N", email: "paz@example.test", phone: "415-203-4567 ;ext=89", marketing: true, source: "signup" }),
-          makeProfile("ext-persian", { displayName: "Remy O", email: "remy@example.test", phone: "۴۱۵-۲۰۳-۴۵۶۷ ext. ۸۹", marketing: true, source: "signup" })
+          makeProfile("ext-persian", { displayName: "Remy O", email: "remy@example.test", phone: "۴۱۵-۲۰۳-۴۵۶۷ ext. ۸۹", marketing: true, source: "signup" }),
+          makeProfile("ext-comma", { displayName: "Shea P", email: "shea@example.test", phone: "415-203-4567, ext. 89", marketing: true, source: "signup" }),
+          makeProfile("ext-spaced-dash", { displayName: "Tate Q", email: "tate@example.test", phone: "415-203-4567 - ext 89", marketing: true, source: "signup" }),
+          makeProfile("ext-extn", { displayName: "Uma R", email: "uma@example.test", phone: "415-203-4567 extn 89", marketing: true, source: "signup" }),
+          makeProfile("ext-bracket", { displayName: "Vera S", email: "vera@example.test", phone: "415-203-4567 [ext 89]", marketing: true, source: "signup" }),
+          makeProfile("ext-endash", { displayName: "Wren T", email: "wren@example.test", phone: "415-203-4567 ext–89", marketing: true, source: "signup" }),
+          makeProfile("ext-double-comma", { displayName: "Yael U", email: "yael@example.test", phone: "415-203-4567,,89", marketing: true, source: "signup" }),
+          makeProfile("fail-closed-a", { displayName: "Zane V", email: "zane@example.test", phone: "415-203-4567 office 89", marketing: true, source: "signup" }),
+          makeProfile("fail-closed-b", { displayName: "Zora W", email: "zora@example.test", phone: "call 415-203-4567", marketing: true, source: "signup" })
         ]
       }
     });
@@ -553,12 +581,18 @@ describe("lip_check_account_conflicts", () => {
     try {
       const output = await call();
       expect(output).toContain("Found 1 strong-signal cluster(s) and 0 weak-signal cluster(s).");
-      for (const id of ["ext-a", "real-a", "real-b", "ext-hash", "ext-glued", "ext-paren", "ext-space-hash", "ext-dash", "ext-semi", "ext-persian"]) {
+      for (const id of [
+        "ext-a", "real-a", "real-b", "ext-hash", "ext-glued", "ext-paren",
+        "ext-space-hash", "ext-dash", "ext-semi", "ext-persian",
+        "ext-comma", "ext-spaced-dash", "ext-extn", "ext-bracket", "ext-endash", "ext-double-comma"
+      ]) {
         expect(output).toContain(referenceOf(id));
       }
       expect(output).not.toContain(referenceOf("ext-b"));
       expect(output).not.toContain(referenceOf("short-a"));
       expect(output).not.toContain(referenceOf("zero-a"));
+      expect(output).not.toContain(referenceOf("fail-closed-a"));
+      expect(output).not.toContain(referenceOf("fail-closed-b"));
     } finally {
       await close();
     }
@@ -756,6 +790,55 @@ describe("lip_check_account_conflicts", () => {
     } finally {
       await big.close();
     }
+  });
+
+  it("handles 3,000+ profiles across 3 overlapping groups strictly linearly (<100ms) and prioritizes matched direct links", () => {
+    const count = 3_000;
+    const members = Array.from({ length: count }, (_, i) => makeMember(`ov-${i}`, { name: "Alex" }));
+    const profiles = members.map((m, i) => makeProfile(m.member.member_id, {
+      displayName: "Alex",
+      email: i < 2000 ? "overlap-a@example.test" : "overlap-b@example.test",
+      phone: i >= 1000 ? "555-701-2345" : "555-702-3456",
+      marketing: true,
+      source: "signup"
+    }));
+    const raw = makeRawSnapshot({ members, customer_data: { profiles } });
+    const snapshot = parseGuestSnapshot(raw, false);
+    const summary = summarizeGuests(snapshot);
+    const refs = guestRefs(KEY);
+
+    const started = performance.now();
+    const output = checkAccountConflicts(snapshot, summary, { shareContactDetails: false, refs });
+    const elapsed = performance.now() - started;
+    expect(elapsed).toBeLessThan(100);
+    expect(output).toContain("linked indirectly across records");
+
+    // In a transitive cluster with >25 visible direct links, links touching matchedIds come first.
+    const starMembers = Array.from({ length: 12 }, (_, i) => makeMember(`star-${i}`, { name: "Rowan" }));
+    const starProfiles = starMembers.map((m, i) =>
+      i < 11
+        ? makeProfile(m.member.member_id, {
+            displayName: "Rowan",
+            email: i === 10 ? "tail@example.test" : `s${i}@example.test`,
+            phone: "555-404-5050",
+            marketing: true,
+            source: "signup"
+          })
+        : makeProfile(m.member.member_id, {
+            displayName: "Rowan",
+            email: "tail@example.test",
+            phone: "555-404-6060",
+            marketing: true,
+            source: "signup"
+          })
+    );
+    const starSnap = parseGuestSnapshot(makeRawSnapshot({ members: starMembers, customer_data: { profiles: starProfiles } }), false);
+    const starSummary = summarizeGuests(starSnap);
+    const tailRef = refs.refFor("star-11");
+    const starOut = checkAccountConflicts(starSnap, starSummary, { shareContactDetails: false, refs }, tailRef);
+    const directLine = starOut.split("\n").find((line) => line.startsWith("Direct links:"))!;
+    const firstLink = directLine.split(";")[0]!;
+    expect(firstLink).toContain(tailRef);
   });
 });
 

@@ -248,7 +248,7 @@ export function normalizedPhone(phone: string | undefined): string {
   if (hasPlus) {
     if (digits.startsWith("1")) return digits.length === 11 && !REPEATED_TEN.test(digits.slice(1)) ? digits.slice(1) : "";
     if (digits.length < 10 || digits.length > 15) return "";
-    return REPEATED_TEN.test(digits.slice(-10)) ? "" : digits;
+    return REPEATED_TEN.test(digits.slice(-10)) ? "" : `+${digits}`;
   }
   if (digits.length === 10) return REPEATED_TEN.test(digits) ? "" : digits;
   if (digits.length === 11 && digits.startsWith("1")) return REPEATED_TEN.test(digits.slice(1)) ? "" : digits.slice(1);

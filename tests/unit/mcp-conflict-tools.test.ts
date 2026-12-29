@@ -853,7 +853,11 @@ describe("lip_check_account_conflicts", () => {
       ["sp-8", "+44 20 7946 0958"],
       ["sp-9", "+33 20 7946 0958"],
       ["sp-10", "+1 415 203 4567"],
-      ["sp-11", "1-415-203-4567"]
+      ["sp-11", "1-415-203-4567"],
+      ["sp-12", "+47 92 34 56 78"],
+      ["sp-13", "479-234-5678"],
+      ["sp-14", "+65 6234 5678"],
+      ["sp-15", "656-234-5678"]
     ];
     const members = cases.map(([id], i) => makeMember(id, { name: `Case${String.fromCharCode(65 + i)}` }));
     const profiles = cases.map(([id, phone], i) =>
@@ -868,7 +872,7 @@ describe("lip_check_account_conflicts", () => {
     expect(output).toContain("Found 1 strong-signal cluster(s) and 0 weak-signal cluster(s).");
     expect(output).toContain(refs.refFor("sp-10"));
     expect(output).toContain(refs.refFor("sp-11"));
-    for (const id of ["sp-1", "sp-2", "sp-3", "sp-4", "sp-5", "sp-6", "sp-7", "sp-8", "sp-9"]) {
+    for (const id of ["sp-1", "sp-2", "sp-3", "sp-4", "sp-5", "sp-6", "sp-7", "sp-8", "sp-9", "sp-12", "sp-13", "sp-14", "sp-15"]) {
       expect(output).not.toContain(refs.refFor(id));
     }
   });

@@ -1,202 +1,45 @@
 <h1 align="center">
-  <a href="https://loyalty-interchange.mintlify.app"><img src="docs/images/logo.svg" alt="OpenRegulars" width="64" valign="middle" /></a> OpenRegulars
+  <a href="https://craveup-oss.github.io/openregulars/"><img src="docs/images/logo.svg" alt="OpenRegulars" width="56" valign="middle" /></a> OpenRegulars
 </h1>
 
 <p align="center">
-  <a href="https://www.npmjs.com/org/loyalty-interchange"><img src="https://img.shields.io/npm/v/%40loyalty-interchange%2Fsdk?logo=npm&label=npm&color=16A34A" alt="npm version" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-16A34A" alt="License: Apache-2.0" /></a>
-  <a href="https://loyalty-interchange.mintlify.app"><img src="https://img.shields.io/badge/docs-read-16A34A" alt="Documentation" /></a>
+  <a href="https://www.npmjs.com/org/loyalty-interchange"><img src="https://img.shields.io/npm/v/%40loyalty-interchange%2Fsdk?logo=npm&label=npm&color=1d4a38" alt="npm version" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-1d4a38" alt="License: Apache-2.0" /></a>
+  <a href="https://craveup-oss.github.io/openregulars/"><img src="https://img.shields.io/badge/website-live-1d4a38" alt="Website" /></a>
+  <a href="https://loyalty-interchange.mintlify.app"><img src="https://img.shields.io/badge/docs-read-1d4a38" alt="Documentation" /></a>
   <a href="https://github.com/craveup-oss/openregulars/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-181717?logo=github" alt="GitHub Discussions" /></a>
-  <img src="https://img.shields.io/badge/protocol-working%20draft%200.1-orange" alt="Protocol status: working draft 0.1" />
 </p>
 
-<h2 align="center">Restaurant loyalty you own</h2>
+<h2 align="center">Restaurant loyalty you actually own.</h2>
 
 <p align="center">
-  Open source. Run points, stamps, and rewards on your own server, with your own guest data. Set it up in a few questions, change it by asking your AI assistant, and keep balances right when orders are retried or refunded.
+  Open-source points, stamp cards, guest records, rewards, and an exact checkout ledger on your own server.<br />
+  No vendor account required, no per-location fees. Checkout writes are safe to retry with the same key, and refunds post linked adjustments.
 </p>
-
-<h3 align="center"><a href="#install"><ins>Install OpenRegulars</ins></a> &nbsp;·&nbsp; <a href="https://craveup-oss.github.io/openregulars/#walkthrough"><ins>Run checkout through refund in your browser →</ins></a></h3>
 
 <p align="center">
-  <img src="docs/images/readme/hero.png" alt="OpenRegulars Admin showing which guests are close to a reward or have stopped coming, and first and return visits for each of the last eight weeks" width="960" />
+  <a href="#quickstart"><strong>Quickstart</strong></a> &nbsp;&middot;&nbsp;
+  <a href="https://craveup-oss.github.io/openregulars/"><strong>Website</strong></a> &nbsp;&middot;&nbsp;
+  <a href="https://craveup-oss.github.io/openregulars/#walkthrough"><strong>Run checkout through refund in your browser &rarr;</strong></a>
 </p>
 
-<p align="center"><sub>Every image here is the real product with made-up guests.</sub></p>
+<p align="center">
+  <img src="docs/images/readme/hero.png" alt="OpenRegulars Admin showing regulars close to a reward, guests gone quiet, and weekly return visits" width="960" />
+</p>
 
-## Features
+<p align="center"><sub>Screenshots use synthetic Corner Coffee, built-in sample restaurant, and demo wallet data.</sub></p>
 
-<table>
-<tr>
-<td width="50%" valign="middle">
+## Quickstart
 
-### Guided Setup
-
-Enter your restaurant name, pick stamps or points, and choose the first reward. OpenRegulars runs a test order through the real engine before anything goes live.
-
-[Quickstart →](https://loyalty-interchange.mintlify.app/get-started/quickstart)
-
-</td>
-<td width="50%">
-  <img src="docs/images/readme/setup-guide.webp" alt="The setup guide going from restaurant name to a test order that earns a free coffee" width="100%" />
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Ask Your AI
-
-Tell Claude Code or Cursor "buy 10 coffees, get one free." It tests the rule and saves a draft. You see what changes, then publish it yourself.
-
-[How it works →](docs/using-lip-with-ai.md)
-
-</td>
-<td width="50%">
-  <img src="docs/images/readme/draft-review.png" alt="A stamp card draft waiting for review, with its rules, reward value, and Publish button" width="100%" />
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Know Your Regulars
-
-See who is one visit from a reward, who has stopped coming, and who forgot to use what they earned. Each guest opens on what to do next.
-
-[Docs →](https://loyalty-interchange.mintlify.app/guides/reference-platform)
-
-</td>
-<td width="50%">
-  <img src="docs/images/readme/members.png" alt="The Members page with each guest's stamp progress, and one guest open who is a visit away from a free coffee" width="100%" />
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Points, Stamps, and More
-
-Run points with tiers, stamp cards, wallet credit, paid membership, or a mix. Edit earning rules and rewards in a form, use the JSON editor for the rest, and roll back when you need to.
-
-[Docs →](https://loyalty-interchange.mintlify.app/guides/reference-platform)
-
-</td>
-<td width="50%">
-  <img src="docs/images/readme/program.png" alt="The program builder with the earn rate form and program types" width="100%" />
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### A Record of Every Point
-
-See each point earned, spent, or taken back, and the order behind it. Entries are never edited, so you can explain any balance.
-
-[Lifecycle rules →](spec/lifecycle.md)
-
-</td>
-<td width="50%">
-  <img src="docs/images/readme/ledger.png" alt="The ledger listing accruals, redemptions, and adjustments with their order references" width="100%" />
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Safe Retries and Refunds
-
-An order sent twice with the same key counts once. A refund takes back the points it earned, and a failed payment can release the reserved reward.
-
-[Try it in your browser →](https://craveup-oss.github.io/openregulars/#walkthrough) · [Docs →](docs/restaurant-checkout-and-refunds.md)
-
-</td>
-<td width="50%">
-  <a href="https://craveup-oss.github.io/openregulars/#walkthrough"><img src="docs/images/readme/checkout.png" alt="The browser walkthrough after a partial refund, showing the request, response, and balance" width="100%" /></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Bring Guests Back
-
-Pick a group, start from a ready message, and open it in your own email with only the guests who agreed. Add a free reward if you like, then see who used it. You can also build audiences by rule, schedule rewards, and hold some guests out to compare.
-
-[Docs →](docs/engagement.md)
-
-</td>
-<td width="50%">
-  <img src="docs/images/readme/marketing.png" alt="The Marketing page with two guests who stopped coming, whether each can be emailed, and a message ready to edit" width="100%" />
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Guest Wallet
-
-Start your guest experience from a working web wallet with balance, tier, and rewards. Connect it to your own sign-in.
-
-[Docs →](docs/wallet.md)
-
-</td>
-<td width="50%">
-  <img src="docs/images/readme/wallet.png" alt="The guest wallet showing 1,700 points and available rewards" width="100%" />
-</td>
-</tr>
-</table>
-
-**Also in the box:**
-
-- **[TypeScript SDK](https://loyalty-interchange.mintlify.app/guides/typescript-sdk)**: typed calls for every step from sign-up to refund.
-- **[Webhooks](https://loyalty-interchange.mintlify.app/guides/webhooks)**: signed events after each change, with automatic retries.
-- **[Square mapping](docs/square.md)**: turn Square orders into loyalty orders. Tested with synthetic data, not certified by Square.
-- **[Locations](https://loyalty-interchange.mintlify.app/guides/postgres)**: location records, reports, and access limits for multi-unit teams.
-- **[SQLite or Postgres](https://loyalty-interchange.mintlify.app/guides/postgres)**: start with one file, then move to Postgres.
-- **[Guest import and balance migration](docs/member-migration.md)**: plan a move and check the totals.
-- **[Your own sign-in](https://loyalty-interchange.mintlify.app/guides/customer-identity)**: connect Clerk, Auth0, or any OpenID provider.
-- **[CLI](docs/running-lip.md)**: start, diagnose, and test a server from the terminal.
-- **[Open protocol](spec/README.md)**: a documented checkout contract with tests that any provider can adopt.
-
-## Is OpenRegulars right for you?
-
-OpenRegulars fits restaurants and ordering platforms that have a developer or
-integration partner. A developer connects it to your ordering system or POS.
-It does not send email or SMS by itself, and it comes with community support,
-not an uptime guarantee.
-
-[Compare OpenRegulars with your current loyalty setup →](docs/evaluate-with-ai.md)
-
----
-
-## Works With Your AI Assistant
-
-Paste this into Claude Code, Codex, or Cursor:
-
-```text
-Install https://github.com/craveup-oss/openregulars and open it.
-Then ask about our current loyalty setup and compare the two in a table.
-```
-
-| You ask for | It uses |
-| --- | --- |
-| Install, open, or set up OpenRegulars | [`AGENTS.md`](AGENTS.md) |
-| A comparison with your current setup | [Comparison guide](docs/evaluate-with-ai.md) |
-| A program change | MCP server: [`.mcp.json`](.mcp.json) for Claude Code, [`mcp.json`](mcp.json) for Cursor |
-| Integration code | [Skills](skills/README.md), [`llms.txt`](llms.txt), and [prompts](docs/ai-prompts.md) |
-
----
-
-## Install
-
-### From source
-
-Requires Git and Node.js 22 or newer.
+Requires Git and Node.js 22 or newer. No API key, account, or Docker needed for the first look.
 
 ```bash
 git clone https://github.com/craveup-oss/openregulars.git
 cd openregulars
-npm install
-npm start
+npm install && npm start
 ```
 
-Admin opens in your browser and starts the setup guide. Add `-- --no-open` to
-skip the browser. Your data stays in `.lip/` on your computer.
+Open the Admin URL printed in your terminal (default: `http://127.0.0.1:3210/admin/`). Add `-- --no-open` to skip opening the browser automatically. Data stays in `.lip/` on your machine.
 
 ### With Docker
 
@@ -206,47 +49,174 @@ cd openregulars
 docker compose up --build
 ```
 
-Open [Admin](http://127.0.0.1:3210/admin/) and sign in with
-`lip-local-compose-key-change-me`. The sample guest wallet runs at
-[127.0.0.1:3230](http://127.0.0.1:3230/). Change the key before anyone else can
-reach the server.
+Open [Admin](http://127.0.0.1:3210/admin/) and sign in with `lip-local-compose-key-change-me`. The sample guest wallet runs at [127.0.0.1:3230](http://127.0.0.1:3230/). Change the key before exposing the server beyond localhost.
 
-### Add it to your app
+### TypeScript SDK
 
 ```bash
 npm install @loyalty-interchange/sdk
 ```
 
-npm packages can be older than this repository. Check the version before you
-rely on a new feature.
+## What's Inside
 
-OpenRegulars was called Loyalty Interchange Protocol. The npm packages, `lip`
-commands, and `/lip/v1` API keep their original names, so existing integrations
-continue to work. Old GitHub links redirect here.
+<table>
+<tr>
+<td width="50%" valign="middle">
 
-Next: [run and configure OpenRegulars](docs/running-lip.md) ·
-[deploy it](docs/deployment.md) · [API endpoints](docs/api-endpoints.md) ·
-[all docs](docs/README.md)
+### Guided Setup
 
----
+Pick a restaurant name, choose points or stamps, and set your first reward. A test order runs through the real engine before you publish anything.
 
-## Community &amp; Support
+[Quickstart &rarr;](https://loyalty-interchange.mintlify.app/get-started/quickstart)
 
-- **Questions and ideas:** [GitHub Discussions](https://github.com/craveup-oss/openregulars/discussions)
+</td>
+<td width="50%">
+  <img src="docs/images/readme/setup-guide.webp" alt="Setup guide offering to configure a restaurant or explore with sample guests first" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Drafts Before Publish
+
+Edit earn rates and rewards in draft mode. Guests see nothing until you publish, and existing balances stay as they are. Choose points or stamps before your first real guest.
+
+[Reference platform &rarr;](https://loyalty-interchange.mintlify.app/guides/reference-platform)
+
+</td>
+<td width="50%">
+  <img src="docs/images/readme/program.png" alt="Program builder showing published revision, earn rate form, and program models" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Know Your Regulars
+
+See guests one visit from a reward, regulars (3+ visits) gone quiet for 21 days, and unused rewards. Open any guest for visit history, stamp progress, and marketing consent.
+
+[Admin guide &rarr;](https://loyalty-interchange.mintlify.app/guides/reference-platform)
+
+</td>
+<td width="50%">
+  <img src="docs/images/readme/members.png" alt="Members page with stamp progress and marketing consent controls" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Consent-Aware Outreach
+
+Pick a group, edit the message yourself, and open it in your own email client or copy the opted-in addresses. There is no built-in email or SMS sender; operators can queue segment messages to a webhook connector they configure.
+
+[Engagement docs &rarr;](docs/engagement.md)
+
+</td>
+<td width="50%">
+  <img src="docs/images/readme/marketing.png" alt="Marketing workspace with opted-in status and an editable email draft" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Append-Only Ledger
+
+Earned points, captured rewards, and refund adjustments write immutable entries tied to their source order ID, so any balance can be explained after the fact.
+
+[Lifecycle rules &rarr;](spec/lifecycle.md)
+
+</td>
+<td width="50%">
+  <img src="docs/images/readme/ledger.png" alt="Audit ledger showing accrual, redemption, and adjustment entries with order references" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Safe Retries and Refunds
+
+Retries with the same `idempotency_key` return the original response instead of double-posting. Partial refunds record linked adjustments. On a failed payment, your integration reverses the hold (unreleased holds expire).
+
+[Try it in your browser &rarr;](https://craveup-oss.github.io/openregulars/#walkthrough) &middot; [Checkout docs &rarr;](docs/restaurant-checkout-and-refunds.md)
+
+</td>
+<td width="50%">
+  <a href="https://craveup-oss.github.io/openregulars/#walkthrough"><img src="docs/images/readme/checkout.png" alt="Interactive browser walkthrough after a partial refund showing request, response, and balance" width="100%" /></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Ask Your AI (MCP)
+
+Preview a program rule or save a draft from Claude Code, Claude Desktop, or Cursor. A human always reviews and publishes drafts in Admin.
+
+[MCP guide &rarr;](docs/using-lip-with-ai.md)
+
+</td>
+<td width="50%">
+  <img src="docs/images/readme/draft-review.png" alt="Stamp card draft waiting for human review with Publish button" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Reference Guest Wallet
+
+Start from a responsive web wallet showing balance, tier progress, and ready rewards. Uses OIDC Authorization Code + PKCE through a BFF so merchant keys stay off guest devices.
+
+[Wallet docs &rarr;](docs/wallet.md)
+
+</td>
+<td width="50%">
+  <img src="docs/images/readme/wallet.png" alt="Reference guest wallet displaying 1,700 points and available rewards" width="100%" />
+</td>
+</tr>
+</table>
+
+## Works With Your AI Assistant (MCP)
+
+OpenRegulars ships an official MCP server (`@loyalty-interchange/mcp`) for both everyday operator questions and integration development. It never publishes a program, changes a guest's balance, or sends a message.
+
+| Ask | Tool | What it does |
+| --- | --- | --- |
+| "Who should I reach out to this week?" | `lip_guests_worth_a_look` | Lists regulars close to a reward, gone quiet (21 days), or holding an unused reward, with marketing consent status |
+| "How is Maya doing?" | `lip_guest` | Shows visit history, reward progress, and consent for one guest |
+| "Was this week better than last?" | `lip_week_summary` | Compares the last 7 days with the prior 7, plus 8-week first vs. return visits and attention-group totals (no guest details) |
+| "What's live right now?" | `lip_workspace_status` | Shows active rules, guest count, and any unpublished draft |
+| "What if we did buy 10, get 1 free?" | `lip_preview_program` | Simulates the rule without saving anything (requires `operator` key) |
+| "Save that as a draft" | `lip_draft_program` | Replaces the whole program with one earning rule and one reward as an unpublished draft (requires `operator` key; hidden when `LIP_MCP_READ_ONLY=true`). Edit multi-reward or tiered programs in Admin Configure |
+
+First names, visit dates, earnings, reward progress, and marketing answers go to your AI app and its provider. Last names, email addresses, phone numbers, birth dates, and raw guest IDs are held back by default, and guests are addressed by ephemeral session references. Use a tenant-wide `viewer` key for guest and status questions (keep it private: the key itself can read all guest contact details). `lip_preview_program` and `lip_draft_program` require a tenant-wide `operator` key (which has broader server permissions); `LIP_MCP_READ_ONLY` only hides write tools without narrowing the key itself. See [Using OpenRegulars with AI](docs/using-lip-with-ai.md) for setup, key scope, and the full list of spec/SDK tools.
+
+## Also Included
+
+- **[Webhooks](https://loyalty-interchange.mintlify.app/guides/webhooks):** signed CloudEvents after mutations, with retries.
+- **[SQLite or Postgres](https://loyalty-interchange.mintlify.app/guides/postgres):** start with a single local file, scale to tenant-scoped Postgres.
+- **[CSV import & migration](docs/member-migration.md):** checksummed full-state exports, opening-balance plans, and reconciliation checks.
+- **[Square mapping](docs/square.md):** maps Square orders and refunds against synthetic fixtures (not certified by Square).
+- **[Your own identity provider](https://loyalty-interchange.mintlify.app/guides/customer-identity):** keep customer login in Clerk, Auth0, or your own app; checkout calls pass an opaque member ID.
+- **[CLI](docs/running-lip.md):** `serve`, `doctor`, `test`, and `validate` from the terminal.
+- **[Open protocol](spec/README.md):** portable checkout contract with black-box conformance tests.
+
+## Limits (pre-1.0)
+
+OpenRegulars is built for restaurants, ordering platforms, and agencies with a developer or technical owner to wire it to a POS or ordering flow.
+
+- **Not a turnkey marketing SaaS:** there is no built-in email or SMS delivery. Operators can queue segment messages to a webhook connector they configure. Connecting Gmail in Settings currently supports a self-addressed test email only, and AI provider settings currently support connection tests and sample drafts (guest drafting is not wired into Admin yet).
+- **Pre-1.0 software:** tests verify the supplied implementation and fixtures, not third-party production SLOs. Community support via GitHub.
+- **Former name:** previously called Loyalty Interchange Protocol. npm packages (`@loyalty-interchange/*`), `lip` CLI, and `/lip/v1` routes keep those names for compatibility.
+
+[Compare OpenRegulars with your current loyalty setup &rarr;](docs/evaluate-with-ai.md)
+
+## Community & Support
+
+- **Questions & ideas:** [GitHub Discussions](https://github.com/craveup-oss/openregulars/discussions)
 - **Bugs:** [Open an issue](https://github.com/craveup-oss/openregulars/issues)
-- **Try it with us:** [Design partner path](docs/design-partners.md) for teams with a real ordering or refund problem
-- **Security:** Report privately. See [SECURITY.md](SECURITY.md)
-- **Privacy:** [Telemetry](docs/telemetry.md) is off by default. The daily update check sends nothing about your install and has its own switch
-- **Show support:** [Star this repository](https://github.com/craveup-oss/openregulars)
+- **Design partners:** [Bring one real ordering or refund edge](docs/design-partners.md)
+- **Security:** Report privately via [SECURITY.md](SECURITY.md)
+- **Privacy:** [Telemetry](docs/telemetry.md) is off by default. The landing page makes one disclosed unauthenticated request to GitHub for the star badge. The daily update check is **on by default**, can be turned off in Settings &gt; About or with `LIP_UPDATE_CHECK=false`, sends no install details, and exposes the server's IP address to GitHub.
 
----
+## Developing & License
 
-## Developing
-
-Start with [CONTRIBUTING.md](CONTRIBUTING.md) and run `npm run verify` before
-opening a pull request. The [platform plan](PLAN.md) lists what is done and what
-is still unproven. The [release guide](docs/releasing.md) covers releases.
-
-## License
-
-OpenRegulars is free and open source under the [Apache-2.0 License](LICENSE).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and run `npm run verify` before opening a PR. Free and open source under the [Apache-2.0 License](LICENSE).

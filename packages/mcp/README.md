@@ -13,34 +13,43 @@ restaurant, QSR, coffee, and franchise ordering systems.
 npm install @loyalty-interchange/mcp
 ```
 
-## Guest tools
+## Guest, support, and debugging tools
 
 With OpenRegulars running, an assistant can answer an owner's everyday
 questions with the same rules as Admin: who is worth getting in touch with
-(`lip_guests_worth_a_look`), how one guest is doing (`lip_guest`), and this week
-against last (`lip_week_summary`). They only read.
+(`lip_guests_worth_a_look`), how one guest is doing (`lip_guest`), this week
+against last (`lip_week_summary`), one guest's issued rewards wallet
+(`lip_list_issued_rewards`), an order's ledger history (`lip_order_ledger`),
+reward eligibility for a candidate order (`lip_explain_order`), and candidate
+duplicate accounts (`lip_check_account_conflicts`). They only read.
+`lip_preview_gift_payload` validates example issue-reward payloads and webhook
+events locally without calling a server or issuing anything.
 
 Results go to the AI app you connect and to whoever runs it. They carry a first
 name, visit facts, reward progress and the guest's marketing answer. A guest is
 called by a reference that lasts until the AI app restarts the server, never by
-their ID. Email address, phone number and birth date stay out unless you set
+their ID. Issued-reward codes/QR values and free-text cancellation reasons are
+omitted. Email address, phone number and birth date stay out unless you set
 `LIP_MCP_SHARE_CONTACT_DETAILS=true`, and then come only from `lip_guest` for a
 guest who agreed to marketing, when nobody at the same address or number said
 no. A guest is looked up by reference or first name.
 
 ## Program tools
 
-An assistant can check the live program (`lip_workspace_status`), simulate a new
-one (`lip_preview_program`), and save a draft (`lip_draft_program`). A person
-publishes the draft in Admin. Set `LIP_MCP_READ_ONLY=true` to hide every tool
-that writes.
+An assistant can check the live program (`lip_workspace_status`), list live and
+draft rewards (`lip_list_rewards`), simulate a new program
+(`lip_preview_program`), add a single reward to the unpublished draft
+(`lip_add_reward_draft`), or save a draft program (`lip_draft_program`). A
+person publishes the draft in Admin. Set `LIP_MCP_READ_ONLY=true` to hide every
+tool that writes (`lip_add_reward_draft` and `lip_draft_program`).
 
 It connects to `http://127.0.0.1:3210` by default. Set `LIP_BASE_URL` and
-`LIP_API_KEY` for another server. Use a key with the `viewer` role for guest
-questions, or `operator` if the assistant should save drafts. See
+`LIP_API_KEY` for another server. Use a key with the `viewer` role for
+read-only tools (guest, issued-reward, order-debug, conflict, and reward
+reads), or `operator` if the assistant should preview or save drafts. See
 [Using OpenRegulars with AI](https://github.com/craveup-oss/openregulars/blob/main/docs/using-lip-with-ai.md)
-for what each key can do and how to connect Claude Code, Claude Desktop and
-Cursor.
+for the full 20-tool table, what each key can do, and how to connect Claude
+Code, Claude Desktop and Cursor.
 
 ## Documentation
 

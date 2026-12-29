@@ -301,14 +301,22 @@ Once connected, ask in your own words:
 - "How is Maya doing?"
 - "Was this week better than last week?"
 
-| Tool                      | What it answers                                                                                   |
-| ------------------------- | ------------------------------------------------------------------------------------------------- |
-| `lip_guests_worth_a_look` | Guests close to a reward, gone quiet, or holding a reward they have not used, and why             |
-| `lip_guest`               | One guest's visits, progress toward the next reward, and whether they agreed to marketing         |
-| `lip_week_summary`        | Visits in the last 7 days against the 7 before, and eight weeks of first and return visits        |
+| Tool                      | What it answers                                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `lip_guests_worth_a_look` | Guests close to a reward, gone quiet, or holding a reward they have not used, and why                         |
+| `lip_guest`               | One guest's visits, progress toward the next reward, and whether they agreed to marketing                     |
+| `lip_week_summary`        | Visits in the last 7 days against the 7 before, and eight weeks of first and return visits                    |
+| `lip_list_issued_rewards` | One guest's issued rewards/coupons wallet (active, reserved, redeemed, expired, cancelled) without code values |
+| `lip_order_ledger`        | All ledger entries, adjustments, reversals, and reservations for one order ID                                 |
+| `lip_explain_order`       | Why a candidate order earns points or passes/fails each reward against the live program rules                 |
+| `lip_check_account_conflicts` | Candidate duplicate accounts (shared phone, shared email, or same first name as a weak signal) without merging |
 
 These use the same rules as Admin Home and Members, so the assistant and the
-screen agree. They only read.
+screen agree. They only read. `lip_preview_gift_payload` validates example
+issue-reward payloads and webhook events locally without calling a server or
+issuing anything. `lip_check_account_conflicts` normalizes full phone numbers
+(with US/international country-code rules and labeled extension stripping) and
+never exposes raw emails, phone numbers, or internal IDs.
 
 ### What leaves your server
 
@@ -361,8 +369,8 @@ its model.
 
 ### Read-only mode and which key to use
 
-Set `LIP_MCP_READ_ONLY=true` to hide every tool that writes. Today that is
-`lip_draft_program`. The connection snippets above set it. Versions up to 0.4.0
+Set `LIP_MCP_READ_ONLY=true` to hide every tool that writes. Today those are
+`lip_add_reward_draft` and `lip_draft_program`. The connection snippets above set it. Versions up to 0.4.0
 do not know this setting or the guest tools, so use a newer one. With a
 `viewer` key, drafting is refused by the server whatever the version.
 
@@ -370,10 +378,10 @@ Give the assistant its own key, made in Admin, so you can switch it off without
 touching anything else. Admin shows when each key was last used, which tells
 you whether the assistant is connected.
 
-| Key role   | Works with                                    | What the key can do on the server                                                                                         |
-| ---------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `viewer`   | Guest tools and `lip_workspace_status`        | Read only. Cannot preview, draft or change anything.                                                                      |
-| `operator` | Everything, including `lip_draft_program`     | Can save a draft but cannot publish it, roll back, change Settings, or manage keys and users. It can also do everything else Admin can. |
+| Key role   | Works with                                                                                                           | What the key can do on the server                                                                                                      |
+| ---------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `viewer`   | Guest, issued-reward, order-debug, and conflict tools, `lip_list_rewards`, and `lip_workspace_status`                | Read only. Cannot preview, draft or change anything.                                                                                   |
+| `operator` | Everything, including `lip_preview_program`, `lip_add_reward_draft`, and `lip_draft_program`                         | Can save a draft but cannot publish it, roll back, change Settings, or manage keys and users. It can also do everything else Admin can. |
 
 Two things to know before choosing:
 
@@ -404,21 +412,30 @@ guests.
 
 ### MCP tools
 
-| Tool                      | Purpose                                                  |
-| ------------------------- | -------------------------------------------------------- |
-| `lip_guests_worth_a_look` | Guests worth getting in touch with, and why              |
-| `lip_guest`               | One guest's visits, reward progress and marketing answer |
-| `lip_week_summary`        | This week compared with last                             |
-| `lip_workspace_status`    | Live program, guest count, and any draft                 |
-| `lip_preview_program`     | Simulate a points or stamps program; saves nothing       |
-| `lip_draft_program`       | Save a draft for a person to publish in Admin            |
-| `lip_index`               | Return `llms.txt`                                        |
-| `lip_read_doc`            | Read allowed docs/spec files                             |
-| `lip_list_api_operations` | Summarize `spec/openapi.yaml`                            |
-| `lip_list_schemas`        | Schema names for validation                              |
-| `lip_validate_json`       | Validate JSON against a schema                           |
-| `lip_checkout_flow`       | Checkout + refund lifecycle checklist                    |
-| `lip_sdk_snippet`         | TypeScript snippet for an operation                      |
+OpenRegulars exposes **20 MCP tools** (18 read-only, 2 write tools hidden by `LIP_MCP_READ_ONLY=true`):
+
+| Tool                          | Purpose                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------- |
+| `lip_guests_worth_a_look`     | Guests worth getting in touch with, and why                                  |
+| `lip_guest`                   | One guest's visits, reward progress and marketing answer                     |
+| `lip_week_summary`            | This week compared with last                                                 |
+| `lip_list_issued_rewards`     | One guest's issued rewards/coupons wallet (omits code/QR values and IDs)     |
+| `lip_preview_gift_payload`    | Preview and validate an issue-reward request and webhook event locally       |
+| `lip_order_ledger`            | Ledger entries, adjustments, reversals, and reservations for one order ID    |
+| `lip_explain_order`           | Explain earning and reward eligibility for a candidate order                 |
+| `lip_check_account_conflicts` | Find candidate duplicate accounts without merging or exposing raw contacts   |
+| `lip_workspace_status`        | Live program, guest count, and any draft                                     |
+| `lip_list_rewards`            | Live reward catalog and any unpublished draft rewards (with diff)            |
+| `lip_preview_program`         | Simulate a points or stamps program; saves nothing                           |
+| `lip_add_reward_draft`        | *(Write)* Add one reward to the unpublished draft without replacing others   |
+| `lip_draft_program`           | *(Write)* Save a draft program for a person to publish in Admin              |
+| `lip_index`                   | Return `llms.txt`                                                            |
+| `lip_read_doc`                | Read allowed docs/spec files                                                 |
+| `lip_list_api_operations`     | Summarize `spec/openapi.yaml`                                                |
+| `lip_list_schemas`            | Schema names for validation                                                  |
+| `lip_validate_json`           | Validate JSON against a schema                                               |
+| `lip_checkout_flow`           | Checkout + refund lifecycle checklist                                        |
+| `lip_sdk_snippet`             | TypeScript snippet for an operation                                          |
 
 ## MCP terminology
 

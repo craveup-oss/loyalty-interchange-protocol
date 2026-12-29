@@ -381,14 +381,14 @@ describe("lip_list_campaigns", () => {
 
   it("caps displayed campaigns at 50", () => {
     const raw = makeRawSnapshot();
-    raw.campaigns.campaigns = Array.from({ length: 55 }, (_, i) => ({
+    const campaigns: Array<Record<string, unknown>> = Array.from({ length: 55 }, (_, i) => ({
       campaign_id: `cmp-${i}`,
       name: `Campaign ${i}`,
       reward_id: "free-coffee",
       segment_id: "seg-static-vip",
       status: "draft"
     }));
-    const output = listCampaigns(parseCampaignSnapshot(raw, false));
+    const output = listCampaigns(parseCampaignSnapshot({ ...raw, campaigns: { ...raw.campaigns, campaigns } }, false));
     expect(output).toContain("Total matching campaigns: 55. Showing the first 50.");
     expect(output).toContain("...and 5 more campaigns omitted.");
   });
@@ -426,13 +426,13 @@ describe("lip_list_segments", () => {
 
   it("caps displayed segments at 50", () => {
     const raw = makeRawSnapshot();
-    raw.campaigns.segments = Array.from({ length: 54 }, (_, i) => ({
+    const segments: Array<Record<string, unknown>> = Array.from({ length: 54 }, (_, i) => ({
       segment_id: `seg-${i}`,
       name: `Segment ${i}`,
       mode: "static",
       member_ids: ["member-ana-1001"]
     }));
-    const output = listSegments(parseCampaignSnapshot(raw, false));
+    const output = listSegments(parseCampaignSnapshot({ ...raw, campaigns: { ...raw.campaigns, segments } }, false));
     expect(output).toContain("Total segments: 54. Showing the first 50.");
     expect(output).toContain("...and 4 more segments omitted.");
   });
@@ -703,10 +703,108 @@ describe("lip_preview_segment", () => {
 
     const previewAmbiguous = previewSegment(snapshot, { segment_id: "seg-clash‹a" }, opts);
     expect(previewAmbiguous).toContain("More than one segment matches");
+    expect(previewAmbiguous).not.toContain("seg-clash");
 
     const cmpOut = listCampaigns(snapshot);
     expect(cmpOut).not.toContain("member-ana-1001");
     expect(cmpOut).toContain("Winback for [redacted]");
+  });
+
+  it("returns identical constant replies for missing segment guesses to prevent member-ID existence oracles", () => {
+    const snapshot = parseCampaignSnapshot(makeRawSnapshot(), false);
+    const missingMemberGuess = previewSegment(snapshot, { segment_id: "member-ana-1001" }, opts);
+    const missingOtherGuess = previewSegment(snapshot, { segment_id: "no-such-segment-999" }, opts);
+    expect(missingMemberGuess).toBe(missingOtherGuess);
+    expect(missingMemberGuess).toBe("That segment was not found. Call lip_list_segments to see available segments.");
+  });
+
+  it("checks sanitized-ID collisions before exact match and notes cleaned segment IDs", () => {
+    const raw = makeRawSnapshot();
+    (raw.campaigns.segments as Array<Record<string, unknown>>).push(
+      {
+        segment_id: "seg-exact",
+        name: "Exact",
+        mode: "static",
+        member_ids: ["member-ana-1001"]
+      },
+      {
+        segment_id: "seg-\u200Bexact",
+        name: "Invisible Duplicate",
+        mode: "static",
+        member_ids: ["member-ana-1001"]
+      },
+      {
+        segment_id: "seg-dirty\n<x>",
+        name: "Dirty ID",
+        mode: "static",
+        member_ids: ["member-ana-1001"]
+      }
+    );
+    const snapshot = parseCampaignSnapshot(raw, false);
+    expect(previewSegment(snapshot, { segment_id: "seg-exact" }, opts))
+      .toBe("More than one segment matches that ID after text cleanup. Choose a distinct segment ID in Admin.");
+    expect(listSegments(snapshot)).toContain("lookup ID differs from raw Admin ID");
+  });
+
+  it("redacts member IDs before truncating to 80 chars, uses token boundaries on free text only, and redacts preview tier names", () => {
+    const raw = makeRawSnapshot();
+    raw.members.push(
+      {
+        member: {
+          member_id: "1000",
+          status: "active",
+          joined_at: "2026-10-01T00:00:00.000Z",
+          identities: [{ issuer: "app" }],
+          attributes: { name: "NumGuest" }
+        },
+        balance: { unit: "stamps", available: 1000 }
+      } as never,
+      {
+        member: {
+          member_id: "vip",
+          status: "active",
+          joined_at: "2026-10-02T00:00:00.000Z",
+          identities: [{ issuer: "app" }],
+          attributes: { name: "VipGuest" }
+        },
+        balance: { unit: "stamps", available: 10 }
+      } as never
+    );
+    raw.program.tiers[1]!.name = "Gold for member-ana-1001";
+    raw.campaigns.campaigns[0]!.name = `${"A".repeat(75)} member-ana-1001`;
+    (raw.campaigns.segments as Array<Record<string, unknown>>).push({
+      segment_id: "seg-num-rule",
+      name: "Numeric Rule",
+      mode: "dynamic",
+      member_ids: [],
+      rules: { minimum_available_balance: 1000 }
+    });
+    const snapshot = parseCampaignSnapshot(raw, false);
+
+    const cmpOut = listCampaigns(snapshot);
+    expect(cmpOut).not.toContain("member-ana");
+    expect(cmpOut).toContain(`${"A".repeat(75)} [red…`);
+    expect(cmpOut).not.toMatch(/A{70,} mem/);
+
+    const segOut = listSegments(snapshot);
+    expect(segOut).toContain("minimum_available_balance: 1000");
+    expect(segOut).toContain("seg-static-vip");
+    expect(segOut).toContain("Gold for [redacted] (gold)");
+
+    const previewOut = previewSegment(snapshot, { tier_ids: ["gold"] }, opts);
+    expect(previewOut).toContain("Gold for [redacted] (gold)");
+    expect(previewOut).not.toContain("member-ana-1001");
+  });
+
+  it("still emits failure note when one run has failed > 0 and another omits failed", () => {
+    const raw = makeRawSnapshot();
+    raw.campaigns.runs = [
+      { campaign_id: "cmp-winter\n<tag>", issued: 1, skipped: 0, failed: 2, holdout: 0 },
+      { campaign_id: "cmp-winter\n<tag>", issued: 1, skipped: 0, holdout: 0 }
+    ] as never;
+    const cmpOut = listCampaigns(parseCampaignSnapshot(raw, false));
+    expect(cmpOut).toContain("failed: unknown");
+    expect(cmpOut).toContain("Raw error strings are omitted");
   });
 
   it("fails closed when a Workspace mock does not provide campaigns()", async () => {

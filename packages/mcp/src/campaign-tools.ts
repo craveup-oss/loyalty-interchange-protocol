@@ -13,6 +13,22 @@ const MAX_RULE_KEYS_SHOWN = 10;
 const CAMPAIGN_STATUSES = ["draft", "active", "paused", "scheduled", "completed", "expired"] as const;
 const SEGMENT_MEMBER_STATUSES = ["active", "suspended", "closed"] as const;
 
+const MAX_TEXT_LENGTH = 80;
+
+// Flatten without truncating so member-ID redaction completes before the 80-character cap.
+const flatten = (value: string): string =>
+  plainText(value)
+    .replace(/\p{Pd}/gu, "-")
+    .replace(/</g, "‹")
+    .replace(/>/g, "›");
+
+const truncateText = (value: string): string => {
+  const characters = [...value];
+  return characters.length > MAX_TEXT_LENGTH
+    ? `${characters.slice(0, MAX_TEXT_LENGTH).join("")}…`
+    : value;
+};
+
 const time = z
   .string()
   .refine((value) => Number.isFinite(Date.parse(value)))
@@ -59,7 +75,7 @@ type ParsedSegmentRules = z.infer<typeof segmentRulesSchema>;
 
 const segmentSchema = z.object({
   segment_id: z.string(),
-  name: z.string().transform(inert),
+  name: z.string().transform(flatten),
   mode: z.enum(["static", "dynamic"]).optional(),
   member_ids: z.array(z.string()).default([]),
   rules: z.unknown().optional(),
@@ -83,14 +99,14 @@ const segmentSchema = z.object({
 const campaignSnapshotSchema = z.object({
   generated_at: time,
   program: z.object({
-    name: z.string().transform(inert),
+    name: z.string().transform(flatten),
     tiers: z.array(z.object({
       tier_id: z.string(),
-      name: z.string().transform(inert)
+      name: z.string().transform(flatten)
     })).optional(),
     rewards: z.array(z.object({
       reward_id: z.string(),
-      name: z.string().transform(inert)
+      name: z.string().transform(flatten)
     }))
   }),
   members: z.array(z.object({
@@ -122,7 +138,7 @@ const campaignSnapshotSchema = z.object({
     segments: z.array(segmentSchema),
     campaigns: z.array(z.object({
       campaign_id: z.string(),
-      name: z.string().transform(inert),
+      name: z.string().transform(flatten),
       reward_id: z.string(),
       segment_id: z.string(),
       status: z.string(),
@@ -281,9 +297,9 @@ function guestNameOf(entry: CampaignMember, profile: CampaignProfile | undefined
   return first ? guestText(first) : "No name on record";
 }
 
-function tierLabel(tierId: string, tierNames: Map<string, string>): string {
+function tierLabel(tierId: string, tierNames: Map<string, string>, safeText: (value: string) => string): string {
   const name = tierNames.get(tierId);
-  return name ? `${name} (${inert(tierId)})` : inert(tierId);
+  return name ? `${safeText(name)} (${inert(tierId)})` : inert(tierId);
 }
 
 interface UnevaluatedRule {
@@ -295,26 +311,15 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function knownMemberIdsOf(snapshot: CampaignSnapshot): string[] {
-  return [...new Set([
+// Compile one token-bounded regex per call; redact full flattened free text before truncating.
+function makeTextRedactor(snapshot: CampaignSnapshot): (value: string) => string {
+  const ids = [...new Set([
     ...snapshot.members.map(({ member }) => member.member_id),
     ...snapshot.customer_data.profiles.map(({ member_id }) => member_id)
-  ].flatMap((id) => [id, inert(id)]).filter(Boolean))].sort((left, right) => right.length - left.length);
-}
-
-function redactMemberIds(value: string, sortedMemberIds: string[]): string {
-  let result = value;
-  for (const id of sortedMemberIds) {
-    if (!id) continue;
-    const escaped = escapeRegExp(id);
-    const pattern = id.length >= 4
-      ? new RegExp(escaped, "gi")
-      : new RegExp(`(^|[^A-Za-z0-9])${escaped}(?=$|[^A-Za-z0-9])`, "gi");
-    result = result.replace(pattern, (_match, prefix?: string) =>
-      id.length >= 4 ? "[redacted]" : `${prefix ?? ""}[redacted]`
-    );
-  }
-  return result;
+  ].flatMap((id) => [id, flatten(id)]).filter(Boolean))].sort((left, right) => right.length - left.length);
+  if (ids.length === 0) return (value) => truncateText(flatten(value));
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${ids.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}_-])`, "giu");
+  return (value) => truncateText(flatten(value).replace(pattern, "[redacted]"));
 }
 
 const formatAttributeRule = (attr: AttributeRuleSummary): string => {
@@ -353,7 +358,11 @@ function unevaluatedRulesOf(segment: CampaignSegment): UnevaluatedRule[] {
   return skipped;
 }
 
-function describeSegmentRules(segment: CampaignSegment, tierNames: Map<string, string>): string[] {
+function describeSegmentRules(
+  segment: CampaignSegment,
+  tierNames: Map<string, string>,
+  safeText: (value: string) => string
+): string[] {
   if (segmentModeOf(segment) === "static") return [];
   if (segment.rulesUnreadable) return ["rules unreadable, not evaluated"];
   const rules: ParsedSegmentRules = segment.rules ?? {};
@@ -363,7 +372,7 @@ function describeSegmentRules(segment: CampaignSegment, tierNames: Map<string, s
     lines.push(`statuses: ${cappedList(statuses) || "none"}`);
   }
   if (rules.tier_ids) {
-    const tiers = [...new Set(rules.tier_ids.map((id) => tierLabel(id, tierNames)))];
+    const tiers = [...new Set(rules.tier_ids.map((id) => tierLabel(id, tierNames, safeText)))];
     lines.push(`tier_ids: ${cappedList(tiers) || "none"}`);
   }
   if (rules.minimum_available_balance !== undefined) {
@@ -515,8 +524,7 @@ export function listCampaigns(
   snapshot: CampaignSnapshot,
   statusFilter?: (typeof CAMPAIGN_STATUSES)[number]
 ): string {
-  const memberIds = knownMemberIdsOf(snapshot);
-  const safe = (value: string) => redactMemberIds(value, memberIds);
+  const safeText = makeTextRedactor(snapshot);
   const rewardNames = new Map(snapshot.program.rewards.map(({ reward_id, name }) => [reward_id, name]));
   const segmentNames = new Map(snapshot.campaigns.segments.map(({ segment_id, name }) => [segment_id, name]));
   const runStats = new Map<string, RunAggregate>();
@@ -548,7 +556,7 @@ export function listCampaigns(
     ? snapshot.campaigns.campaigns.filter((campaign) => campaign.status === statusFilter)
     : snapshot.campaigns.campaigns;
 
-  const heading = `Campaigns for ${safe(snapshot.program.name)} (as of ${dateOf(snapshot.generated_at)}, read-only)${statusFilter ? ` — status: ${statusFilter}` : ""}.`;
+  const heading = `Campaigns for ${safeText(snapshot.program.name)} (as of ${dateOf(snapshot.generated_at)}, read-only)${statusFilter ? ` — status: ${statusFilter}` : ""}.`;
   const footer = "Read-only: no campaigns were created, changed, paused, or run. Member IDs from guest records, issued reward IDs, run actors, and raw run error strings are omitted; free-text names and IDs set in Admin are shown as sanitized data.";
 
   if (filtered.length === 0) {
@@ -567,7 +575,7 @@ export function listCampaigns(
     const rewardName = rewardNames.get(campaign.reward_id);
     const segmentName = segmentNames.get(campaign.segment_id);
     const stats = runStats.get(campaign.campaign_id);
-    if (stats && !stats.failedMissing && stats.failed > 0n) anyFailures = true;
+    if (stats && stats.failed > 0n) anyFailures = true;
 
     const runSummary = stats
       ? (() => {
@@ -580,8 +588,8 @@ export function listCampaigns(
 
     const details: string[] = [
       `status: ${inert(campaign.status)}`,
-      `reward: ${rewardName ? `${safe(rewardName)} (${safe(inert(campaign.reward_id))})` : safe(inert(campaign.reward_id))}`,
-      `segment: ${segmentName ? `${safe(segmentName)} (${safe(inert(campaign.segment_id))})` : safe(inert(campaign.segment_id))}`,
+      `reward: ${rewardName ? `${safeText(rewardName)} (${inert(campaign.reward_id)})` : inert(campaign.reward_id)}`,
+      `segment: ${segmentName ? `${safeText(segmentName)} (${inert(campaign.segment_id)})` : inert(campaign.segment_id)}`,
       ...(campaign.starts_at ? [`starts_at: ${campaign.starts_at}`] : []),
       ...(campaign.ends_at ? [`ends_at: ${campaign.ends_at}`] : []),
       ...(campaign.holdout_percent !== undefined ? [`holdout_percent: ${campaign.holdout_percent}%`] : []),
@@ -590,7 +598,7 @@ export function listCampaigns(
       ...(campaign.last_run_at ? [`last_run_at: ${campaign.last_run_at}`] : []),
       runSummary
     ];
-    return `${index + 1}. ${safe(campaign.name)} (campaign_id: ${safe(inert(campaign.campaign_id))}) — ${details.join(" | ")}`;
+    return `${index + 1}. ${safeText(campaign.name)} (campaign_id: ${inert(campaign.campaign_id)}) — ${details.join(" | ")}`;
   });
 
   return [
@@ -604,10 +612,9 @@ export function listCampaigns(
 }
 
 export function listSegments(snapshot: CampaignSnapshot): string {
-  const memberIds = knownMemberIdsOf(snapshot);
-  const safe = (value: string) => redactMemberIds(value, memberIds);
+  const safeText = makeTextRedactor(snapshot);
   const segments = snapshot.campaigns.segments;
-  const heading = `Segments for ${safe(snapshot.program.name)} (as of ${dateOf(snapshot.generated_at)}, read-only).`;
+  const heading = `Segments for ${safeText(snapshot.program.name)} (as of ${dateOf(snapshot.generated_at)}, read-only).`;
   const footer = "Read-only: no segments were created, modified, or deleted. Member IDs from guest records, contact details, and raw attribute values are omitted; free-text names and IDs set in Admin are shown as sanitized data.";
 
   if (segments.length === 0) {
@@ -640,10 +647,14 @@ export function listSegments(snapshot: CampaignSnapshot): string {
     if (evaluation.missingCount > 0) {
       countParts.push(`not in snapshot: ${evaluation.missingCount}`);
     }
-    const ruleSummary = describeSegmentRules(segment, tierNames);
-    const header = `${index + 1}. ${safe(segment.name)} (segment_id: ${safe(inert(segment.segment_id))}) — mode: ${mode} | ${countParts.join(" | ")}`;
+    const cleanedId = inert(segment.segment_id);
+    if (segment.segment_id !== cleanedId) {
+      countParts.push("lookup ID differs from raw Admin ID after text cleanup");
+    }
+    const ruleSummary = describeSegmentRules(segment, tierNames, safeText);
+    const header = `${index + 1}. ${safeText(segment.name)} (segment_id: ${cleanedId}) — mode: ${mode} | ${countParts.join(" | ")}`;
     return ruleSummary.length > 0
-      ? `${header}\n   rules: ${safe(ruleSummary.join("; "))}`
+      ? `${header}\n   rules: ${ruleSummary.join("; ")}`
       : header;
   });
 
@@ -674,8 +685,7 @@ export function previewSegment(
     return "Provide either segment_id OR inline filters, not both.";
   }
 
-  const memberIds = knownMemberIdsOf(snapshot);
-  const safe = (value: string) => redactMemberIds(value, memberIds);
+  const safeText = makeTextRedactor(snapshot);
   const tierNames = new Map((snapshot.program.tiers ?? []).map(({ tier_id, name }) => [tier_id, name]));
   const membersById = new Map(snapshot.members.map((entry) => [entry.member.member_id, entry]));
   const profilesById = new Map(snapshot.customer_data.profiles.map((profile) => [profile.member_id, profile]));
@@ -692,26 +702,28 @@ export function previewSegment(
   if (hasSegmentId) {
     const wanted = plainText(input.segment_id!);
     const cleanedWanted = inert(wanted);
-    const exactMatch = snapshot.campaigns.segments.find((candidate) => candidate.segment_id === wanted);
-    const cleanedMatches = exactMatch
-      ? [exactMatch]
-      : snapshot.campaigns.segments.filter((candidate) => inert(candidate.segment_id) === cleanedWanted);
-    if (cleanedMatches.length === 0) {
-      return `Segment "${safe(cleanedWanted)}" was not found. Call lip_list_segments to see available segments.`;
-    }
+    // Check sanitized-ID collisions before exact match and never echo caller input in error replies.
+    const cleanedMatches = snapshot.campaigns.segments.filter(
+      (candidate) => inert(candidate.segment_id) === cleanedWanted
+    );
     if (cleanedMatches.length > 1) {
-      return `More than one segment matches "${safe(cleanedWanted)}" after text cleanup. Choose a distinct segment ID in Admin.`;
+      return "More than one segment matches that ID after text cleanup. Choose a distinct segment ID in Admin.";
     }
-    const segment = cleanedMatches[0]!;
+    const segment = cleanedMatches.find((candidate) => candidate.segment_id === wanted) ?? cleanedMatches[0];
+    if (!segment) {
+      return "That segment was not found. Call lip_list_segments to see available segments.";
+    }
     const mode = segmentModeOf(segment);
-    title = `Segment preview: ${safe(segment.name)} (segment_id: ${safe(inert(segment.segment_id))}, mode: ${mode})`;
-    filterLines = describeSegmentRules(segment, tierNames).map(safe);
+    const cleanedId = inert(segment.segment_id);
+    const idNote = segment.segment_id !== cleanedId ? "; lookup ID differs from raw Admin ID after text cleanup" : "";
+    title = `Segment preview: ${safeText(segment.name)} (segment_id: ${cleanedId}, mode: ${mode}${idNote})`;
+    filterLines = describeSegmentRules(segment, tierNames, safeText);
     evaluation = evaluateSavedSegment(segment, membersById, snapshot.members, profilesById, refused);
   } else {
     title = "Segment preview: inline candidate filter";
     const parts: string[] = [];
     if (input.statuses) parts.push(`statuses: ${cappedList([...new Set(input.statuses)]) || "none"}`);
-    if (input.tier_ids) parts.push(`tier_ids: ${cappedList([...new Set(input.tier_ids.map((id) => tierLabel(id, tierNames)))]) || "none"}`);
+    if (input.tier_ids) parts.push(`tier_ids: ${cappedList([...new Set(input.tier_ids.map((id) => tierLabel(id, tierNames, safeText)))]) || "none"}`);
     if (input.minimum_available_balance !== undefined) parts.push(`minimum_available_balance: ${input.minimum_available_balance}`);
     if (input.marketing_consent !== undefined) {
       parts.push(`marketing_consent: ${input.marketing_consent} (${input.marketing_consent ? "effective answer 'yes' only, honoring opt-outs" : "effective answer 'no', honoring opt-outs"})`);
@@ -745,7 +757,7 @@ export function previewSegment(
   if (evaluation.unevaluated.length > 0) {
     lines.push(
       "Warning — rules not evaluated from snapshot:",
-      ...evaluation.unevaluated.map((rule) => `- ${rule.field}: ${safe(rule.detail)}`)
+      ...evaluation.unevaluated.map((rule) => `- ${rule.field}: ${rule.detail}`)
     );
   }
   if (evaluation.engineConsentDivergence > 0) {
@@ -771,7 +783,7 @@ export function previewSegment(
           `${guestNameOf(entry, profile)} (reference ${ref})`,
           `status: ${inert(entry.member.status)}`,
           `balance: ${amountOf(entry.balance.available, entry.balance.unit)}`,
-          ...(entry.member.tier_id ? [`tier: ${tierLabel(entry.member.tier_id, tierNames)}`] : []),
+          ...(entry.member.tier_id ? [`tier: ${tierLabel(entry.member.tier_id, tierNames, safeText)}`] : []),
           `marketing: ${answer}`
         ];
         return `${index + 1}. ${parts.join(" | ")}`;

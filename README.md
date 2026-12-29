@@ -27,7 +27,7 @@
   <img src="docs/images/readme/hero.png" alt="OpenRegulars Admin showing regulars close to a reward, guests gone quiet, and weekly return visits" width="960" />
 </p>
 
-<p align="center"><sub>Hero screenshot shows sample Corner Coffee data. Other screenshots show the built-in sample restaurant or demo wallet; the local demo loads synthetic guests and orders.</sub></p>
+<p align="center"><sub>Screenshots use synthetic Corner Coffee, built-in sample restaurant, and demo wallet data.</sub></p>
 
 ## Quickstart
 
@@ -187,7 +187,7 @@ OpenRegulars ships an official MCP server (`@loyalty-interchange/mcp`) for both 
 | "What if we did buy 10, get 1 free?" | `lip_preview_program` | Simulates the rule without saving anything (requires `operator` key) |
 | "Save that as a draft" | `lip_draft_program` | Replaces the whole program with one earning rule and one reward as an unpublished draft (requires `operator` key; hidden when `LIP_MCP_READ_ONLY=true`). Edit multi-reward or tiered programs in Admin Configure |
 
-First names, visit dates, earnings, reward progress, and marketing answers go to your AI app and its provider. Last names, email addresses, phone numbers, birth dates, and raw guest IDs are held back by default, and guests are addressed by ephemeral session references. Use a `viewer` key for guest and status questions. `lip_preview_program` and `lip_draft_program` require a tenant-wide `operator` key (which has broader server permissions); `LIP_MCP_READ_ONLY` only hides write tools without narrowing the key itself. See [Using OpenRegulars with AI](docs/using-lip-with-ai.md) for setup, key scope, and the full list of spec/SDK tools.
+First names, visit dates, earnings, reward progress, and marketing answers go to your AI app and its provider. Last names, email addresses, phone numbers, birth dates, and raw guest IDs are held back by default, and guests are addressed by ephemeral session references. Use a tenant-wide `viewer` key for guest and status questions (keep it private: the key itself can read all guest contact details). `lip_preview_program` and `lip_draft_program` require a tenant-wide `operator` key (which has broader server permissions); `LIP_MCP_READ_ONLY` only hides write tools without narrowing the key itself. See [Using OpenRegulars with AI](docs/using-lip-with-ai.md) for setup, key scope, and the full list of spec/SDK tools.
 
 ## Also Included
 

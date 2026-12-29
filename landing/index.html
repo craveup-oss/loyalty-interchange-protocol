@@ -1049,7 +1049,7 @@
       .window-bar-spacer { display: none; }
     }
 
-    @media (max-width: 400px) {
+    @media (max-width: 480px) {
       .container, .container-narrow { width: min(100% - 24px, 1140px); }
       nav { gap: 8px; }
       .brand { font-size: 13.5px; gap: 7px; }
@@ -1497,14 +1497,20 @@
         })
           .then((r) => (r.ok ? r.json() : null))
           .then((data) => {
-            if (!data || typeof data.stargazers_count !== "number" || !Number.isFinite(data.stargazers_count) || data.stargazers_count < 0) return;
+            if (!data || !Number.isInteger(data.stargazers_count) || data.stargazers_count < 0) return;
             const count = data.stargazers_count;
-            const formatted = count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
+            const formatted = count >= 1_000_000
+              ? `${(Math.floor(count / 100_000) / 10).toFixed(1)}m`
+              : count >= 1000
+                ? `${(Math.floor(count / 100) / 10).toFixed(1)}k`
+                : String(count);
             starsEl.textContent = formatted;
             starsEl.classList.add("loaded");
             if (ghLink) {
               const unit = count === 1 ? "star" : "stars";
-              ghLink.setAttribute("aria-label", `OpenRegulars on GitHub (${count} ${unit})`);
+              const label = `OpenRegulars on GitHub (${count} ${unit})`;
+              ghLink.setAttribute("aria-label", label);
+              ghLink.setAttribute("title", `${count} GitHub ${unit}`);
             }
           })
           .catch(() => {});

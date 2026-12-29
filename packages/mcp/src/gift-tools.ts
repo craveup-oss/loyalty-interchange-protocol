@@ -66,13 +66,21 @@ function isActiveStatus(status: EffectiveStatus): boolean {
 function formatIssuedReward(
   reward: GuestSnapshot["issued_rewards"][number],
   status: EffectiveStatus,
-  rewardNames: Map<string, string>
+  rewardNames: Map<string, string>,
+  nowMs: number
 ): string {
   const title = rewardNames.get(reward.reward_id) ?? "Reward";
   const statusLabel = status === "other" ? inert(reward.status) : status;
   const details: string[] = [];
   if (reward.issued_at) details.push(`issued ${dateOf(reward.issued_at)}`);
-  if (reward.expires_at) details.push(`${status === "expired" ? "expired" : "expires"} ${dateOf(reward.expires_at)}`);
+  if (reward.expires_at) {
+    const pastDue = Date.parse(reward.expires_at) <= nowMs;
+    if (status === "reserved" && pastDue) {
+      details.push(`expiry date passed ${dateOf(reward.expires_at)}, held by a reservation`);
+    } else {
+      details.push(`${status === "expired" ? "expired" : "expires"} ${dateOf(reward.expires_at)}`);
+    }
+  }
   if (reward.redeemed_at) details.push(`redeemed ${dateOf(reward.redeemed_at)}`);
   if (reward.cancelled_at) details.push(`cancelled ${dateOf(reward.cancelled_at)}`);
   if (reward.artifact) details.push(`artifact: ${reward.artifact.type} (value hidden)`);
@@ -103,7 +111,13 @@ export function listIssuedRewards(
     .filter((reward) => reward.member_id === guest.memberId)
     .map((reward) => ({ reward, status: effectiveStatusOf(reward, reservedIds, nowMs) }));
   const inactiveCount = allRewards.filter(({ status }) => !isActiveStatus(status)).length;
-  const matching = includeInactive ? allRewards : allRewards.filter(({ status }) => isActiveStatus(status));
+  const issuedMs = (value: string | undefined) => value ? Date.parse(value) : 0;
+  const matching = (includeInactive ? allRewards : allRewards.filter(({ status }) => isActiveStatus(status)))
+    .sort((left, right) => {
+      const rankDiff = Number(isActiveStatus(right.status)) - Number(isActiveStatus(left.status));
+      if (rankDiff !== 0) return rankDiff;
+      return issuedMs(right.reward.issued_at) - issuedMs(left.reward.issued_at);
+    });
   const shown = matching.slice(0, REWARDS_SHOWN);
   const omittedCount = matching.length - shown.length;
 
@@ -121,7 +135,7 @@ export function listIssuedRewards(
     return [...header, emptyLine, OMITTED_IDS_FOOTER].join("\n");
   }
 
-  const lines = shown.map(({ reward, status }) => formatIssuedReward(reward, status, rewardNames));
+  const lines = shown.map(({ reward, status }) => formatIssuedReward(reward, status, rewardNames, nowMs));
   const summaryCounts = {
     active: allRewards.filter(({ status }) => status === "active").length,
     reserved: allRewards.filter(({ status }) => status === "reserved").length,

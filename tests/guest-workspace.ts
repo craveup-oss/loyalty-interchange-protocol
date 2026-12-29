@@ -10,7 +10,7 @@ import { createLipMcpServer } from "../packages/mcp/src/server.js";
 
 export const ROOT_KEY = "lip-dev-key";
 const DAY = 86_400_000;
-export const GUEST_TOOLS = ["lip_guests_worth_a_look", "lip_guest", "lip_week_summary"];
+export const GUEST_TOOLS = ["lip_guests_worth_a_look", "lip_guest", "lip_week_summary", "lip_list_issued_rewards"];
 /** A guest whose ID in the ordering system is their phone number. */
 export const PHONE_ID = "5550100199";
 export const REFERENCE = /guest-[0-9a-f]{16}/g;

@@ -193,6 +193,7 @@ describe("lip_list_issued_rewards", () => {
     expect(activeOnly).toContain("[active]");
     expect(activeOnly).toContain("[reserved]");
     expect(activeOnly).toContain("Free pastry");
+    expect(activeOnly).toContain("expiry date passed Dec 1, 2026, held by a reservation");
     expect(activeOnly).toContain("Issued rewards: 2 active, 1 reserved, 1 redeemed, 1 expired, 1 cancelled.");
     expect(activeOnly).toContain("code (value hidden)");
     expect(activeOnly).toContain("qr_code (value hidden)");
@@ -219,6 +220,38 @@ describe("lip_list_issued_rewards", () => {
     const { client, tool } = await connect();
     const text = await tool("lip_list_issued_rewards", { guest: referenceOf("maya-chen-raw-id") });
     expect(text).toContain(LONG_REWARD_ID);
+    await client.close();
+  });
+
+  it("sorts active and reserved rewards first, then newest issued_at first before capping at 50", async () => {
+    const base = rawSnapshot();
+    const olderRedeemed = Array.from({ length: 50 }, (_, index) => ({
+      issued_reward_id: `ir-redeemed-old-${index}`,
+      member_id: "maya-chen-raw-id",
+      reward_id: "free-pastry",
+      status: "redeemed",
+      issued_at: "2026-10-01T12:00:00.000Z",
+      redeemed_at: "2026-10-02T12:00:00.000Z"
+    }));
+    const newerActive = {
+      issued_reward_id: "ir-active-new",
+      member_id: "maya-chen-raw-id",
+      reward_id: "free-coffee",
+      status: "issued",
+      issued_at: ISSUED,
+      expires_at: FUTURE
+    };
+    const { client, tool } = await connect({
+      workspace: mockWorkspace({ ...base, issued_rewards: [...olderRedeemed, newerActive], reservations: [] })
+    });
+    const text = await tool("lip_list_issued_rewards", {
+      guest: referenceOf("maya-chen-raw-id"),
+      include_inactive: true
+    });
+    const rows = text.match(/^- \[(?:active|reserved|redeemed|expired|cancelled)\]/gm) ?? [];
+    expect(rows).toHaveLength(50);
+    expect(rows[0]).toBe("- [active]");
+    expect(text).toContain("1 more issued reward omitted");
     await client.close();
   });
 

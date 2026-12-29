@@ -3,6 +3,24 @@ title: "Changelog"
 description: "Release notes and product updates for OpenRegulars"
 ---
 
+<Update label="0.4.3" description="2026-12-29">
+  ## Eleven new MCP tools (31 total) and updated docs
+
+  - **MCP (31 tools total):** add `lip_check_receipt_claim`,
+    `lip_summarize_unlinked_orders`, `lip_check_redemption_conflicts`,
+    `lip_preview_in_store_token`, `lip_list_campaigns`, `lip_list_segments`,
+    `lip_preview_segment`, `lip_plan_member_merge`,
+    `lip_member_lifecycle_plan`, `lip_preview_referral_rules`, and
+    `lip_check_referral_eligibility` (29 read-only, 2 write tools hidden by
+    `LIP_MCP_READ_ONLY=true`).
+  - **Snapshot safety:** treat unreadable `reservations[].expires_at` as
+    missing (fail-safe live hold) and flag malformed reward availability
+    windows without leaking raw values.
+  - **Docs & site:** add the MCP section to `landing/index.html` and update
+    the README, package README, and AI guide with the 31-tool table, privacy
+    disclosures, and known server/protocol gaps.
+</Update>
+
 <Update label="0.4.2" description="2026-12-29">
   ## Seven new MCP tools, atomic reward drafts, and refreshed docs
 

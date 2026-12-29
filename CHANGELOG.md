@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+## 0.4.3 - 2026-12-29
+
+- **MCP (31 tools total, up from 20; 29 read-only, 2 draft writes):**
+  - Add `lip_check_receipt_claim` and `lip_summarize_unlinked_orders` for
+    read-only missed-purchase receipt claim validation (duplicate postings,
+    cross-order reversals/adjustments, manual credits, timestamp window,
+    channel, spend, and policy checks) and recent unlinked-order anomaly triage.
+  - Add `lip_check_redemption_conflicts` and `lip_preview_in_store_token`
+    (offline) to separate active and overdue online checkout holds from rewards
+    ready for in-store scan and preview short-lived single-use token specs.
+  - Add `lip_list_campaigns`, `lip_list_segments`, and `lip_preview_segment`
+    for read-only campaign run counts (`BigInt` totals over the latest 100
+    retained runs, with `holdout` inside `skipped`), safe segment rule
+    summaries (`has_email`/`has_phone` presence flags and sanitized attribute
+    keys), and consent-honoring audience previews.
+  - Add `lip_plan_member_merge` and `lip_member_lifecycle_plan` for read-only
+    merge rehearsals and suspend, reactivate, close, or erase checklists with
+    data-retention warnings.
+  - Add `lip_preview_referral_rules` (offline) and
+    `lip_check_referral_eligibility` for exact-integer referral liability
+    simulation and advocate/referee self-referral, status, order/ledger,
+    consent, and shared-contact checks.
+- **Snapshot parsing:** drop unparseable `reservations[].expires_at` values to
+  `undefined` (treated fail-safe as live holds) and distinguish absent vs.
+  malformed reward `available_from`/`available_until` values.
+- **Docs & landing page:** add the `#mcp` section to `landing/index.html`, and
+  update `README.md`, `packages/mcp/README.md`, `docs/using-lip-with-ai.md`,
+  and `docs-site/guides/using-lip-with-ai.mdx` for all 31 MCP tools, key
+  scopes, per-tool redaction disclosures, erasure retention limits, and known
+  protocol/server gaps.
+
 ## 0.4.2 - 2026-12-29
 
 - **MCP (20 tools total, up from 13):**

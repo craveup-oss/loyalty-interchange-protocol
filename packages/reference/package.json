@@ -1,6 +1,6 @@
 {
   "name": "@loyalty-interchange/reference",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Deterministic reference engine for OpenRegulars.",
   "license": "Apache-2.0",
   "repository": {
@@ -37,6 +37,6 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@loyalty-interchange/protocol": "0.4.2"
+    "@loyalty-interchange/protocol": "0.4.3"
   }
 }

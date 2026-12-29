@@ -443,8 +443,8 @@ newest tools (`lip_check_receipt_claim`, `lip_summarize_unlinked_orders`,
 `lip_check_redemption_conflicts`, `lip_preview_in_store_token`,
 `lip_list_campaigns`, `lip_list_segments`, `lip_preview_segment`,
 `lip_plan_member_merge`, `lip_member_lifecycle_plan`,
-`lip_preview_referral_rules`, and `lip_check_referral_eligibility`) are on
-`main` and require a release after 0.4.2 (or running from source). With a
+`lip_preview_referral_rules`, and `lip_check_referral_eligibility`) require
+0.4.3 or newer (or running from source). With a
 `viewer` key, drafting is refused by the server whatever the version.
 
 Give the assistant its own key, made in Admin, so you can switch it off without

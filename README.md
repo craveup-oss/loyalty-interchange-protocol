@@ -149,7 +149,7 @@ Retries with the same `idempotency_key` return the original response instead of 
 
 ### Ask Your AI (MCP)
 
-Ask guest, campaign, receipt, or order-debugging questions—or preview a program rule and save a draft—from Claude Code, Claude Desktop, or Cursor. 31 MCP tools on `main` (29 read-only, 2 draft writes; 20 in published `0.4.2`). A human always reviews and publishes drafts in Admin.
+Ask guest, campaign, receipt, or order-debugging questions—or preview a program rule and save a draft—from Claude Code, Claude Desktop, or Cursor. 31 MCP tools (29 read-only, 2 draft writes). A human always reviews and publishes drafts in Admin.
 
 [MCP guide &rarr;](docs/using-lip-with-ai.md)
 
@@ -176,7 +176,7 @@ Start from a responsive web wallet showing balance, tier progress, and ready rew
 
 ## Works With Your AI Assistant (MCP)
 
-OpenRegulars ships an official MCP server (`@loyalty-interchange/mcp`) with **31 tools on `main`** (29 read-only, 2 write tools hidden by `LIP_MCP_READ_ONLY=true`; 20 in published `0.4.2`) for everyday operator questions, support checks, campaign review, and integration development. It never publishes a program, changes a guest's balance, merges accounts, or sends a message.
+OpenRegulars ships an official MCP server (`@loyalty-interchange/mcp`) with **31 tools** (29 read-only, 2 write tools hidden by `LIP_MCP_READ_ONLY=true`) for everyday operator questions, support checks, campaign review, and integration development. It never publishes a program, changes a guest's balance, merges accounts, or sends a message.
 
 | Ask | Tool | What it does |
 | --- | --- | --- |
@@ -192,7 +192,7 @@ OpenRegulars ships an official MCP server (`@loyalty-interchange/mcp`) with **31
 | "What if we did buy 10, get 1 free?" | `lip_preview_program` | Simulates the rule without saving anything (requires `operator` key) |
 | "Save that as a draft" | `lip_draft_program` | Replaces the whole program with one earning rule and one reward as an unpublished draft (requires `operator` key; hidden when `LIP_MCP_READ_ONLY=true`). Use `lip_add_reward_draft` to append one reward without replacing others |
 
-First names, visit dates, earnings, reward progress, marketing answers, and safe campaign/segment summaries go to your AI app and its provider. Last names, raw email addresses, phone numbers, birth dates, coupon/QR values, and raw guest IDs are held back by default, and guests are addressed by ephemeral session references. Use a tenant-wide `viewer` key for read-only guest, support, order, receipt, campaign, lifecycle, and referral checks (keep it private: the key itself can read all guest contact details). `lip_preview_program`, `lip_add_reward_draft`, and `lip_draft_program` require a tenant-wide `operator` key; `LIP_MCP_READ_ONLY=true` hides the two write tools without narrowing the key itself. The 11 newest tools (receipt claims, in-store codes, campaigns/segments, lifecycle/merge plans, and referrals) are on `main` and require a release after `0.4.2` (or running from source). See [Using OpenRegulars with AI](docs/using-lip-with-ai.md) for setup, key scope, privacy disclosures, and the full 31-tool table.
+First names, visit dates, earnings, reward progress, marketing answers, and safe campaign/segment summaries go to your AI app and its provider. Last names, raw email addresses, phone numbers, birth dates, coupon/QR values, and raw guest IDs are held back by default, and guests are addressed by ephemeral session references. Use a tenant-wide `viewer` key for read-only guest, support, order, receipt, campaign, lifecycle, and referral checks (keep it private: the key itself can read all guest contact details). `lip_preview_program`, `lip_add_reward_draft`, and `lip_draft_program` require a tenant-wide `operator` key; `LIP_MCP_READ_ONLY=true` hides the two write tools without narrowing the key itself. The 11 newest tools (receipt claims, in-store codes, campaigns/segments, lifecycle/merge plans, and referrals) require `0.4.3` or newer. See [Using OpenRegulars with AI](docs/using-lip-with-ai.md) for setup, key scope, privacy disclosures, and the full 31-tool table.
 
 ## Also Included
 

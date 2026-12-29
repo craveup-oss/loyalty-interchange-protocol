@@ -16,8 +16,7 @@ npm install @loyalty-interchange/mcp
 ## Guest, support, and debugging tools
 
 With OpenRegulars running, an assistant can answer everyday operator and
-support questions across **31 MCP tools on `main`** (29 read-only, 2 draft
-writes; 20 in published `0.4.2`):
+support questions across **31 MCP tools** (29 read-only, 2 draft writes):
 
 - **Guests & wallet:** `lip_guests_worth_a_look`, `lip_guest`,
   `lip_week_summary`, and `lip_list_issued_rewards`.
@@ -83,8 +82,7 @@ It connects to `http://127.0.0.1:3210` by default. Set `LIP_BASE_URL` and
 read-only tools except `lip_preview_program` (which requires `operator`), or
 `operator` if the assistant should preview or save drafts. The 11 newest tools
 (receipt claims, in-store codes, campaigns/segments, lifecycle/merge plans, and
-referrals) are on `main` and require a release after `0.4.2` (or running from
-source). See
+referrals) require `0.4.3` or newer. See
 [Using OpenRegulars with AI](https://github.com/craveup-oss/openregulars/blob/main/docs/using-lip-with-ai.md)
 for the full 31-tool table, what each key can do, known protocol gaps, and how
 to connect Claude Code, Claude Desktop, and Cursor.

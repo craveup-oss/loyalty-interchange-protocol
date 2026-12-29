@@ -14,6 +14,11 @@ function ownWorkspace(saved: string[]): Workspace {
       saved.push(replaceDraft ? "replaced" : "saved");
       return "Draft saved.";
     },
+    listRewards: async () => "Live rewards (0)",
+    addRewardDraft: async (input) => {
+      saved.push(`reward:${input.name}`);
+      return "Reward added.";
+    },
     guests: async (keepContactDetails) => parseGuestSnapshot({
       generated_at: "2026-12-26T18:00:00.000Z",
       program: { name: "Corner Rewards", earning: { rate: { unit: "stamps" } }, rewards: [] },
@@ -62,7 +67,9 @@ describe("one set of tools for every way of connecting", () => {
   it("gives read-only access no tool that writes", async () => {
     const saved: string[] = [];
     const { client, names } = await connected(buildLipMcpServer({ readOnly: true, shareContactDetails: false, workspace: () => ownWorkspace(saved) }));
+    expect(await names()).toContain("lip_list_rewards");
     expect(await names()).not.toContain("lip_draft_program");
+    expect(await names()).not.toContain("lip_add_reward_draft");
     const refused = await client.callTool({ name: "lip_draft_program", arguments: answers });
     expect(refused.isError).toBe(true);
     expect(saved).toEqual([]);

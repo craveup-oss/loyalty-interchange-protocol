@@ -21,18 +21,23 @@ describe("read-only mode", () => {
     const { tools } = await client.listTools();
     const names = tools.map(({ name }) => name);
     expect(names).not.toContain("lip_draft_program");
+    expect(names).not.toContain("lip_add_reward_draft");
+    expect(names).toContain("lip_list_rewards");
     expect(names).toEqual(expect.arrayContaining(GUEST_TOOLS));
     expect(tools.filter(({ annotations }) => annotations?.readOnlyHint !== true)).toEqual([]);
     expect(client.getInstructions()).not.toContain("lip_draft_program");
+    expect(client.getInstructions()).not.toContain("lip_add_reward_draft");
     expect(await tool("lip_draft_program", {})).toMatch(/not found/i);
+    expect(await tool("lip_add_reward_draft", {})).toMatch(/not found/i);
     expect(await tool("lip_week_summary")).toContain("Last 7 days");
   });
 
-  it("marks the one writing tool, so a new one cannot slip past the switch", async () => {
+  it("marks every writing tool, so a new one cannot slip past the switch", async () => {
     const { client } = await assistant();
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(15);
-    expect(tools.filter(({ annotations }) => annotations?.readOnlyHint !== true).map(({ name }) => name)).toEqual(["lip_draft_program"]);
+    expect(tools).toHaveLength(17);
+    expect(tools.filter(({ annotations }) => annotations?.readOnlyHint !== true).map(({ name }) => name)).toEqual(["lip_add_reward_draft", "lip_draft_program"]);
+    expect(tools.find(({ name }) => name === "lip_add_reward_draft")?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(tools.find(({ name }) => name === "lip_draft_program")?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
   });
 

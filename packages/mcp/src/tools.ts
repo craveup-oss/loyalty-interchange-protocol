@@ -5,6 +5,11 @@ import { summarizeGuests, type GuestSnapshot } from "./guest-rules.js";
 import { registerGiftTools } from "./gift-tools.js";
 import { GUEST_TEXT_NOTICE, guestRefs } from "./guest-text.js";
 import { registerGuestTools } from "./guest-tools.js";
+import {
+  registerRewardReadTools,
+  registerRewardWriteTools,
+  type AddRewardDraftInput
+} from "./reward-tools.js";
 import { MCP_VERSION } from "./version.js";
 import { setupAnswersShape, type SetupAnswers } from "./workspace.js";
 import {
@@ -26,6 +31,8 @@ export interface Workspace {
   status(): Promise<string>;
   preview(answers: SetupAnswers): Promise<string>;
   draft(answers: SetupAnswers, replaceDraft: boolean): Promise<string>;
+  listRewards(): Promise<string>;
+  addRewardDraft(input: AddRewardDraftInput): Promise<string>;
   guests(keepContactDetails: boolean): Promise<GuestSnapshot>;
 }
 
@@ -53,8 +60,8 @@ export function buildLipMcpServer({ readOnly, shareContactDetails, workspace, re
       instructions: [
         "OpenRegulars MCP server.",
         readOnly
-          ? "This connection is read-only. To look at a restaurant's program, call lip_workspace_status. lip_preview_program tries out a program without saving it, and needs a key with the operator role. Changes are made by a person in Admin."
-          : "To set up or change a restaurant's program, call lip_workspace_status, then lip_preview_program, then lip_draft_program. Publishing is always done by a person in Admin.",
+          ? "This connection is read-only. To look at a restaurant's program or reward catalog, call lip_workspace_status or lip_list_rewards. lip_preview_program tries out a program without saving it, and needs a key with the operator role. Changes are made by a person in Admin."
+          : "To set up or change a restaurant's program, call lip_workspace_status, then lip_preview_program, then lip_draft_program. To inspect or safely add a reward without replacing the whole program, call lip_list_rewards and lip_add_reward_draft. Publishing is always done by a person in Admin.",
         "For questions about guests, call lip_guests_worth_a_look, lip_guest, lip_week_summary and lip_list_issued_rewards. lip_preview_gift_payload previews issued-reward payloads without issuing or sending anything. They only read. No tool sends a message or changes a guest's points or rewards; the owner does that in Admin. Marketing may go only to guests whose marketing answer is yes, and only by email when it is by email only.",
         GUEST_TEXT_NOTICE,
         "Use lip_index and lip_read_doc before implementing loyalty features.",
@@ -188,8 +195,12 @@ export function buildLipMcpServer({ readOnly, shareContactDetails, workspace, re
     async () => workspace().guests(shareContactDetails)
   );
 
+  registerRewardReadTools(server, () => workspace().listRewards());
+
   // Every tool that changes something is registered below this line, so read-only mode leaves it out.
   if (readOnly) return server;
+
+  registerRewardWriteTools(server, (input) => workspace().addRewardDraft(input));
 
   server.registerTool(
     "lip_draft_program",

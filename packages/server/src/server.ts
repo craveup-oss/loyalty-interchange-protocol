@@ -2782,7 +2782,20 @@ export function createReferenceRequestHandler(
           return;
         }
         if (method === "PUT" && path === "/admin/api/v1/program/rewards") {
-          sendJson(response, 200, await programManagement.upsertReward(values["reward"], actor));
+          const expectedDraft = values["expected_draft_version"];
+          if (expectedDraft !== undefined && (!Number.isInteger(expectedDraft) || (expectedDraft as number) < 0)) {
+            throw new TransportError(
+              422,
+              "validation_failed",
+              "Request validation failed",
+              "expected_draft_version must be a whole number, or 0 when no draft exists"
+            );
+          }
+          sendJson(response, 200, await programManagement.upsertReward(
+            values["reward"],
+            actor,
+            expectedDraft as number | undefined
+          ));
           return;
         }
         if (method === "POST" && path === "/admin/api/v1/program/rewards/delete") {

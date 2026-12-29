@@ -277,7 +277,11 @@ export class ProgramManagementService {
     return this.snapshot();
   }
 
-  public async upsertReward(reward: unknown, actor: string): Promise<ProgramManagementSnapshot> {
+  public async upsertReward(
+    reward: unknown,
+    actor: string,
+    expectedDraftVersion?: number
+  ): Promise<ProgramManagementSnapshot> {
     if (!reward || typeof reward !== "object" || Array.isArray(reward)) {
       throw new EngineError("validation_failed", "Reward must be an object", 422);
     }
@@ -297,7 +301,7 @@ export class ProgramManagementService {
     );
     if (index >= 0) rewards[index] = clone(reward);
     else rewards.push(clone(reward));
-    return this.saveDraft({ ...program, rewards }, actor);
+    return this.saveDraft({ ...program, rewards }, actor, expectedDraftVersion);
   }
 
   public async deleteReward(rewardId: string, actor: string): Promise<ProgramManagementSnapshot> {

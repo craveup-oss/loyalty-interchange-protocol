@@ -351,12 +351,12 @@ describe("lip_check_account_conflicts", () => {
     const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
     try {
       const output = await call();
-      const strongIndex = output.indexOf("shared_phone");
-      const weakIndex = output.indexOf("weak signal");
+      const strongIndex = output.indexOf("strong: shared_phone");
+      const weakIndex = output.indexOf("Cluster 2 (weak: same_first_name");
       expect(strongIndex).toBeGreaterThan(-1);
       expect(weakIndex).toBeGreaterThan(strongIndex);
       expect(output).toContain("same_first_name");
-      expect(output).toMatch(/weak signal.*not confirmed/i);
+      expect(output).toMatch(/weak: same_first_name.*not confirmed/i);
       // Maya 3 must NOT appear inside the strong shared_phone cluster section.
       const strongSection = output.slice(strongIndex, weakIndex);
       expect(strongSection).toContain(referenceOf("maya-1"));
@@ -447,6 +447,226 @@ describe("lip_check_account_conflicts", () => {
       await close();
     }
   });
+
+  it("never leaks held-back guests via email/phone query or exact field signal when shareContactDetails=true (P1)", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("consent-a", { name: "Dana Park" }),
+        makeMember("unasked-b", { name: "Dana P" }),
+        makeMember("closed-c", { name: "Dana Old", status: "closed" })
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("consent-a", { displayName: "Dana Park", email: "dana@example.test", phone: "+1 555 222 3333", marketing: true, source: "signup" }),
+          makeProfile("unasked-b", { displayName: "Dana P", phone: "555-222-3333", marketing: false, source: "not_asked" }),
+          makeProfile("closed-c", { displayName: "Dana Old", email: "dana@example.test", marketing: true, source: "signup" })
+        ]
+      }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: true });
+    try {
+      // Contact query for consenting guest must NOT return held-back (not asked / closed) duplicates.
+      const byEmail = await call({ guest: "dana@example.test" });
+      expect(byEmail).toContain(referenceOf("consent-a"));
+      expect(byEmail).not.toContain(referenceOf("unasked-b"));
+      expect(byEmail).not.toContain(referenceOf("closed-c"));
+      expect(byEmail).toMatch(/no conflicting profiles/i);
+
+      const byPhone = await call({ guest: "(555) 222-3333" });
+      expect(byPhone).toContain(referenceOf("consent-a"));
+      expect(byPhone).not.toContain(referenceOf("unasked-b"));
+      expect(byPhone).not.toContain(referenceOf("closed-c"));
+
+      // Scan / non-contact lookup masks exact strong field on mixed shareable + held-back cluster.
+      const scan = await call();
+      expect(scan).toContain(referenceOf("consent-a"));
+      expect(scan).toContain(referenceOf("unasked-b"));
+      expect(scan).toContain(referenceOf("closed-c"));
+      expect(scan).toContain("shared_contact_detail");
+      expect(scan).not.toContain("shared_phone");
+      expect(scan).not.toContain("shared_email");
+    } finally {
+      await close();
+    }
+  });
+
+  it("ignores phone extensions, short numbers, and repeated-digit placeholders in strong matching (P2)", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("ext-a", { name: "Chris A" }),
+        makeMember("ext-b", { name: "Devon B" }),
+        makeMember("short-a", { name: "Ellis C" }),
+        makeMember("short-b", { name: "Frankie D" }),
+        makeMember("zero-a", { name: "Gabe E" }),
+        makeMember("zero-b", { name: "Harper F" }),
+        makeMember("real-a", { name: "Indie G" }),
+        makeMember("real-b", { name: "Jules H" })
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("ext-a", { displayName: "Chris A", email: "chris@example.test", phone: "415-203-4567 ext. 89", marketing: true, source: "signup" }),
+          makeProfile("ext-b", { displayName: "Devon B", email: "devon@example.test", phone: "520-345-6789", marketing: true, source: "signup" }),
+          makeProfile("short-a", { displayName: "Ellis C", email: "ellis@example.test", phone: "1234", marketing: true, source: "signup" }),
+          makeProfile("short-b", { displayName: "Frankie D", email: "frankie@example.test", phone: "1234", marketing: true, source: "signup" }),
+          makeProfile("zero-a", { displayName: "Gabe E", email: "gabe@example.test", phone: "000-000-0000", marketing: true, source: "signup" }),
+          makeProfile("zero-b", { displayName: "Harper F", email: "harper@example.test", phone: "+1 000 000 0000", marketing: true, source: "signup" }),
+          makeProfile("real-a", { displayName: "Indie G", email: "indie@example.test", phone: "tel:+1-415-203-4567;ext=12", marketing: true, source: "signup" }),
+          makeProfile("real-b", { displayName: "Jules H", email: "jules@example.test", phone: "(415) 203-4567 x99", marketing: true, source: "signup" })
+        ]
+      }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    try {
+      const output = await call();
+      expect(output).toContain("Found 1 strong-signal cluster(s) and 0 weak-signal cluster(s).");
+      expect(output).toContain(referenceOf("ext-a"));
+      expect(output).toContain(referenceOf("real-a"));
+      expect(output).toContain(referenceOf("real-b"));
+      expect(output).not.toContain(referenceOf("ext-b"));
+      expect(output).not.toContain(referenceOf("short-a"));
+      expect(output).not.toContain(referenceOf("zero-a"));
+    } finally {
+      await close();
+    }
+  });
+
+  it("labels transitive clusters as indirectly linked and reports direct links + one-hop opt-out note (P2/P3)", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("chain-a", { name: "Quinn A" }),
+        makeMember("chain-b", { name: "Riley B" }),
+        makeMember("chain-c", { name: "Sawyer C" })
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("chain-a", { displayName: "Quinn A", email: "a@example.test", phone: "555-601-1000", marketing: false, source: "admin" }),
+          makeProfile("chain-b", { displayName: "Riley B", email: "shared@example.test", phone: "555-601-1000", marketing: true, source: "signup" }),
+          makeProfile("chain-c", { displayName: "Sawyer C", email: "shared@example.test", phone: "555-602-2000", marketing: true, source: "signup" })
+        ]
+      }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    try {
+      const output = await call();
+      expect(output).toContain("linked indirectly across records");
+      expect(output).toContain("Direct links:");
+      expect(output).toContain("shared_phone");
+      expect(output).toContain("shared_email");
+      expect(output).toMatch(/one hop/i);
+      // Members sorted by ephemeral ref, not raw member_id.
+      const lines = output.split("\n").filter((line) => line.startsWith("- "));
+      const renderedRefs = lines.map((line) => line.match(/guest-[0-9a-f]{16}/)?.[0] ?? "");
+      expect(renderedRefs).toEqual([...renderedRefs].sort());
+      // Member A only has shared_phone, C only has shared_email.
+      expect(lines.find((line) => line.includes(referenceOf("chain-a")))).toContain("match signals: shared_phone");
+      expect(lines.find((line) => line.includes(referenceOf("chain-a")))).not.toContain("shared_email");
+      expect(lines.find((line) => line.includes(referenceOf("chain-c")))).toContain("match signals: shared_email");
+      expect(lines.find((line) => line.includes(referenceOf("chain-c")))).not.toContain("shared_phone");
+    } finally {
+      await close();
+    }
+  });
+
+  it("caps rendered members per cluster, total profiles, and no-conflict list (P2)", async () => {
+    const manyMembers = Array.from({ length: 120 }, (_, i) =>
+      makeMember(`dup-${i}`, { name: `Alex Guest${i}` })
+    );
+    const manyProfiles = Array.from({ length: 120 }, (_, i) =>
+      makeProfile(`dup-${i}`, { displayName: `Alex Guest${i}`, email: `alex${i}@example.test`, marketing: true, source: "signup" })
+    );
+    const raw = makeRawSnapshot({
+      members: manyMembers,
+      customer_data: { profiles: manyProfiles }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    try {
+      const output = await call();
+      const rendered = output.split("\n").filter((line) => line.startsWith("- "));
+      expect(rendered.length).toBeLessThanOrEqual(25);
+      expect(output).toContain("95 more profile(s) in this cluster omitted");
+    } finally {
+      await close();
+    }
+
+    // Multiple weak clusters across 150 guests respect total profile cap (100).
+    const multiMembers = Array.from({ length: 150 }, (_, i) => {
+      const group = Math.floor(i / 25);
+      const name = ["Maya", "Noah", "Liam", "Emma", "Aria", "Ezra"][group]!;
+      return makeMember(`g-${i}`, { name: `${name} Last${i}` });
+    });
+    const multiProfiles = Array.from({ length: 150 }, (_, i) => {
+      const group = Math.floor(i / 25);
+      const name = ["Maya", "Noah", "Liam", "Emma", "Aria", "Ezra"][group]!;
+      return makeProfile(`g-${i}`, { displayName: `${name} Last${i}`, email: `g${i}@example.test`, marketing: true, source: "signup" });
+    });
+    const multi = await connectSnapshot(makeRawSnapshot({
+      members: multiMembers,
+      customer_data: { profiles: multiProfiles }
+    }), { shareContactDetails: false });
+    try {
+      const output = await multi.call();
+      const rendered = output.split("\n").filter((line) => line.startsWith("- "));
+      expect(rendered.length).toBeLessThanOrEqual(100);
+      expect(output).toMatch(/more candidate cluster/i);
+    } finally {
+      await multi.close();
+    }
+
+    // Partial-name no-conflict list is also capped (letters only so firstNameOf accepts each name).
+    const suffixes = Array.from({ length: 40 }, (_, i) =>
+      String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))
+    );
+    const partialMembers = suffixes.map((s, i) =>
+      makeMember(`p-${i}`, { name: `Alexia${s} Test` })
+    );
+    const partialProfiles = suffixes.map((s, i) =>
+      makeProfile(`p-${i}`, { displayName: `Alexia${s} Test`, email: `p${i}@example.test`, marketing: true, source: "signup" })
+    );
+    const partial = await connectSnapshot(makeRawSnapshot({
+      members: partialMembers,
+      customer_data: { profiles: partialProfiles }
+    }), { shareContactDetails: false });
+    try {
+      const output = await partial.call({ guest: "Alexia" });
+      const rendered = output.split("\n").filter((line) => line.startsWith("- "));
+      expect(rendered.length).toBeLessThanOrEqual(25);
+      expect(output).toContain("15 more matching profile(s) omitted");
+    } finally {
+      await partial.close();
+    }
+  });
+
+  it("does not count rewards with unreadable expires_at as unused (P3)", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("bad-exp-1", { name: "Nora One" }),
+        makeMember("bad-exp-2", { name: "Nora Two" })
+      ],
+      issued_rewards: [
+        { member_id: "bad-exp-1", reward_id: "coffee", status: "issued", expires_at: "not-a-date" },
+        { member_id: "bad-exp-1", reward_id: "coffee", status: "issued", expires_at: daysAgo(-5) }
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("bad-exp-1", { displayName: "Nora One", email: "nora@example.test", marketing: true, source: "signup" }),
+          makeProfile("bad-exp-2", { displayName: "Nora Two", email: "nora@example.test", marketing: true, source: "signup" })
+        ]
+      }
+    });
+
+    const { call, close } = await connectSnapshot(raw, { shareContactDetails: false });
+    try {
+      const output = await call();
+      const noraOneLine = output.split("\n").find((line) => line.includes(referenceOf("bad-exp-1")))!;
+      expect(noraOneLine).toContain("Unused rewards: 1");
+    } finally {
+      await close();
+    }
+  });
 });
 
 describe("lip_check_account_conflicts with a live guest workspace", () => {
@@ -467,7 +687,7 @@ describe("lip_check_account_conflicts with a live guest workspace", () => {
     const output = await tool("lip_check_account_conflicts");
     expect(output.startsWith(GUEST_TEXT_NOTICE)).toBe(true);
     // In tests/guest-workspace.ts, emailOf uses id.split("-")[0], so maya-chen and maya-okafor share maya@example.test.
-    expect(output).toContain("strong signal — shared_email, same_first_name");
+    expect(output).toContain("strong: shared_email; weak: same_first_name");
     expect(output).toContain(referenceOf("maya-chen"));
     expect(output).toContain(referenceOf("maya-okafor"));
     expect(output).toMatch(/no accounts are merged or modified/i);

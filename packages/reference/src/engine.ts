@@ -855,11 +855,18 @@ export class LoyaltyEngine {
         );
       }
       const rewardCost = this.rewardCost(reward);
-      if (
-        !issuedReward &&
-        this.balance(request.member_id, rewardCost.unit).available < rewardCost.amount
-      ) {
-        throw new EngineError("insufficient_balance", "Member does not have enough available balance");
+      if (!issuedReward) {
+        const currentBalance = this.balance(request.member_id, rewardCost.unit);
+        if (currentBalance.available < rewardCost.amount) {
+          throw new EngineError("insufficient_balance", "Member does not have enough available balance");
+        }
+        const unexpired = this.unexpiredLotAmount(request.member_id, rewardCost.unit);
+        const limit = BigInt(Number.MAX_SAFE_INTEGER);
+        if (
+          BigInt(currentBalance.amount) - unexpired - BigInt(currentBalance.reserved) - BigInt(rewardCost.amount) < -limit
+        ) {
+          throw balanceTooLarge(rewardCost.unit);
+        }
       }
 
       const now = this.isoNow();
@@ -2146,13 +2153,26 @@ export class LoyaltyEngine {
   }
 
   private reservedAmount(memberId: string, unit: ReferenceAccountUnit): bigint {
+    const nowMs = this.clock.now().getTime();
     return [...this.reservations.values()]
       .filter((reservation) =>
         reservation.member_id === memberId &&
         reservation.status === "reserved" &&
-        reservation.cost.unit === unit
+        reservation.cost.unit === unit &&
+        (!reservation.expires_at || Date.parse(reservation.expires_at) > nowMs)
       )
       .reduce((sum, reservation) => sum + BigInt(reservation.cost.amount), 0n);
+  }
+
+  private unexpiredLotAmount(memberId: string, unit: ReferenceAccountUnit): bigint {
+    const primary = this.primaryUnit();
+    let total = 0n;
+    for (const lot of this.pointLots.values()) {
+      if (lot.memberId === memberId && lot.remaining > 0 && (lot.unit ?? primary) === unit) {
+        total += BigInt(lot.remaining);
+      }
+    }
+    return total;
   }
 
   private capturedCost(memberId: string, unit: ReferenceAccountUnit): bigint {
@@ -2236,13 +2256,7 @@ export class LoyaltyEngine {
     this.expireAllReservations();
     this.expirePointLots(memberId, unit);
     const amount = this.points.get(this.balanceKey(memberId, unit)) ?? 0;
-    const reserved = [...this.reservations.values()]
-      .filter((reservation) =>
-        reservation.member_id === memberId &&
-        reservation.status === "reserved" &&
-        reservation.cost.unit === unit
-      )
-      .reduce((sum, reservation) => sum + reservation.cost.amount, 0);
+    const reserved = Number(this.reservedAmount(memberId, unit));
     return {
       account_id: `${unit}:${memberId}`,
       member_id: memberId,

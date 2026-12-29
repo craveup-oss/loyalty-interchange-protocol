@@ -63,7 +63,8 @@
   up to 9,007,199,254,740,991 either way. An adjustment, accrual or order
   correction past it is answered with 422 and changes nothing. Credits also
   leave room for redeemed points, so a redemption can always be reversed. A
-  refund is still accepted at the lowest balance and takes back what fits.
+  refund that would push the balance below the range is answered with 422 and
+  changes nothing, and available balance always stays exact (`amount - reserved`).
   `lip state import` and `lip state export` refuse amounts outside the range,
   now or once points expire, and expiring balances below zero.
 - A visit or stamp card issues at most 100 rewards for one order. Anything

@@ -143,6 +143,28 @@ describe("balances stay inside the safe integer range", () => {
     expect(balance()).toBe(-MAX);
   });
 
+  it("refuses a reserve that would leave available below the safe range after expiring points lapse", () => {
+    const { clock, engine, adjust } = setUp();
+    const soon = new Date(clock.now().getTime() + 60_000).toISOString();
+    adjust("bottom", -MAX);
+    engine.postManualAdjustment({
+      context: makeContext("expiring-max"), member_id: "member-001", program_id: "demo-foodservice",
+      adjustment_id: "adj-expiring-max", amount: MAX, classification: "correction", reason: "Synthetic",
+      qualifies_for_tier: false, expires_at: soon
+    });
+    engine.postManualAdjustment({
+      context: makeContext("expiring-100"), member_id: "member-001", program_id: "demo-foodservice",
+      adjustment_id: "adj-expiring-100", amount: 100, classification: "correction", reason: "Synthetic",
+      qualifies_for_tier: false, expires_at: soon
+    });
+    expect(() => engine.reserve({
+      context: makeContext("reserve-expiring"), redemption_id: "redemption-expiring", member_id: "member-001",
+      reward_id: "one-dollar-off", order: makeOrder({ order_id: "order-expiring-reserve" })
+    })).toThrow(/balance|safe|limit/i);
+    clock.advance(61);
+    expect(engine.inspectAdmin().members[0]!.balance).toMatchObject({ amount: -MAX, reserved: 0, available: -MAX });
+  });
+
   it("refuses a debit that would push available balance below the safe range and keeps available exact", () => {
     const { engine, adjust } = setUp();
     adjust("start", 100);

@@ -32,7 +32,8 @@ const snapshotSchema = z.object({
         marketing_consent: z.unknown().optional()
       }).optional()
     }),
-    balance: z.object({ unit: z.string(), available: z.number() })
+    balance: z.object({ unit: z.string(), available: z.number() }),
+    balances: z.array(z.object({ unit: z.string(), available: z.number() })).optional()
   })),
   ledger: z.array(z.object({
     entry_id: z.string(),
@@ -62,8 +63,12 @@ const snapshotSchema = z.object({
     ...(reason ? { has_cancellation_reason: true } : {})
   }))),
   reservations: z.array(z.object({
+    member_id: z.string().optional(),
     issued_reward_id: z.string().optional(),
-    status: z.string()
+    status: z.string(),
+    expires_at: z.string().optional().transform((value) =>
+      value !== undefined && Number.isFinite(Date.parse(value)) ? value : undefined
+    )
   })).optional(),
   customer_data: z.object({
     profiles: z.array(z.object({
@@ -93,9 +98,10 @@ export function parseGuestSnapshot(raw: unknown, keepContactDetails: boolean): G
     ...parsed.data,
     refused_contacts: refusedContacts(parsed.data),
     identity_signals: identitySignals(parsed.data),
-    members: parsed.data.members.map(({ member, balance }) => ({
+    members: parsed.data.members.map(({ member, balance, balances }) => ({
       member: { ...member, ...(member.attributes ? { attributes: { ...member.attributes, email: undefined, phone: undefined } } : {}) },
-      balance
+      balance,
+      ...(balances ? { balances } : {})
     })),
     customer_data: {
       profiles: parsed.data.customer_data.profiles.map(({ member_id, display_name, consent }) => ({ member_id, display_name, consent }))

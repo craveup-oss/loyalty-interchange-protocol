@@ -155,7 +155,9 @@ function mockWorkspace(snapshot = rawSnapshot()): Workspace {
     status: async () => "Live program: Corner Rewards",
     preview: async () => "Orders to first reward: 8",
     draft: async () => "Draft saved.",
-    guests: async (keepContactDetails) => parseGuestSnapshot(snapshot, keepContactDetails)
+    guests: async (keepContactDetails) => parseGuestSnapshot(snapshot, keepContactDetails),
+    listRewards: async () => "No rewards.",
+    addRewardDraft: async () => "Draft reward added."
   };
 }
 

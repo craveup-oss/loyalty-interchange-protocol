@@ -4,7 +4,7 @@ import { amountOf, refusedContacts, type RefusedContacts } from "./guest-rules.j
 import { GUEST_TEXT_NOTICE, firstNameOf, guestText, inert, isGuestRef, type GuestRefs } from "./guest-text.js";
 import { digitsOf, plainText } from "./plain-text.js";
 
-const ORDER_CHANNELS = [
+export const ORDER_CHANNELS = [
   "counter",
   "drive_thru",
   "kiosk",
@@ -155,7 +155,12 @@ const orderSnapshotSchema = z.object({
       phone: z.string().optional(),
       consent: z.object({ marketing: z.boolean(), source: z.string() })
     }))
-  })
+  }),
+  locations: z.array(z.object({
+    location_id: z.string(),
+    name: z.string().transform(inert).optional(),
+    active: z.boolean()
+  })).optional().catch(undefined)
 });
 
 export type OrderSnapshot = z.infer<typeof orderSnapshotSchema> & {
@@ -202,13 +207,13 @@ export function parseOrderSnapshot(raw: unknown, keepContactDetails: boolean): O
   };
 }
 
-type OrderMember = OrderSnapshot["members"][number];
+export type OrderMember = OrderSnapshot["members"][number];
 type OrderProfile = OrderSnapshot["customer_data"]["profiles"][number];
 
 const count = (amount: number, one: string, many: string) =>
   `${new Intl.NumberFormat("en-US").format(amount)} ${amount === 1 ? one : many}`;
 
-function formatMoney(minorUnits: number, currency: string): string {
+export function formatMoney(minorUnits: number, currency: string): string {
   try {
     const formatter = new Intl.NumberFormat("en-US", { style: "currency", currency });
     const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
@@ -218,7 +223,7 @@ function formatMoney(minorUnits: number, currency: string): string {
   }
 }
 
-function isErased(entry: OrderMember | undefined): boolean {
+export function isErased(entry: OrderMember | undefined): boolean {
   return Boolean(entry?.member.identities?.some(({ issuer }) => issuer === "lip-erasure"));
 }
 
@@ -242,7 +247,7 @@ function nameForMember(entry: OrderMember | undefined, profile: OrderProfile | u
   return first ? guestText(first) : "No name on record";
 }
 
-function guestLabel(
+export function guestLabel(
   memberId: string,
   membersById: Map<string, OrderMember>,
   profilesById: Map<string, OrderProfile>,
@@ -258,7 +263,7 @@ function formatBigIntAmount(amount: bigint, unit: string): string {
   return `${new Intl.NumberFormat("en-US").format(amount)} ${label}`;
 }
 
-const signedBigInt = (amount: bigint, unit: string) =>
+export const signedBigInt = (amount: bigint, unit: string) =>
   `${amount > 0n ? "+" : ""}${formatBigIntAmount(amount, unit)}`;
 
 function escapeRegExp(value: string): string {
@@ -266,15 +271,23 @@ function escapeRegExp(value: string): string {
 }
 
 const LONGEST_ID = 80;
-const normalizeForInert = (value: string) =>
-  plainText(value).replace(/\p{Pd}/gu, "-").replace(/</g, "‹").replace(/>/g, "›");
-const truncateId = (value: string) => {
+export const normalizeForInert = (value: string) =>
+  plainText(value).replace(/[\p{Pd}\u2212]/gu, "-").replace(/</g, "‹").replace(/>/g, "›");
+
+export function normalizeOrderKey(value: string): string {
+  return plainText(value)
+    .replace(/[\p{Pd}\u2212]/gu, "-")
+    .replace(/^#+\s*/, "")
+    .replace(/[\s-]+/g, "")
+    .toLowerCase();
+}
+export const truncateId = (value: string) => {
   const chars = [...value];
   return chars.length > LONGEST_ID ? `${chars.slice(0, LONGEST_ID).join("")}…` : value;
 };
 
 /** Replaces raw member IDs embedded in entry/adjustment/reservation IDs with [redacted]. */
-function redactMemberIds(value: string, sortedMemberIds: string[]): string {
+export function redactMemberIds(value: string, sortedMemberIds: string[]): string {
   let result = value;
   for (const id of sortedMemberIds) {
     if (!id) continue;
@@ -289,7 +302,167 @@ function redactMemberIds(value: string, sortedMemberIds: string[]): string {
   return result;
 }
 
-function unitDeltas(entries: Array<{ unit?: string | undefined; amount: number }>, defaultUnit: string): Map<string, bigint> {
+export function knownMemberIdsOf(snapshot: OrderSnapshot): string[] {
+  return [...new Set([
+    ...snapshot.members.map((entry) => entry.member.member_id),
+    ...snapshot.ledger.map((entry) => entry.member_id),
+    ...snapshot.reservations.map((reservation) => reservation.member_id),
+    ...snapshot.customer_data.profiles.map((profile) => profile.member_id)
+  ].flatMap((id) => [id, normalizeForInert(id)]).filter(Boolean))].sort((left, right) => right.length - left.length);
+}
+
+export interface OrderActivityIndex {
+  entryById: Map<string, OrderSnapshot["ledger"][number]>;
+  childrenByParent: Map<string, OrderSnapshot["ledger"]>;
+  entriesByReservation: Map<string, OrderSnapshot["ledger"]>;
+  entriesByOrder: Map<string, OrderSnapshot["ledger"]>;
+  reservationById: Map<string, OrderSnapshot["reservations"][number]>;
+  reservationsByOrder: Map<string, OrderSnapshot["reservations"]>;
+  orderIds: string[];
+}
+
+function pushToMap<T>(map: Map<string, T[]>, key: string, item: T): void {
+  const list = map.get(key);
+  if (list) list.push(item);
+  else map.set(key, [item]);
+}
+
+/** Builds adjacency maps once so order-chain traversals run without repeated full scans. */
+export function buildActivityIndex(snapshot: OrderSnapshot): OrderActivityIndex {
+  const entryById = new Map<string, OrderSnapshot["ledger"][number]>();
+  const childrenByParent = new Map<string, OrderSnapshot["ledger"]>();
+  const entriesByReservation = new Map<string, OrderSnapshot["ledger"]>();
+  const entriesByOrder = new Map<string, OrderSnapshot["ledger"]>();
+  const reservationById = new Map<string, OrderSnapshot["reservations"][number]>();
+  const reservationsByOrder = new Map<string, OrderSnapshot["reservations"]>();
+  const orderIdSet = new Set<string>();
+
+  for (const entry of snapshot.ledger) {
+    entryById.set(entry.entry_id, entry);
+    if (entry.related_entry_id) pushToMap(childrenByParent, entry.related_entry_id, entry);
+    if (entry.reservation_id) pushToMap(entriesByReservation, entry.reservation_id, entry);
+    if (entry.order_id) {
+      pushToMap(entriesByOrder, entry.order_id, entry);
+      orderIdSet.add(entry.order_id);
+    }
+  }
+  for (const reservation of snapshot.reservations) {
+    reservationById.set(reservation.reservation_id, reservation);
+    pushToMap(reservationsByOrder, reservation.order_id, reservation);
+    orderIdSet.add(reservation.order_id);
+  }
+
+  return {
+    entryById,
+    childrenByParent,
+    entriesByReservation,
+    entriesByOrder,
+    reservationById,
+    reservationsByOrder,
+    orderIds: [...orderIdSet]
+  };
+}
+
+/** Collects the full parent/child/reservation component seeded by an exact order_id. */
+export function collectOrderActivity(index: OrderActivityIndex, orderId: string): {
+  entries: OrderSnapshot["ledger"];
+  reservations: OrderSnapshot["reservations"];
+} {
+  const matchedEntries = new Map<string, OrderSnapshot["ledger"][number]>();
+  const matchedReservations = new Map<string, OrderSnapshot["reservations"][number]>();
+  const entryQueue: OrderSnapshot["ledger"] = [];
+  const reservationQueue: OrderSnapshot["reservations"] = [];
+
+  for (const entry of index.entriesByOrder.get(orderId) ?? []) {
+    if (!matchedEntries.has(entry.entry_id)) {
+      matchedEntries.set(entry.entry_id, entry);
+      entryQueue.push(entry);
+    }
+  }
+  for (const reservation of index.reservationsByOrder.get(orderId) ?? []) {
+    if (!matchedReservations.has(reservation.reservation_id)) {
+      matchedReservations.set(reservation.reservation_id, reservation);
+      reservationQueue.push(reservation);
+    }
+  }
+
+  const visitedReservations = new Set<string>();
+  const expandReservation = (reservationId: string) => {
+    if (visitedReservations.has(reservationId)) return;
+    visitedReservations.add(reservationId);
+    const res = index.reservationById.get(reservationId);
+    if (res && !matchedReservations.has(res.reservation_id)) {
+      matchedReservations.set(res.reservation_id, res);
+      reservationQueue.push(res);
+    }
+    for (const sibling of index.entriesByReservation.get(reservationId) ?? []) {
+      if (!matchedEntries.has(sibling.entry_id)) {
+        matchedEntries.set(sibling.entry_id, sibling);
+        entryQueue.push(sibling);
+      }
+    }
+  };
+
+  let ei = 0;
+  let ri = 0;
+  while (ei < entryQueue.length || ri < reservationQueue.length) {
+    while (ei < entryQueue.length) {
+      const current = entryQueue[ei++]!;
+      if (current.related_entry_id) {
+        const parent = index.entryById.get(current.related_entry_id);
+        if (parent && !matchedEntries.has(parent.entry_id)) {
+          matchedEntries.set(parent.entry_id, parent);
+          entryQueue.push(parent);
+        }
+      }
+      for (const child of index.childrenByParent.get(current.entry_id) ?? []) {
+        if (!matchedEntries.has(child.entry_id)) {
+          matchedEntries.set(child.entry_id, child);
+          entryQueue.push(child);
+        }
+      }
+      if (current.reservation_id) expandReservation(current.reservation_id);
+    }
+    while (ri < reservationQueue.length) {
+      const res = reservationQueue[ri++]!;
+      expandReservation(res.reservation_id);
+    }
+  }
+
+  const entries = [...matchedEntries.values()].sort((left, right) => {
+    const timeDiff = Date.parse(left.occurred_at) - Date.parse(right.occurred_at);
+    return timeDiff !== 0 ? timeDiff : left.entry_id.localeCompare(right.entry_id);
+  });
+  const reservations = [...matchedReservations.values()].sort((left, right) => {
+    const timeDiff = Date.parse(left.created_at) - Date.parse(right.created_at);
+    return timeDiff !== 0 ? timeDiff : left.reservation_id.localeCompare(right.reservation_id);
+  });
+
+  return { entries, reservations };
+}
+
+/**
+ * Matches ledger entries and reservations for an order_id and follows
+ * related_entry_id and reservation_id links to a fixed point so refund and
+ * correction chains stay complete.
+ */
+export function matchOrderActivity(snapshot: OrderSnapshot, orderId: string): {
+  entries: OrderSnapshot["ledger"];
+  reservations: OrderSnapshot["reservations"];
+} {
+  return collectOrderActivity(buildActivityIndex(snapshot), orderId);
+}
+
+/** Returns distinct order IDs matching after ignoring case, dashes, spaces, and leading #. */
+export function findNearOrderIds(index: OrderActivityIndex, orderId: string): string[] {
+  const key = normalizeOrderKey(orderId);
+  if (!key) return [];
+  return index.orderIds
+    .filter((candidate) => candidate !== orderId && normalizeOrderKey(candidate) === key)
+    .sort((left, right) => left.localeCompare(right));
+}
+
+export function unitDeltas(entries: Array<{ unit?: string | undefined; amount: number }>, defaultUnit: string): Map<string, bigint> {
   const totals = new Map<string, bigint>();
   for (const entry of entries) {
     const unit = entry.unit ?? defaultUnit;
@@ -298,7 +471,7 @@ function unitDeltas(entries: Array<{ unit?: string | undefined; amount: number }
   return totals;
 }
 
-function formatDeltas(totals: Map<string, bigint>): string {
+export function formatDeltas(totals: Map<string, bigint>): string {
   if (totals.size === 0) return "0";
   return [...totals.entries()].map(([unit, amount]) => signedBigInt(amount, unit)).join(", ");
 }
@@ -312,67 +485,14 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
   const membersById = new Map(snapshot.members.map((entry) => [entry.member.member_id, entry]));
   const profilesById = new Map(snapshot.customer_data.profiles.map((profile) => [profile.member_id, profile]));
   const rewardNames = new Map(snapshot.program.rewards.map(({ reward_id, name }) => [reward_id, name]));
-  const knownMemberIds = [...new Set([
-    ...snapshot.members.map((entry) => entry.member.member_id),
-    ...snapshot.ledger.map((entry) => entry.member_id),
-    ...snapshot.reservations.map((reservation) => reservation.member_id),
-    ...snapshot.customer_data.profiles.map((profile) => profile.member_id)
-  ].flatMap((id) => [id, normalizeForInert(id)]).filter(Boolean))].sort((left, right) => right.length - left.length);
+  const knownMemberIds = knownMemberIdsOf(snapshot);
   const safeId = (value: string) => truncateId(redactMemberIds(normalizeForInert(value), knownMemberIds));
 
-  const matchedEntries = new Map(
-    snapshot.ledger
-      .filter((entry) => entry.order_id === wanted)
-      .map((entry) => [entry.entry_id, entry])
-  );
-  const matchedReservations = new Map(
-    snapshot.reservations
-      .filter((reservation) => reservation.order_id === wanted)
-      .map((reservation) => [reservation.reservation_id, reservation])
-  );
+  const { entries, reservations } = matchOrderActivity(snapshot, wanted);
 
-  // Follow related_entry_id and reservation_id links to a fixed point so refund/correction chains stay complete.
-  let expanded = true;
-  while (expanded) {
-    expanded = false;
-    const parentIds = new Set<string>();
-    const linkedReservationIds = new Set<string>();
-    for (const entry of matchedEntries.values()) {
-      if (entry.related_entry_id) parentIds.add(entry.related_entry_id);
-      if (entry.reservation_id) linkedReservationIds.add(entry.reservation_id);
-    }
-    for (const entry of snapshot.ledger) {
-      if (matchedEntries.has(entry.entry_id)) continue;
-      const matchesChild = entry.related_entry_id !== undefined && matchedEntries.has(entry.related_entry_id);
-      const matchesParent = parentIds.has(entry.entry_id);
-      const matchesReservation = entry.reservation_id !== undefined &&
-        (matchedReservations.has(entry.reservation_id) || linkedReservationIds.has(entry.reservation_id));
-      if (matchesChild || matchesParent || matchesReservation) {
-        matchedEntries.set(entry.entry_id, entry);
-        expanded = true;
-      }
-    }
-    for (const reservation of snapshot.reservations) {
-      if (matchedReservations.has(reservation.reservation_id)) continue;
-      if (linkedReservationIds.has(reservation.reservation_id)) {
-        matchedReservations.set(reservation.reservation_id, reservation);
-        expanded = true;
-      }
-    }
-  }
-
-  if (matchedEntries.size === 0 && matchedReservations.size === 0) {
+  if (entries.length === 0 && reservations.length === 0) {
     return `No ledger entries or reservations found for order ${inert(wanted)}.`;
   }
-
-  const entries = [...matchedEntries.values()].sort((left, right) => {
-    const timeDiff = Date.parse(left.occurred_at) - Date.parse(right.occurred_at);
-    return timeDiff !== 0 ? timeDiff : left.entry_id.localeCompare(right.entry_id);
-  });
-  const reservations = [...matchedReservations.values()].sort((left, right) => {
-    const timeDiff = Date.parse(left.created_at) - Date.parse(right.created_at);
-    return timeDiff !== 0 ? timeDiff : left.reservation_id.localeCompare(right.reservation_id);
-  });
 
   const memberIds = [...new Set([
     ...entries.map((entry) => entry.member_id),
@@ -458,7 +578,7 @@ export function orderLedger(snapshot: OrderSnapshot, orderId: string, options: O
   return lines.join("\n");
 }
 
-function estimateUnitAmount(
+export function estimateUnitAmount(
   unit: string,
   orderMinorUnits: number,
   amount: number,
@@ -471,10 +591,12 @@ function estimateUnitAmount(
   return Number.isSafeInteger(computed) ? computed : undefined;
 }
 
-function resolveMember(
+export function resolveMember(
   snapshot: OrderSnapshot,
   query: string,
-  options: OrderToolOptions
+  options: OrderToolOptions,
+  retryToolName = "lip_explain_order",
+  referenceOnly = false
 ): { member?: OrderMember; caution: string[]; message?: string } {
   const wanted = plainText(query).toLowerCase();
   if (!wanted) return { caution: [], message: "No guest matches that reference or first name." };
@@ -524,12 +646,14 @@ function resolveMember(
     return {
       caution,
       message: [
-        GUEST_TEXT_NOTICE,
+        ...(referenceOnly ? [] : [GUEST_TEXT_NOTICE]),
         ...caution,
         `${found.length} guests match. Which one?`,
-        ...found.slice(0, 25).map((entry) => `- ${guestLabel(entry.member.member_id, new Map([[entry.member.member_id, entry]]), profilesById, options.refs)}`),
+        ...found.slice(0, 25).map((entry) => referenceOnly
+          ? `- reference ${options.refs.refFor(entry.member.member_id)}`
+          : `- ${guestLabel(entry.member.member_id, new Map([[entry.member.member_id, entry]]), profilesById, options.refs)}`),
         ...(found.length > 25 ? [`and ${found.length - 25} more.`] : []),
-        "Call lip_explain_order again with one reference."
+        `Call ${retryToolName} again with one reference.`
       ].join("\n")
     };
   }

@@ -499,7 +499,7 @@ describe("lip_check_redemption_conflicts", () => {
     await client.close();
   });
 
-  it("drops reservation internal/cost fields in parseGuestSnapshot and rejects unreadable reservation expires_at", () => {
+  it("drops reservation internal/cost fields and unreadable reservation expires_at in parseGuestSnapshot", () => {
     const raw = rawSnapshot();
     const parsed = JSON.stringify(parseGuestSnapshot(raw, false));
     expect(parsed).not.toContain("res-secret-online");
@@ -510,7 +510,9 @@ describe("lip_check_redemption_conflicts", () => {
 
     const bad = rawSnapshot();
     bad.reservations![0]!.expires_at = "invalid-date";
-    expect(() => parseGuestSnapshot(bad, false)).toThrow(/did not answer in a way the guest tools understand/);
+    const parsedBad = parseGuestSnapshot(bad, false);
+    expect(parsedBad.reservations?.[0]?.expires_at).toBeUndefined();
+    expect(JSON.stringify(parsedBad)).not.toContain("invalid-date");
   });
 
   it("blocks closed/suspended accounts and missing catalog rewards from being marked ready in-store", async () => {

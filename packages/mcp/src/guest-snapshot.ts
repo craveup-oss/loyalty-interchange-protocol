@@ -7,6 +7,11 @@ import { inert } from "./guest-text.js";
 // snapshot never reach a tool.
 // Day counts and dates are worked out from these, so a time nobody can read stops here.
 const time = z.string().refine((value) => Number.isFinite(Date.parse(value)));
+// Distinguish absent (undefined) from malformed ("invalid") without breaking guest tools or leaking raw text.
+const optionalTime = z.unknown().transform((value) => {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : "invalid";
+}).optional();
 
 const snapshotSchema = z.object({
   generated_at: time,
@@ -16,7 +21,9 @@ const snapshotSchema = z.object({
     rewards: z.array(z.object({
       reward_id: z.string(),
       name: z.string().transform(inert),
-      cost: z.object({ amount: z.number(), unit: z.string() })
+      cost: z.object({ amount: z.number(), unit: z.string() }),
+      available_from: optionalTime,
+      available_until: optionalTime
     }))
   }),
   members: z.array(z.object({
@@ -64,8 +71,12 @@ const snapshotSchema = z.object({
   }))),
   reservations: z.array(z.object({
     member_id: z.string().optional(),
+    reward_id: z.string().optional(),
     issued_reward_id: z.string().optional(),
+    order_id: z.string().optional(),
+    location_id: z.string().optional(),
     status: z.string(),
+    created_at: time.optional(),
     expires_at: z.string().optional().transform((value) =>
       value !== undefined && Number.isFinite(Date.parse(value)) ? value : undefined
     )

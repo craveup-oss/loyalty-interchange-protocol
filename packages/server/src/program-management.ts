@@ -280,7 +280,8 @@ export class ProgramManagementService {
   public async upsertReward(
     reward: unknown,
     actor: string,
-    expectedDraftVersion?: number
+    expectedDraftVersion?: number,
+    options: { createOnly?: boolean } = {}
   ): Promise<ProgramManagementSnapshot> {
     if (!reward || typeof reward !== "object" || Array.isArray(reward)) {
       throw new EngineError("validation_failed", "Reward must be an object", 422);
@@ -289,16 +290,27 @@ export class ProgramManagementService {
     if (typeof rewardId !== "string" || rewardId.trim().length === 0) {
       throw new EngineError("validation_failed", "reward_id is required", 422);
     }
+    if (expectedDraftVersion !== undefined && expectedDraftVersion !== (this.state.draft?.version ?? 0)) {
+      throw new EngineError("conflict", "Program draft changed; refresh before replacing it", 409);
+    }
     const program = this.draftProgramObject();
     const rewards = Array.isArray(program["rewards"])
       ? structuredClone(program["rewards"]) as unknown[]
       : [];
-    const index = rewards.findIndex((candidate) =>
+    const hasRewardId = (candidate: unknown): boolean =>
       candidate !== null &&
       typeof candidate === "object" &&
       !Array.isArray(candidate) &&
-      (candidate as Record<string, unknown>)["reward_id"] === rewardId
-    );
+      (candidate as Record<string, unknown>)["reward_id"] === rewardId;
+    if (options.createOnly) {
+      const liveRewards = Array.isArray(this.state.active_program.rewards)
+        ? this.state.active_program.rewards
+        : [];
+      if (rewards.some(hasRewardId) || liveRewards.some(hasRewardId)) {
+        throw new EngineError("conflict", `Reward ${rewardId} already exists`, 409);
+      }
+    }
+    const index = rewards.findIndex(hasRewardId);
     if (index >= 0) rewards[index] = clone(reward);
     else rewards.push(clone(reward));
     return this.saveDraft({ ...program, rewards }, actor, expectedDraftVersion);

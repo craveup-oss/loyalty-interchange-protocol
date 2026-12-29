@@ -333,6 +333,7 @@ describe("reward catalog MCP tools", () => {
         });
         expect(res.isError).toBe(false);
         expect(res.text).toContain("family-pack");
+        expect(res.text).toContain("100% brand");
         expect(res.text).toContain("NOT live");
         expect(res.text).toContain("cannot publish");
 
@@ -404,6 +405,292 @@ describe("reward catalog MCP tools", () => {
       const draftRewards = (await ws.snapshot()).program_management.draft!.program.rewards.map((r) => r.reward_id);
       expect(draftRewards).toContain("concurrent-cookie");
       expect(draftRewards).not.toContain("raced-reward");
+    });
+
+    it("rejects currency mismatch and unsupported cost_unit before sending PUT", async () => {
+      const operatorKey = await ws.keyFor("operator");
+      let putCalled = false;
+      const spyFetch: typeof fetch = async (input, init) => {
+        if (init?.method === "PUT") putCalled = true;
+        return fetch(input, init);
+      };
+      const client = new WorkspaceClient(workspaceConnection({ LIP_BASE_URL: ws.url, LIP_API_KEY: operatorKey }), spyFetch);
+
+      const wrongCurrency = await client.addRewardDraft({
+        name: "Euro Treat",
+        cost_amount: 100,
+        effect_type: "discount",
+        discount_amount_minor_units: 500,
+        currency: "EUR"
+      });
+      expect(wrongCurrency).toContain("Not saved");
+      expect(wrongCurrency).toContain("USD");
+      expect(putCalled).toBe(false);
+
+      const wrongUnit = await client.addRewardDraft({
+        name: "Credits Treat",
+        cost_amount: 100,
+        cost_unit: "credits",
+        effect_type: "discount",
+        discount_amount_minor_units: 500,
+        currency: "USD"
+      });
+      expect(wrongUnit).toContain("Not saved");
+      expect(wrongUnit).toContain("credits");
+      expect(wrongUnit).toContain("points");
+      expect(putCalled).toBe(false);
+    });
+
+    it("prevents taking over a live reward deleted in draft, both client-side and server-side with create_only", async () => {
+      const operatorKey = await ws.keyFor("operator");
+      const before = await ws.snapshot();
+      // Save a draft that removes the live reward "free-bowl"
+      const withoutLiveReward = {
+        ...before.program_management.active_program,
+        rewards: [
+          {
+            reward_id: "temp-only",
+            name: "Temp Only",
+            points_cost: 50,
+            cost: { unit: "points", amount: 50 },
+            effect: { type: "free_item", max_quantity: 1, max_value: { amount: 300, currency: "USD" } },
+            funding: [{ party_id: "brand", party_type: "brand", share_bps: 10000 }]
+          }
+        ]
+      };
+      const draftRes = await ws.admin("program/draft", "PUT", { program: withoutLiveReward }, operatorKey);
+      expect(draftRes.status).toBe(200);
+      const draftVersion = ((await draftRes.json()) as { draft: { version: number } }).draft.version;
+
+      // Client-side check blocks it before PUT
+      const { client, call } = await ws.assistant({ LIP_API_KEY: operatorKey });
+      try {
+        const res = await call("lip_add_reward_draft", {
+          reward_id: "free-bowl",
+          name: "Hijacked Bowl",
+          cost_amount: 100,
+          effect_type: "free_item",
+          max_value_minor_units: 900,
+          currency: "USD"
+        });
+        expect(res.text).toContain("Not saved");
+        expect(res.text).toContain("already exists");
+      } finally {
+        await client.close();
+      }
+
+      // Server-side create_only: true also returns HTTP 409
+      const serverConflict = await ws.admin("program/rewards", "PUT", {
+        reward: {
+          reward_id: "free-bowl",
+          name: "Hijacked Bowl",
+          points_cost: 100,
+          cost: { unit: "points", amount: 100 },
+          effect: { type: "free_item", max_quantity: 1, max_value: { amount: 900, currency: "USD" } },
+          funding: [{ party_id: "brand", party_type: "brand", share_bps: 10000 }]
+        },
+        expected_draft_version: draftVersion,
+        create_only: true
+      }, operatorKey);
+      expect(serverConflict.status).toBe(409);
+
+      // Clean up draft
+      await ws.admin("program/draft", "DELETE", {}, operatorKey);
+    });
+
+    it("rejects a concurrent publish race that resets draft version to 0", async () => {
+      const operatorKey = await ws.keyFor("operator");
+      // Make sure there is no draft before starting
+      await ws.admin("program/draft", "DELETE", {}, operatorKey);
+      expect((await ws.snapshot()).program_management.draft).toBeUndefined();
+
+      let raced = false;
+      const racingFetch: typeof fetch = async (input, init) => {
+        if (init?.method === "PUT" && String(input).endsWith("/program/rewards") && !raced) {
+          raced = true;
+          // Another operator adds and publishes "promo-race" — draft disappears, version returns to 0!
+          const added = await ws.admin("program/rewards", "PUT", {
+            reward: {
+              reward_id: "promo-race",
+              name: "Published Promo",
+              points_cost: 150,
+              cost: { unit: "points", amount: 150 },
+              effect: { type: "discount", target: "order", amount: { amount: 500, currency: "USD" }, allocations: [{ amount: { amount: 500, currency: "USD" } }] },
+              funding: [{ party_id: "brand", party_type: "brand", share_bps: 10000 }]
+            }
+          }, operatorKey);
+          const version = ((await added.json()) as { draft: { version: number } }).draft.version;
+          const published = await ws.admin("program/publish", "POST", { expected_draft_version: version }, ROOT_KEY);
+          expect(published.status).toBe(200);
+        }
+        return fetch(input, init);
+      };
+
+      const client = new WorkspaceClient(workspaceConnection({ LIP_BASE_URL: ws.url, LIP_API_KEY: operatorKey }), racingFetch);
+      const message = await client.addRewardDraft({
+        reward_id: "promo-race",
+        name: "My Competing Promo",
+        cost_amount: 400,
+        effect_type: "discount",
+        discount_amount_minor_units: 1000,
+        currency: "USD"
+      });
+      expect(message).toMatch(/^Not saved\./i);
+      expect(message).toContain("already exists");
+      expect((await ws.snapshot()).program_management.draft).toBeUndefined();
+      const livePromo = (await ws.snapshot()).program_management.active_program.rewards.find((r) => r.reward_id === "promo-race");
+      expect(livePromo?.name).toBe("Published Promo");
+    });
+
+    it("returns 422 on malformed expected_draft_version and non-boolean create_only", async () => {
+      const operatorKey = await ws.keyFor("operator");
+      const sampleReward = {
+        reward_id: "validation-check",
+        name: "Validation Check",
+        points_cost: 100,
+        cost: { unit: "points", amount: 100 },
+        effect: { type: "free_item", max_quantity: 1, max_value: { amount: 500, currency: "USD" } },
+        funding: [{ party_id: "brand", party_type: "brand", share_bps: 10000 }]
+      };
+
+      for (const badVersion of [-1, "2", 1.5, null]) {
+        const res = await ws.admin("program/rewards", "PUT", {
+          reward: sampleReward,
+          expected_draft_version: badVersion
+        }, operatorKey);
+        expect(res.status).toBe(422);
+      }
+
+      for (const badCreateOnly of ["true", 1, null, {}]) {
+        const res = await ws.admin("program/rewards", "PUT", {
+          reward: sampleReward,
+          create_only: badCreateOnly
+        }, operatorKey);
+        expect(res.status).toBe(422);
+      }
+    });
+
+    it("rejects location-scoped keys on program/rewards and explains it cleanly", async () => {
+      const scopedOperator = await ws.keyFor("operator", { allowed_location_ids: ["main-street"] });
+      const raw = await ws.admin("program/rewards", "PUT", {
+        reward: {
+          reward_id: "scoped-reward",
+          name: "Scoped Reward",
+          points_cost: 100,
+          cost: { unit: "points", amount: 100 },
+          effect: { type: "free_item", max_quantity: 1, max_value: { amount: 500, currency: "USD" } },
+          funding: [{ party_id: "brand", party_type: "brand", share_bps: 10000 }]
+        }
+      }, scopedOperator);
+      expect(raw.status).toBe(403);
+      expect(await raw.json()).toMatchObject({ code: "location_scoped_forbidden" });
+
+      const { client, call } = await ws.assistant({ LIP_API_KEY: scopedOperator });
+      try {
+        const listRes = await call("lip_list_rewards");
+        expect(listRes.isError).toBe(true);
+        expect(listRes.text).toContain("This tool needs a key that covers every location");
+        expect(listRes.text).not.toContain("Guest tools");
+
+        const addRes = await call("lip_add_reward_draft", {
+          name: "Scoped Reward",
+          cost_amount: 100,
+          effect_type: "free_item",
+          max_value_minor_units: 500,
+          currency: "USD"
+        });
+        expect(addRes.isError).toBe(true);
+        expect(addRes.text).toContain("This tool needs a key that covers every location");
+        expect(addRes.text).not.toContain("Guest tools");
+      } finally {
+        await client.close();
+      }
+    });
+
+    it("guards against invalid saved drafts in both lip_list_rewards and lip_add_reward_draft", async () => {
+      const { formatRewardCatalog, resolveRewardDraftTarget, buildRewardDefinition } = await import("../../packages/mcp/src/reward-tools.js");
+      const brokenDrafts = [
+        {
+          version: 7,
+          updated_at: "2026-12-29T12:00:00.000Z",
+          validation: { ok: false, issues: [{ path: "/rewards", message: "invalid" }] },
+          program: { name: "Broken", currency: "USD", accounts: {}, rewards: [null] }
+        },
+        {
+          version: 8,
+          updated_at: "2026-12-29T12:00:00.000Z",
+          program: "not-an-object"
+        }
+      ];
+
+      for (const draft of brokenDrafts) {
+        const snap = {
+          generated_at: "2026-12-29T12:00:00.000Z",
+          program: { name: "Bowl House" },
+          program_management: {
+            active_program: {
+              name: "Bowl House",
+              currency: "USD",
+              accounts: [{ unit: "points", is_primary: true }],
+              rewards: [{
+                reward_id: "free-bowl",
+                name: "Free Bowl",
+                points_cost: 200,
+                cost: { unit: "points", amount: 200 },
+                effect: { type: "free_item", max_quantity: 1, max_value: { amount: 1400, currency: "USD" } },
+                funding: [{ party_id: "brand", party_type: "brand", share_bps: 10000 }]
+              }]
+            },
+            draft: draft as never
+          }
+        };
+
+        const listed = formatRewardCatalog(snap, "http://127.0.0.1:3210/admin/");
+        expect(listed).toContain("free-bowl");
+        expect(listed).toContain("invalid");
+
+        const target = resolveRewardDraftTarget(snap);
+        const built = buildRewardDefinition({
+          name: "Family Pack",
+          cost_amount: 500,
+          effect_type: "discount",
+          discount_amount_minor_units: 2000,
+          currency: "USD"
+        }, target);
+        expect(built.ok).toBe(false);
+        if (!built.ok) {
+          expect(built.message).toContain("Admin Configure");
+        }
+      }
+    });
+
+    it("reports missing server validation honestly instead of assuming valid", async () => {
+      const { formatAddedRewardResult, resolveRewardDraftTarget, buildRewardDefinition } = await import("../../packages/mcp/src/reward-tools.js");
+      const target = resolveRewardDraftTarget({
+        generated_at: "2026-12-29T12:00:00.000Z",
+        program_management: {
+          active_program: {
+            name: "Bowl House",
+            currency: "USD",
+            accounts: [{ unit: "points", is_primary: true }],
+            rewards: []
+          }
+        }
+      });
+      const built = buildRewardDefinition({
+        name: "Family Pack",
+        cost_amount: 500,
+        effect_type: "discount",
+        discount_amount_minor_units: 2000,
+        currency: "USD"
+      }, target);
+      expect(built.ok).toBe(true);
+      if (built.ok) {
+        const text = formatAddedRewardResult(built.reward, { draft: { version: 3 } }, target, "http://127.0.0.1:3210/admin/");
+        expect(text).toContain("Funding: 100% brand");
+        expect(text).toContain("Draft validation: not returned by server");
+        expect(text).not.toContain("Draft validation: valid");
+      }
     });
   });
 });

@@ -89,7 +89,7 @@ describe("what each kind of key can do", () => {
       .toContain("OpenRegulars did not accept this key");
     const { secret } = await keyFor("viewer", { allowed_location_ids: ["main-street"] });
     expect(await (await assistant({ LIP_API_KEY: secret })).tool("lip_guests_worth_a_look"))
-      .toContain("Guest tools need a key that covers every location");
+      .toContain("This tool needs a key that covers every location");
   });
 
   it("leaves a last-used time on the key, which Admin can show", async () => {

@@ -106,17 +106,86 @@ export interface RewardDraftTarget {
   currency: string | undefined;
   primaryUnit: string;
   existingRewards: RawReward[];
+  liveRewardIds: string[];
+  draftRewardIds: string[];
   existingTierCount: number;
+  validUnits: string[];
+  draftIssue?: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function asProgram(value: unknown): RawProgram | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as RawProgram;
+  return isRecord(value) ? (value as RawProgram) : undefined;
+}
+
+function readAccounts(program: RawProgram | undefined): { valid: boolean; accounts: Array<{ unit: string; is_primary?: boolean }> } {
+  const raw = program?.accounts;
+  if (raw === undefined) return { valid: true, accounts: [] };
+  if (!Array.isArray(raw)) return { valid: false, accounts: [] };
+  const accounts: Array<{ unit: string; is_primary?: boolean }> = [];
+  for (const item of raw) {
+    if (!isRecord(item) || typeof item["unit"] !== "string" || item["unit"].trim().length === 0) {
+      return { valid: false, accounts: [] };
+    }
+    accounts.push({
+      unit: item["unit"],
+      ...(typeof item["is_primary"] === "boolean" ? { is_primary: item["is_primary"] } : {})
+    });
+  }
+  return { valid: true, accounts };
+}
+
+function readRewards(program: RawProgram | undefined): { valid: boolean; rewards: RawReward[]; issue?: string } {
+  const raw = program?.rewards;
+  if (raw === undefined) return { valid: true, rewards: [] };
+  if (!Array.isArray(raw)) return { valid: false, rewards: [], issue: "rewards must be an array" };
+  const rewards: RawReward[] = [];
+  for (let index = 0; index < raw.length; index += 1) {
+    const item = raw[index];
+    if (!isRecord(item) || typeof item["reward_id"] !== "string" || item["reward_id"].trim().length === 0) {
+      return { valid: false, rewards: [], issue: `rewards[${index}] is missing a valid reward_id` };
+    }
+    rewards.push(item as unknown as RawReward);
+  }
+  return { valid: true, rewards };
+}
+
+function readValidationIssues(validation: RewardDraftInfo["validation"]): string {
+  if (!validation || !Array.isArray(validation.issues)) return "unknown validation issue";
+  return validation.issues
+    .map((issue) => (isRecord(issue) ? `${String(issue["path"] ?? "/")} ${String(issue["message"] ?? "invalid")}` : "invalid"))
+    .join("; ");
 }
 
 function primaryUnitOf(program: RawProgram | undefined): string {
-  const primary = program?.accounts?.find((account) => account.is_primary)?.unit;
-  return primary ?? program?.accounts?.[0]?.unit ?? program?.visit_stamp_policy?.unit ?? "points";
+  const { accounts } = readAccounts(program);
+  const primary = accounts.find((account) => account.is_primary)?.unit;
+  const visitUnit = isRecord(program?.visit_stamp_policy) && typeof program.visit_stamp_policy.unit === "string"
+    ? program.visit_stamp_policy.unit
+    : undefined;
+  return primary ?? accounts[0]?.unit ?? visitUnit ?? "points";
+}
+
+function validUnitsOf(program: RawProgram | undefined): string[] {
+  const { accounts } = readAccounts(program);
+  if (accounts.length > 0) return [...new Set(accounts.map((account) => account.unit))];
+  const visitUnit = isRecord(program?.visit_stamp_policy) && typeof program.visit_stamp_policy.unit === "string"
+    ? program.visit_stamp_policy.unit
+    : undefined;
+  return [visitUnit ?? "points"];
+}
+
+function isMoney(value: unknown): value is RawRewardMoney {
+  return (
+    isRecord(value) &&
+    typeof value["amount"] === "number" &&
+    Number.isFinite(value["amount"]) &&
+    typeof value["currency"] === "string" &&
+    value["currency"].length > 0
+  );
 }
 
 function formatMinorUnits(amount: number, currency: string): string {
@@ -131,51 +200,69 @@ function formatMinorUnits(amount: number, currency: string): string {
 }
 
 function rewardStatus(reward: RawReward, nowMs: number): string {
-  const from = reward.available_from ? Date.parse(reward.available_from) : Number.NaN;
-  const until = reward.available_until ? Date.parse(reward.available_until) : Number.NaN;
+  const from = typeof reward.available_from === "string" ? Date.parse(reward.available_from) : Number.NaN;
+  const until = typeof reward.available_until === "string" ? Date.parse(reward.available_until) : Number.NaN;
   if (Number.isFinite(from) && nowMs < from) return `scheduled (from ${reward.available_from})`;
   if (Number.isFinite(until) && nowMs > until) return `expired (ended ${reward.available_until})`;
   return "active";
 }
 
 function formatEffect(effect: RawReward["effect"]): string {
-  if (!effect) return "unknown";
-  if (effect.type === "discount" && effect.amount) {
-    return `discount (${formatMinorUnits(effect.amount.amount, effect.amount.currency)} off ${effect.target ?? "order"})`;
+  if (!isRecord(effect) || typeof effect["type"] !== "string") return "unknown";
+  if (effect.type === "discount" && isMoney(effect.amount)) {
+    const target = typeof effect.target === "string" ? effect.target : "order";
+    return `discount (${formatMinorUnits(effect.amount.amount, effect.amount.currency)} off ${target})`;
   }
-  if (effect.type === "free_item" && effect.max_value) {
+  if (effect.type === "free_item" && isMoney(effect.max_value)) {
     const limits: string[] = [];
-    if (effect.max_quantity !== undefined) limits.push(`max qty ${effect.max_quantity}`);
-    if (effect.product_ids?.length) limits.push(`products: ${effect.product_ids.join(", ")}`);
-    if (effect.category_ids?.length) limits.push(`categories: ${effect.category_ids.join(", ")}`);
+    if (typeof effect.max_quantity === "number") limits.push(`max qty ${effect.max_quantity}`);
+    if (Array.isArray(effect.product_ids) && effect.product_ids.length > 0) {
+      limits.push(`products: ${effect.product_ids.filter((id): id is string => typeof id === "string").join(", ")}`);
+    }
+    if (Array.isArray(effect.category_ids) && effect.category_ids.length > 0) {
+      limits.push(`categories: ${effect.category_ids.filter((id): id is string => typeof id === "string").join(", ")}`);
+    }
     return `free_item (up to ${formatMinorUnits(effect.max_value.amount, effect.max_value.currency)}${limits.length > 0 ? `; ${limits.join("; ")}` : ""})`;
   }
   if (effect.type === "custom") {
-    return `custom (${effect.effect_type ?? "unspecified"})`;
+    return `custom (${typeof effect.effect_type === "string" ? effect.effect_type : "unspecified"})`;
   }
   return effect.type;
 }
 
 function formatRewardLine(reward: RawReward, defaultUnit: string, nowMs: number): string {
-  const costAmount = reward.cost?.amount ?? reward.points_cost ?? 0;
-  const costUnit = reward.cost?.unit ?? defaultUnit;
-  const label = reward.name ? `${reward.name} (${reward.reward_id})` : reward.reward_id;
+  const cost = isRecord(reward.cost) ? reward.cost : undefined;
+  const costAmount = typeof cost?.["amount"] === "number"
+    ? cost["amount"]
+    : typeof reward.points_cost === "number"
+      ? reward.points_cost
+      : 0;
+  const costUnit = typeof cost?.["unit"] === "string" ? cost["unit"] : defaultUnit;
+  const label = typeof reward.name === "string" && reward.name.length > 0
+    ? `${reward.name} (${reward.reward_id})`
+    : reward.reward_id;
   const details = [
     `${costAmount} ${costUnit}`,
     formatEffect(reward.effect),
     `status: ${rewardStatus(reward, nowMs)}`
   ];
-  if (reward.available_from || reward.available_until) {
-    details.push(`window: ${reward.available_from ?? "any"} to ${reward.available_until ?? "any"}`);
+  const from = typeof reward.available_from === "string" ? reward.available_from : undefined;
+  const until = typeof reward.available_until === "string" ? reward.available_until : undefined;
+  if (from || until) {
+    details.push(`window: ${from ?? "any"} to ${until ?? "any"}`);
   }
-  if (reward.funding?.length) {
-    const shares = reward.funding.map(({ party_id, share_bps }) => {
-      const pct = share_bps / 100;
-      return `${party_id} ${Number.isInteger(pct) ? pct : pct.toFixed(2)}%`;
-    });
-    details.push(`funding: ${shares.join(", ")}`);
+  if (Array.isArray(reward.funding) && reward.funding.length > 0) {
+    const shares = reward.funding
+      .filter((entry): entry is RawRewardFunding => isRecord(entry) && typeof entry["party_id"] === "string" && typeof entry["share_bps"] === "number")
+      .map(({ party_id, share_bps }) => {
+        const pct = share_bps / 100;
+        return `${party_id} ${Number.isInteger(pct) ? pct : pct.toFixed(2)}%`;
+      });
+    if (shares.length > 0) details.push(`funding: ${shares.join(", ")}`);
   }
-  const description = reward.description ? ` — ${reward.description}` : "";
+  const description = typeof reward.description === "string" && reward.description.length > 0
+    ? ` — ${reward.description}`
+    : "";
   return `- ${label}: ${details.join(" | ")}${description}`;
 }
 
@@ -203,12 +290,15 @@ export function formatRewardCatalog(snapshot: RewardCatalogSnapshot, adminUrl: s
   const draft = snapshot.program_management?.draft;
   const draftProgram = asProgram(draft?.program);
   const liveUnit = primaryUnitOf(activeProgram);
-  const draftUnit = primaryUnitOf(draftProgram ?? activeProgram);
-  const liveRewards = Array.isArray(activeProgram?.rewards) ? activeProgram.rewards : [];
-  const draftRewards = draftProgram && Array.isArray(draftProgram.rewards) ? draftProgram.rewards : undefined;
+  const parsedLiveRewards = readRewards(activeProgram);
+  const liveRewards = parsedLiveRewards.rewards;
+  const parsedDraftRewards = draftProgram ? readRewards(draftProgram) : undefined;
+  const draftAccounts = draftProgram ? readAccounts(draftProgram) : undefined;
   const nowMs = snapshot.generated_at ? Date.parse(snapshot.generated_at) : Date.now();
-  const programName = activeProgram?.name ?? snapshot.program?.name ?? "Unknown program";
-  const currency = activeProgram?.currency ? ` (${activeProgram.currency})` : "";
+  const programName = (typeof activeProgram?.name === "string" ? activeProgram.name : undefined)
+    ?? snapshot.program?.name
+    ?? "Unknown program";
+  const currency = typeof activeProgram?.currency === "string" ? ` (${activeProgram.currency})` : "";
 
   const lines: string[] = [
     `Workspace: ${adminUrl}`,
@@ -216,9 +306,11 @@ export function formatRewardCatalog(snapshot: RewardCatalogSnapshot, adminUrl: s
     `Primary unit: ${liveUnit}`,
     "",
     `Live rewards (${liveRewards.length}):`,
-    ...(liveRewards.length === 0
-      ? ["- No rewards configured."]
-      : liveRewards.map((reward) => formatRewardLine(reward, liveUnit, nowMs)))
+    ...(parsedLiveRewards.valid
+      ? liveRewards.length === 0
+        ? ["- No rewards configured."]
+        : liveRewards.map((reward) => formatRewardLine(reward, liveUnit, nowMs))
+      : [`- Could not read live rewards (${parsedLiveRewards.issue ?? "invalid structure"}).`])
   ];
 
   if (!draft) {
@@ -227,13 +319,21 @@ export function formatRewardCatalog(snapshot: RewardCatalogSnapshot, adminUrl: s
     const validation = draft.validation
       ? draft.validation.ok
         ? "valid"
-        : `invalid (${draft.validation.issues.map((issue) => `${issue.path} ${issue.message}`).join("; ")})`
+        : `invalid (${readValidationIssues(draft.validation)})`
       : "not checked";
     lines.push(
       "",
       `Unpublished draft: version ${draft.version}${draft.updated_at ? ` (updated ${draft.updated_at})` : ""} — ${validation}`
     );
-    if (draftRewards) {
+    if (!draftProgram) {
+      lines.push("Draft program is invalid (expected an object). Fix or discard it in Admin Configure.");
+    } else if (!parsedDraftRewards?.valid) {
+      lines.push(`Draft rewards are invalid (${parsedDraftRewards?.issue ?? "invalid structure"}). Fix or discard the draft in Admin Configure.`);
+    } else if (draftAccounts && !draftAccounts.valid) {
+      lines.push("Draft accounts are invalid (expected an array of accounts with unit). Fix or discard the draft in Admin Configure.");
+    } else {
+      const draftUnit = primaryUnitOf(draftProgram);
+      const draftRewards = parsedDraftRewards.rewards;
       const diff = diffRewards(liveRewards, draftRewards);
       const diffParts: string[] = [];
       if (diff.added.length > 0) diffParts.push(`Added in draft: ${diff.added.join(", ")}`);
@@ -261,13 +361,30 @@ export function resolveRewardDraftTarget(snapshot: RewardCatalogSnapshot): Rewar
   const draftProgram = asProgram(draft?.program);
   const activeProgram = asProgram(snapshot.program_management?.active_program);
   const target = draftProgram ?? activeProgram;
+  const liveRewards = readRewards(activeProgram);
+  const draftRewards = draftProgram ? readRewards(draftProgram) : { valid: true, rewards: [] };
+  const targetAccounts = readAccounts(target);
+
+  let draftIssue: string | undefined;
+  if (draft && !draftProgram) {
+    draftIssue = "draft program is not an object";
+  } else if (draft && !draftRewards.valid) {
+    draftIssue = draftRewards.issue ?? "draft rewards are invalid";
+  } else if (draft && !targetAccounts.valid) {
+    draftIssue = "draft accounts must be an array of accounts with unit";
+  }
+
   return {
     hasDraft: Boolean(draft),
     expectedDraftVersion: draft?.version ?? 0,
-    currency: target?.currency,
+    currency: typeof target?.currency === "string" ? target.currency : undefined,
     primaryUnit: primaryUnitOf(target),
-    existingRewards: Array.isArray(target?.rewards) ? target.rewards : [],
-    existingTierCount: Array.isArray(target?.tiers) ? target.tiers.length : 0
+    validUnits: validUnitsOf(target),
+    existingRewards: draft ? draftRewards.rewards : liveRewards.rewards,
+    liveRewardIds: liveRewards.rewards.map((reward) => reward.reward_id),
+    draftRewardIds: draftRewards.rewards.map((reward) => reward.reward_id),
+    existingTierCount: Array.isArray(target?.tiers) ? target.tiers.length : 0,
+    ...(draftIssue ? { draftIssue } : {})
   };
 }
 
@@ -288,6 +405,12 @@ export function buildRewardDefinition(
   input: AddRewardDraftInput,
   target: RewardDraftTarget
 ): BuildRewardResult {
+  if (target.draftIssue) {
+    return {
+      ok: false,
+      message: `Not saved. The current draft is invalid (${target.draftIssue}). Fix or discard the draft in Admin Configure before adding a reward.`
+    };
+  }
   if (!Number.isInteger(input.cost_amount) || input.cost_amount <= 0) {
     return { ok: false, message: "Not saved. cost_amount must be a positive whole number." };
   }
@@ -297,9 +420,18 @@ export function buildRewardDefinition(
       message: `Not saved. Currency ${input.currency} does not match the program currency (${target.currency}).`
     };
   }
+  const costUnit = input.cost_unit ?? target.primaryUnit;
+  if (!target.validUnits.includes(costUnit)) {
+    return {
+      ok: false,
+      message: `Not saved. cost_unit "${costUnit}" is not configured on this program. Valid units: ${target.validUnits.join(", ")}.`
+    };
+  }
   const rewardId = input.reward_id ?? slugifyRewardId(input.name);
-  const scope = target.hasDraft ? "draft" : "live program";
-  if (target.existingRewards.some((reward) => reward.reward_id === rewardId)) {
+  const inDraft = target.draftRewardIds.includes(rewardId);
+  const inLive = target.liveRewardIds.includes(rewardId);
+  if (inDraft || inLive) {
+    const scope = inDraft && inLive ? "live program and draft" : inDraft ? "draft" : "live program";
     return {
       ok: false,
       message: `Not saved. A reward with reward_id "${rewardId}" already exists in the ${scope}. Choose a different reward_id to add a new reward without overwriting it.`
@@ -339,7 +471,7 @@ export function buildRewardDefinition(
       name: input.name,
       ...(input.description ? { description: input.description } : {}),
       points_cost: input.cost_amount,
-      cost: { unit: input.cost_unit ?? target.primaryUnit, amount: input.cost_amount },
+      cost: { unit: costUnit, amount: input.cost_amount },
       effect,
       funding: [{ party_id: "brand", party_type: "brand", share_bps: 10_000 }]
     }
@@ -365,10 +497,13 @@ export function formatAddedRewardResult(
   const lines = [
     `Added reward "${reward.name}" (${reward.reward_id}) to unpublished draft${draftVersion ? ` version ${draftVersion}` : ""}.`,
     `Cost: ${reward.cost.amount} ${reward.cost.unit} | Effect: ${formatEffect(reward.effect)}`,
+    "Funding: 100% brand (default; adjust splits in Admin if needed).",
     `Preserved ${preserved}.`,
-    validation && !validation.ok
-      ? `Draft validation issues to fix before publishing: ${validation.issues.map((issue) => `${issue.path} ${issue.message}`).join("; ")}`
-      : "Draft validation: valid.",
+    validation === undefined
+      ? "Draft validation: not returned by server."
+      : validation.ok
+        ? "Draft validation: valid."
+        : `Draft validation issues to fix before publishing: ${readValidationIssues(validation)}`,
     "This change is NOT live, and this tool cannot publish it.",
     `Ask a person to review and publish it in Admin: ${adminUrl}`
   ];

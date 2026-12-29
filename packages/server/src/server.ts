@@ -2791,10 +2791,20 @@ export function createReferenceRequestHandler(
               "expected_draft_version must be a whole number, or 0 when no draft exists"
             );
           }
+          const createOnly = values["create_only"];
+          if (createOnly !== undefined && typeof createOnly !== "boolean") {
+            throw new TransportError(
+              422,
+              "validation_failed",
+              "Request validation failed",
+              "create_only must be a boolean"
+            );
+          }
           sendJson(response, 200, await programManagement.upsertReward(
             values["reward"],
             actor,
-            expectedDraft as number | undefined
+            expectedDraft as number | undefined,
+            { createOnly: createOnly === true }
           ));
           return;
         }

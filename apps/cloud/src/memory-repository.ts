@@ -369,10 +369,16 @@ export class MemoryCloudRepository implements CloudRepository {
       api_key_fingerprint?: string;
       status: ProvisioningStatus;
       status_message?: string;
+      allowedStatuses?: ProvisioningStatus[];
     }
   ): Promise<CloudEnvironment> {
     const existing = this.environments.get(environmentId);
     if (!existing) throw new Error(`Environment ${environmentId} was not found`);
+    if (binding.allowedStatuses && !binding.allowedStatuses.includes(existing.status)) {
+      throw new CloudRepositoryConflictError(
+        `An environment in status ${existing.status} cannot be attached`
+      );
+    }
     const timestamp = new Date().toISOString();
     const updated: CloudEnvironment = {
       ...existing,

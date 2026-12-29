@@ -671,3 +671,53 @@ describe("Cloud request target", () => {
     }
   });
 });
+
+describe("Cloud security limits and races", () => {
+  it("refuses to overwrite a suspended environment atomically inside attachEnvironment", async () => {
+    const repository = new MemoryCloudRepository();
+    let envId = "";
+    const attacher = {
+      validate: async () => {
+        await repository.updateEnvironmentStatus(envId, { status: "suspended" });
+        return {
+          ok: true as const,
+          binding: {
+            api_url: "https://api.example.test",
+            admin_url: "https://admin.example.test",
+            api_key_fingerprint: "fp_test"
+          }
+        };
+      }
+    };
+    const plane = new CloudControlPlane({
+      repository,
+      regions: ["us-east-1"],
+      attacher: attacher as never
+    });
+    const principal = { issuer: "https://id.example.test", subject: "user-1", email: "user@example.test" };
+    const created = await plane.createOrganization(principal, { name: "Acme", slug: "acme" });
+    const project = await plane.createProject(principal, created.organization.organization_id, { name: "Main", slug: "main" });
+    const env = await plane.createEnvironment(principal, project.project_id, {
+      name: "Dev",
+      slug: "dev",
+      kind: "development",
+      region: "us-east-1",
+      program_id: "demo-foodservice"
+    });
+    envId = env.environment_id;
+    await expect(
+      plane.attachEnvironment(principal, envId, { endpoint_url: "https://api.example.test", api_key: "secret" })
+    ).rejects.toMatchObject({ status: 409, code: "environment_not_attachable" });
+    expect((await repository.environmentById(envId))?.status).toBe("suspended");
+
+    // Verify repository itself enforces allowedStatuses atomically
+    await expect(
+      repository.attachEnvironment(envId, {
+        api_url: "https://api.example.test",
+        status: "ready",
+        allowedStatuses: ["pending", "ready", "failed"]
+      })
+    ).rejects.toThrow("An environment in status suspended cannot be attached");
+    expect((await repository.environmentById(envId))?.status).toBe("suspended");
+  });
+});

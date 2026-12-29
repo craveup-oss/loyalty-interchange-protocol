@@ -1,7 +1,8 @@
 # Security policy
 
-Do not report security vulnerabilities in a public issue. Contact the repository
-maintainers privately with the affected version, reproduction steps, and impact.
+Do not report security vulnerabilities in a public issue. Report them privately
+through [GitHub Security Advisories](https://github.com/craveup-oss/openregulars/security/advisories/new)
+with the affected version, reproduction steps, and impact.
 
 Implementations must use TLS, authenticate every non-health endpoint, avoid
 placing direct customer identifiers in logs or idempotency keys, and encrypt

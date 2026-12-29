@@ -838,25 +838,35 @@ export class CloudControlPlane {
         `An environment in status ${environment.status} cannot be attached`
       );
     }
+    const attachableList = ["pending", "ready", "failed"] as ("pending" | "ready" | "failed")[];
     const result = await this.attacher.validate({
       endpoint_url: input.endpoint_url.trim(),
       api_key: input.api_key,
       program_id: environment.program_id
     });
-    if (!result.ok) {
-      await this.repository.attachEnvironment(environmentId, {
-        api_url: input.endpoint_url.trim(),
-        status: "failed",
-        status_message: result.code
+    try {
+      if (!result.ok) {
+        await this.repository.attachEnvironment(environmentId, {
+          api_url: input.endpoint_url.trim(),
+          status: "failed",
+          status_message: result.code,
+          allowedStatuses: attachableList
+        });
+        throw new CloudError(422, result.code, result.message);
+      }
+      return await this.repository.attachEnvironment(environmentId, {
+        api_url: result.binding.api_url,
+        admin_url: result.binding.admin_url,
+        api_key_fingerprint: result.binding.api_key_fingerprint,
+        status: "ready",
+        allowedStatuses: attachableList
       });
-      throw new CloudError(422, result.code, result.message);
+    } catch (error) {
+      if (error instanceof CloudRepositoryConflictError) {
+        throw new CloudError(409, "environment_not_attachable", error.message);
+      }
+      throw error;
     }
-    return this.repository.attachEnvironment(environmentId, {
-      api_url: result.binding.api_url,
-      admin_url: result.binding.admin_url,
-      api_key_fingerprint: result.binding.api_key_fingerprint,
-      status: "ready"
-    });
   }
 
   public async operateLocalEnvironment(

@@ -134,4 +134,63 @@ describe("reference wallet BFF", () => {
       await running.close();
     }
   });
+
+  it("keeps accepting OIDC logins under heavy volume with stateless sealed state cookies", async () => {
+    const running = await startWalletServer({
+      publicBaseUrl: "http://127.0.0.1:3230",
+      cloudBaseUrl: "http://127.0.0.1:3220",
+      tenantId: "demo-foodservice",
+      providerId: "primary",
+      oidcIssuer: "https://issuer.example.test",
+      oidcClientId: "wallet-client",
+      oidcClientSecret: "wallet-secret",
+      fetchImpl: async () => new Response(JSON.stringify({
+        issuer: "https://issuer.example.test",
+        authorization_endpoint: "https://issuer.example.test/authorize",
+        token_endpoint: "https://issuer.example.test/token",
+        jwks_uri: "https://issuer.example.test/jwks"
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    });
+    try {
+      for (let i = 0; i < 1_050; i += 1) {
+        const res = await fetch(`${running.url}/auth/login`, { redirect: "manual" });
+        expect(res.status).toBe(302);
+        if (i === 1_049) {
+          const cookieHeader = res.headers.get("set-cookie") ?? "";
+          expect(cookieHeader).toContain("lip_wallet_oauth_state=");
+          expect(cookieHeader).toContain("HttpOnly");
+          const location = new URL(res.headers.get("location")!);
+          const state = location.searchParams.get("state")!;
+          // Tampered cookie is rejected with 400 and cleared
+          const bad = await fetch(`${running.url}/auth/callback?state=${encodeURIComponent(state)}&code=abc`, {
+            headers: { cookie: `${cookieHeader.split(";")[0]}tampered` }
+          });
+          expect(bad.status).toBe(400);
+          expect(await bad.json()).toMatchObject({ code: "invalid_oauth_state" });
+          expect(bad.headers.get("set-cookie")).toContain("Max-Age=0");
+        }
+      }
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("treats a malformed cookie value as missing instead of throwing 500", async () => {
+    const running = await startWalletServer({
+      publicBaseUrl: "http://127.0.0.1:3230",
+      cloudBaseUrl: "http://127.0.0.1:3220",
+      tenantId: "demo-foodservice",
+      providerId: "primary",
+      demo: true
+    });
+    try {
+      const res = await fetch(`${running.url}/auth/callback?state=abc&code=def`, {
+        headers: { cookie: "lip_wallet_oauth_state=%E0%A4%A" }
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "invalid_oauth_state" });
+    } finally {
+      await running.close();
+    }
+  });
 });

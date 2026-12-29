@@ -358,6 +358,7 @@ export interface CloudRepository {
       api_key_fingerprint?: string;
       status: ProvisioningStatus;
       status_message?: string;
+      allowedStatuses?: ProvisioningStatus[];
     }
   ): Promise<CloudEnvironment>;
   updateEnvironmentStatus(

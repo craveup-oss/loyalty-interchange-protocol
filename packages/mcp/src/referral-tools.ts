@@ -44,14 +44,14 @@ export interface ReferralRuleInput {
   expiry_days?: number | undefined;
 }
 
-const SUPPORTED_CURRENCIES: Set<string> | undefined = (() => {
+function getSupportedCurrencies(): Set<string> | undefined {
   try {
     const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
     return typeof supported === "function" ? new Set(supported("currency")) : undefined;
   } catch {
     return undefined;
   }
-})();
+}
 
 const text = (body: string) => ({ content: [{ type: "text" as const, text: body }] });
 
@@ -87,9 +87,18 @@ function displayLabel(guest: GuestFacts, erased: boolean, refs: GuestRefs): stri
   return `${name} (reference ${refs.refFor(guest.memberId)})`;
 }
 
-function isValidCurrency(currency: string): boolean {
-  if (!ISO_CURRENCY.test(currency)) return false;
-  return SUPPORTED_CURRENCIES ? SUPPORTED_CURRENCIES.has(currency) : true;
+function validateCurrency(currency: string): string | undefined {
+  if (typeof currency !== "string" || !ISO_CURRENCY.test(currency)) {
+    return "currency must be a valid uppercase 3-letter circulating ISO-4217 code (for example USD, EUR, GBP, JPY, AED).";
+  }
+  const supported = getSupportedCurrencies();
+  if (!supported) {
+    return "currency cannot be verified because Intl.supportedValuesOf(\"currency\") is unavailable in this runtime (fail closed).";
+  }
+  if (!supported.has(currency)) {
+    return `currency "${inert(currency)}" is not a supported circulating ISO-4217 code (fund/precious-metal codes such as CLF/XAU are excluded).`;
+  }
+  return undefined;
 }
 
 function shareGroupContainsBoth(groups: string[][], firstId: string, secondId: string): boolean {
@@ -122,9 +131,8 @@ export function previewReferralRules(input: ReferralRuleInput): string {
   if (!Number.isSafeInteger(input.min_qualifying_order_minor_units) || input.min_qualifying_order_minor_units < 0) {
     errors.push("min_qualifying_order_minor_units must be a safe integer >= 0.");
   }
-  if (typeof input.currency !== "string" || !isValidCurrency(input.currency)) {
-    errors.push("currency must be a valid uppercase 3-letter ISO-4217 code (for example USD, EUR, GBP, JPY, AED).");
-  }
+  const currencyError = validateCurrency(input.currency);
+  if (currencyError) errors.push(currencyError);
   if (
     !Number.isSafeInteger(input.max_referrals_per_advocate)
     || input.max_referrals_per_advocate < 1
@@ -169,6 +177,10 @@ export function previewReferralRules(input: ReferralRuleInput): string {
     ? `0 minor units (${input.currency}) — no minimum first-order spend`
     : `${formatBigInt(minSpend)} minor units (${input.currency})`;
 
+  const liabilityScope = input.lookback_window_days !== undefined
+    ? `per ${input.lookback_window_days}-day window`
+    : "lifetime, no lookback window set";
+
   const lines = [
     "PREVIEW ONLY — nothing was saved, credited, issued, or sent. No server call was made.",
     "",
@@ -182,7 +194,7 @@ export function previewReferralRules(input: ReferralRuleInput): string {
     "",
     "## Exact Cost & Liability (integer / BigInt math, no float drift)",
     `- Total cost per successful referral: ${unitLabel(totalPerReferral, input.unit)} (${formatBigInt(advocateBonus)} advocate + ${formatBigInt(refereeBonus)} referee)`,
-    `- Worst-case max liability per advocate: ${unitLabel(worstCaseLiability, input.unit)} across ${formatBigInt(maxReferrals)} referral(s)`,
+    `- Worst-case max liability per advocate (${liabilityScope}): ${unitLabel(worstCaseLiability, input.unit)} across ${formatBigInt(maxReferrals)} referral(s)`,
     `  - Advocate share: ${unitLabel(maxAdvocateEarned, input.unit)}`,
     `  - Referee share: ${unitLabel(maxRefereeIssued, input.unit)}`,
     "",
@@ -190,13 +202,16 @@ export function previewReferralRules(input: ReferralRuleInput): string {
     "- [ ] Block self-referral (advocate and referee must have distinct member IDs).",
     "- [ ] Block duplicate email/phone across advocate and referee.",
     `- [ ] Require qualifying first order${minSpend > 0n ? ` (>= ${formatBigInt(minSpend)} minor units ${input.currency})` : ""} before awarding.`,
+    "- [ ] Enforce at most one referral award per referee account.",
+    "- [ ] Check for reciprocal A→B / B→A referral loops.",
     "- [ ] Exclude erased, closed, or suspended accounts on either side.",
     `- [ ] Cap awards at ${formatBigInt(maxReferrals)} qualifying referral(s) per advocate${input.lookback_window_days !== undefined ? ` within the ${input.lookback_window_days}-day lookback window` : ""}.`,
-    "- [ ] Use deterministic idempotency keys matching `referral:<advocate_ref>:<referee_ref>` (or `:advocate` / `:referee` suffixes per leg) so retries never double-credit.",
+    "- [ ] Use two distinct suffixed idempotency keys per referral: `referral:<referral_id>:advocate` and `referral:<referral_id>:referee` (use a stable short referral ID or hash rather than concatenating two raw 128-char member IDs; limits: `adjustment_id` max 128 chars, `context.idempotency_key` 8–255 chars).",
     "",
     "## Protocol Note",
     "OpenRegulars /lip/v1 does not yet persist referral attribution natively (no referral endpoints or attribution records).",
-    "Track attribution, caps, and qualifying orders in your app/BFF, then execute qualifying bonuses via POST /lip/v1/ledger/manual-adjustments (classification: \"bonus\" or \"gift\", with stable idempotency keys replacing session refs with real member_id values) or via issued rewards in Admin."
+    "Track attribution, caps, and qualifying orders in your app/BFF, then issue each leg separately via POST /lip/v1/ledger/manual-adjustments with all required ManualAdjustmentRequest fields: `context` (including `context.idempotency_key`, 8–255 chars), `member_id`, `program_id`, `adjustment_id` (1–128 chars), `unit`, `amount` (non-zero integer), `classification` (`\"bonus\"` or `\"gift\"`), `reason` (1–255 chars), and `qualifies_for_tier` (boolean), plus optional `expires_at` (RFC 3339 date-time).",
+    "Important: the engine rejects units that the live program does not configure, and omitting `expires_at` still applies the program's default expiry policy for that unit."
   ];
 
   return lines.join("\n");
@@ -223,22 +238,29 @@ export function checkReferralEligibility(
   allowExistingReferee = false
 ): string {
   const heading = `${GUEST_TEXT_NOTICE}\nAs of ${dateOf(summary.at)}, read-only referral eligibility check.\n`;
-  const advResolution = resolveGuest(summary, advocateQuery, options, "lip_check_referral_eligibility");
-  const refResolution = resolveGuest(summary, refereeQuery, options, "lip_check_referral_eligibility");
+  const erasedIds = new Set(snapshot.members.filter(isErasedMember).map(({ member }) => member.member_id));
+  const safeSummary: GuestSummary = {
+    ...summary,
+    guests: summary.guests.map((guest) => {
+      if (!erasedIds.has(guest.memberId) || guest.name === undefined) return guest;
+      const { name: _dropped, ...rest } = guest;
+      return rest;
+    })
+  };
+  const advResolution = resolveGuest(safeSummary, advocateQuery, options, "lip_check_referral_eligibility");
+  const refResolution = resolveGuest(safeSummary, refereeQuery, options, "lip_check_referral_eligibility");
 
   if (advResolution.kind === "text" || refResolution.kind === "text") {
     const sections = [heading, "Verdict: NEEDS VERIFICATION"];
     if (advResolution.kind === "text") {
       sections.push("", "### Advocate lookup", advResolution.body);
     } else {
-      const erased = new Set(snapshot.members.filter(isErasedMember).map(({ member }) => member.member_id)).has(advResolution.guest.memberId);
-      sections.push("", "### Advocate lookup", `Resolved: ${displayLabel(advResolution.guest, erased, options.refs)}`);
+      sections.push("", "### Advocate lookup", `Resolved: ${displayLabel(advResolution.guest, erasedIds.has(advResolution.guest.memberId), options.refs)}`);
     }
     if (refResolution.kind === "text") {
       sections.push("", "### Referee lookup", refResolution.body);
     } else {
-      const erased = new Set(snapshot.members.filter(isErasedMember).map(({ member }) => member.member_id)).has(refResolution.guest.memberId);
-      sections.push("", "### Referee lookup", `Resolved: ${displayLabel(refResolution.guest, erased, options.refs)}`);
+      sections.push("", "### Referee lookup", `Resolved: ${displayLabel(refResolution.guest, erasedIds.has(refResolution.guest.memberId), options.refs)}`);
     }
     sections.push("", "Resolve both guests to unambiguous session references and call lip_check_referral_eligibility again.", "", READ_ONLY_FOOTER);
     return sections.join("\n");
@@ -246,14 +268,12 @@ export function checkReferralEligibility(
 
   const advocate = advResolution.guest;
   const referee = refResolution.guest;
-  const erasedIds = new Set(snapshot.members.filter(isErasedMember).map(({ member }) => member.member_id));
   const advErased = erasedIds.has(advocate.memberId);
   const refErased = erasedIds.has(referee.memberId);
-  const advRef = options.refs.refFor(advocate.memberId);
-  const refRef = options.refs.refFor(referee.memberId);
 
   const blockReasons: string[] = [];
   const checkLines: string[] = [];
+  let needsVerification = false;
 
   // 1. Self-referral block
   const selfReferral = advocate.memberId === referee.memberId;
@@ -279,21 +299,40 @@ export function checkReferralEligibility(
     checkLines.push("- [PASS] Account status: both advocate and referee accounts are active.");
   }
 
-  // 3. Referee "is new guest" check
+  // 3. Referee history check: 0 (pre-first-order) vs 1 (qualifying-order review) vs >1 (repeat guest block)
+  // plus non-accrual ledger history (e.g. manual/migrated balances).
   const visitCount = referee.visits.length;
-  const accrualCount = snapshot.ledger.filter(
-    (entry) => entry.member_id === referee.memberId && entry.operation === "accrual"
-  ).length;
-  const hasPriorActivity = visitCount > 0 || accrualCount > 0;
-  if (hasPriorActivity) {
+  const refereeLedger = snapshot.ledger.filter((entry) => entry.member_id === referee.memberId);
+  const accrualCount = refereeLedger.filter((entry) => entry.operation === "accrual").length;
+  const nonAccrualEntries = refereeLedger.filter((entry) => entry.operation !== "accrual");
+  const manualCount = nonAccrualEntries.filter((entry) => entry.operation === "manual").length;
+  const otherNonAccrualCount = nonAccrualEntries.length - manualCount;
+
+  if (visitCount > 1 || accrualCount > 1) {
     if (allowExistingReferee) {
-      checkLines.push(`- [PASS] Referee history (override allow_existing_referee: true): ${visitCount} qualifying visit(s), ${accrualCount} accrual ledger entry/entries.`);
+      checkLines.push(`- [PASS] Referee history (override allow_existing_referee: true): existing repeat guest (${visitCount} qualifying visit(s), ${accrualCount} accrual ledger entry/entries).`);
     } else {
       blockReasons.push("referee_existing_guest");
-      checkLines.push(`- [BLOCK] Referee history: not a new guest (${visitCount} qualifying visit(s), ${accrualCount} accrual ledger entry/entries). Pass allow_existing_referee: true to allow existing guests.`);
+      checkLines.push(`- [BLOCK] Referee history: existing repeat guest (${visitCount} qualifying visit(s), ${accrualCount} accrual ledger entry/entries). Pass allow_existing_referee: true to override.`);
+    }
+  } else if (visitCount === 1 || accrualCount === 1) {
+    needsVerification = true;
+    if (visitCount === 1) {
+      checkLines.push(`- [NEEDS VERIFICATION] Referee history: 1 qualifying visit (${accrualCount} accrual ledger entry) — ready for qualifying-order review (order value and timing not checked from this snapshot).`);
+    } else {
+      checkLines.push("- [NEEDS VERIFICATION] Referee history: 0 net qualifying visits, 1 accrual ledger entry (likely reversed/refunded) — verify order status in Admin before awarding.");
     }
   } else {
-    checkLines.push("- [PASS] Referee history: new guest (0 qualifying visits, 0 accrual ledger entries).");
+    checkLines.push("- [PASS] Referee history: pre-first-order (qualifying first order not yet recorded; 0 qualifying visits, 0 accrual ledger entries).");
+  }
+
+  if (nonAccrualEntries.length > 0) {
+    needsVerification = true;
+    const detailParts = [
+      ...(manualCount > 0 ? [`${manualCount} manual`] : []),
+      ...(otherNonAccrualCount > 0 ? [`${otherNonAccrualCount} other`] : [])
+    ];
+    checkLines.push(`- [NEEDS VERIFICATION] Referee non-accrual ledger history: ${nonAccrualEntries.length} non-accrual entry/entries (${detailParts.join(", ")}). Imported/manual balances or adjustments may indicate an existing guest — verify in Admin before awarding.`);
   }
 
   // 4. Shared email / phone anti-abuse collision using identity_signals
@@ -338,7 +377,7 @@ export function checkReferralEligibility(
 
   const verdict = blockReasons.length > 0
     ? `BLOCKED (${blockReasons.join(", ")})`
-    : contactCheckOmitted
+    : contactCheckOmitted || needsVerification
       ? "NEEDS VERIFICATION"
       : "ELIGIBLE FOR MANUAL REVIEW";
 
@@ -354,7 +393,7 @@ export function checkReferralEligibility(
     "",
     `Advocate: ${displayLabel(advocate, advErased, options.refs)} | status: ${advErased ? "erased" : inert(advocate.status)} | Marketing messages: ${advMarketing}`,
     `Referee: ${displayLabel(referee, refErased, options.refs)} | status: ${refErased ? "erased" : inert(referee.status)} | Marketing messages: ${refMarketing}`,
-    `Suggested idempotency key pattern: referral:${advRef}:${refRef} (replace session refs with BFF member IDs on execution)`,
+    "Suggested idempotency keys (one per leg): `referral:<referral_id>:advocate` and `referral:<referral_id>:referee` (use a stable short BFF referral ID or hash; limits: `adjustment_id` max 128 chars, `context.idempotency_key` 8–255 chars)",
     "",
     "## Checks",
     ...checkLines,
@@ -396,7 +435,7 @@ export function registerReferralTools(
   server.registerTool(
     "lip_check_referral_eligibility",
     {
-      description: `Read-only referral eligibility and anti-abuse check for one (advocate, referee) pair. Checks self-referral, erased/closed/suspended status, referee new-guest history (0 accrual/visit ledger entries unless allow_existing_referee is true), shared email/phone collisions (without leaking raw contacts, and omitting checks for held-back guests when contact sharing is on), and marketing opt-out reminders. Never credits bonuses or modifies accounts. ${WHERE_RESULTS_GO}`,
+      description: `Read-only referral eligibility and anti-abuse check for one (advocate, referee) pair. Checks self-referral, erased/closed/suspended status, referee order history (0 = pre-first-order, 1 = qualifying-order review, >1 = repeat guest blocked unless allow_existing_referee is true, non-accrual/manual history = needs verification), shared email/phone collisions (without leaking raw contacts, and omitting checks for held-back guests when contact sharing is on), and marketing opt-out reminders. Never credits bonuses or modifies accounts. ${WHERE_RESULTS_GO}`,
       inputSchema: z.object({
         advocate: z.string().min(1).max(200).describe("Advocate guest session reference (guest-...) or first name"),
         referee: z.string().min(1).max(200).describe("Referee guest session reference (guest-...) or first name"),

@@ -159,7 +159,7 @@ describe("lip_preview_referral_rules", () => {
       expect(output).toContain("PREVIEW ONLY — nothing was saved, credited, issued, or sent");
       expect(output).toContain("Validation: PASSED");
       expect(output).toContain("Total cost per successful referral: 350 points");
-      expect(output).toContain("Worst-case max liability per advocate: 7,000 points across 20 referral(s)");
+      expect(output).toContain("Worst-case max liability per advocate (per 30-day window): 7,000 points across 20 referral(s)");
       expect(output).toContain("Advocate share: 5,000 points");
       expect(output).toContain("Referee share: 2,000 points");
       expect(output).toContain("1,500 minor units (USD)");
@@ -169,7 +169,23 @@ describe("lip_preview_referral_rules", () => {
       expect(output).toContain("Block duplicate email/phone");
       expect(output).toContain("Require qualifying first order");
       expect(output).toContain("Exclude erased, closed, or suspended accounts");
-      expect(output).toContain("referral:<advocate_ref>:<referee_ref>");
+      expect(output).toContain("at most one referral award per referee");
+      expect(output).toContain("reciprocal");
+      expect(output).toContain("referral:<referral_id>:advocate");
+      expect(output).toContain("referral:<referral_id>:referee");
+      expect(output).toContain("adjustment_id");
+      expect(output).toContain("program_id");
+      expect(output).toContain("member_id");
+      expect(output).toContain("qualifies_for_tier");
+      expect(output).toContain("classification");
+      expect(output).toContain("reason");
+      expect(output).toContain("unit");
+      expect(output).toContain("amount");
+      expect(output).toContain("idempotency_key");
+      expect(output).toContain("128");
+      expect(output).toContain("255");
+      expect(output).toMatch(/rejects units.*live program/i);
+      expect(output).toMatch(/omitting `expires_at`.*default expiry/i);
       expect(output).toContain("does not yet persist referral attribution natively");
       expect(output).toContain("POST /lip/v1/ledger/manual-adjustments");
     } finally {
@@ -192,6 +208,7 @@ describe("lip_preview_referral_rules", () => {
       expect(output).toContain("Advocate bonus: 1 stamp");
       expect(output).toContain("Referee bonus: 1 stamp");
       expect(output).toContain("Total cost per successful referral: 2 stamps");
+      expect(output).toContain("Worst-case max liability per advocate (lifetime, no lookback window set): 2 stamps");
       expect(output).toContain("0 minor units (EUR) — no minimum first-order spend");
       expect(output).toContain("Lookback window: not set");
       expect(output).toContain("Bonus expiry: no expiry specified");
@@ -215,7 +232,7 @@ describe("lip_preview_referral_rules", () => {
       // × 1,000 = 18,014,398,509,481,982,000
       expect(output).toContain("Validation: PASSED");
       expect(output).toContain("Total cost per successful referral: 18,014,398,509,481,982 credits");
-      expect(output).toContain("Worst-case max liability per advocate: 18,014,398,509,481,982,000 credits");
+      expect(output).toContain("Worst-case max liability per advocate (lifetime, no lookback window set): 18,014,398,509,481,982,000 credits");
       expect(output).toContain("Advocate share: 9,007,199,254,740,991,000 credits");
       expect(output).toContain("9,007,199,254,740,991 minor units (JPY)");
     } finally {
@@ -241,7 +258,7 @@ describe("lip_preview_referral_rules", () => {
       expect(bad).toContain("advocate_bonus must be a positive safe integer");
       expect(bad).toContain("referee_bonus must be a positive safe integer");
       expect(bad).toContain("min_qualifying_order_minor_units must be a safe integer >= 0");
-      expect(bad).toContain("currency must be a valid uppercase 3-letter ISO-4217 code");
+      expect(bad).toContain("currency must be a valid uppercase 3-letter circulating ISO-4217 code");
       expect(bad).toContain("max_referrals_per_advocate must be an integer between 1 and 1000");
       expect(bad).toContain("lookback_window_days must be an integer between 1 and 3650");
       expect(bad).toContain("expiry_days must be an integer between 1 and 3650");
@@ -278,6 +295,37 @@ describe("lip_preview_referral_rules", () => {
       });
       expect(fractional).toContain("Validation: FAILED");
       expect(fractional).toContain("advocate_bonus must be a positive safe integer");
+
+      // Non-circulating fund code CLF rejected with explicit message.
+      const clf = await callTool("lip_preview_referral_rules", {
+        advocate_bonus: 10,
+        referee_bonus: 10,
+        unit: "points",
+        min_qualifying_order_minor_units: 0,
+        currency: "CLF",
+        max_referrals_per_advocate: 5
+      });
+      expect(clf).toContain("Validation: FAILED");
+      expect(clf).toContain("CLF");
+
+      // Fail closed if Intl.supportedValuesOf is unavailable (ZZZ must NOT silently pass).
+      const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+      const originalSupported = intl.supportedValuesOf;
+      intl.supportedValuesOf = undefined;
+      try {
+        const unavailable = await callTool("lip_preview_referral_rules", {
+          advocate_bonus: 10,
+          referee_bonus: 10,
+          unit: "points",
+          min_qualifying_order_minor_units: 0,
+          currency: "ZZZ",
+          max_referrals_per_advocate: 5
+        });
+        expect(unavailable).toContain("Validation: FAILED");
+        expect(unavailable).toMatch(/supportedValuesOf|cannot verify/i);
+      } finally {
+        intl.supportedValuesOf = originalSupported;
+      }
     } finally {
       await close();
     }
@@ -308,9 +356,12 @@ describe("lip_check_referral_eligibility", () => {
       });
       expect(output.startsWith(GUEST_TEXT_NOTICE)).toBe(true);
       expect(output).toContain("Verdict: ELIGIBLE FOR MANUAL REVIEW");
+      expect(output).toMatch(/pre-first-order/i);
       expect(output).toContain(`<guest_text>Elena</guest_text> (reference ${referenceOf("adv-1")})`);
       expect(output).toContain(`<guest_text>Diego</guest_text> (reference ${referenceOf("ref-1")})`);
-      expect(output).toContain(`referral:${referenceOf("adv-1")}:${referenceOf("ref-1")}`);
+      expect(output).toContain("referral:<referral_id>:advocate");
+      expect(output).toContain("referral:<referral_id>:referee");
+      expect(output).not.toContain(`referral:${referenceOf("adv-1")}:${referenceOf("ref-1")}`);
       expect(output).toContain("Read-only: no bonus was credited");
       for (const secret of ["adv-1", "ref-1", "elena@example.test", "diego@example.test", "555-111-2222", "555-333-4444", "Brooks", "Rivera"]) {
         expect(output).not.toContain(secret);
@@ -401,57 +452,121 @@ describe("lip_check_referral_eligibility", () => {
     }
   });
 
-  it("blocks existing referees (including reversed accrual entries) unless allow_existing_referee is true", async () => {
+  it("distinguishes 0 orders (pre-first-order), 1 order (qualifying-order review), >1 orders (repeat block), and manual/migrated ledger history", async () => {
     const raw = makeRawSnapshot({
       members: [
         makeMember("adv-1", { name: "Grace Kim" }),
-        makeMember("ref-visited", { name: "Henry Cho" }),
-        makeMember("ref-reversed", { name: "Iris Park" })
+        makeMember("ref-one", { name: "Henry Cho" }),
+        makeMember("ref-repeat", { name: "Maya Repeat" }),
+        makeMember("ref-reversed", { name: "Iris Park" }),
+        makeMember("ref-migrated", { name: "Milo Migrated" })
       ],
       ledger: [
-        makeAccrual("v1", "ref-visited", 5),
+        makeAccrual("v1", "ref-one", 5),
+        makeAccrual("m1", "ref-repeat", 15),
+        makeAccrual("m2", "ref-repeat", 5),
         makeAccrual("r1", "ref-reversed", 4, 1, "stamps", "ord-rev"),
-        makeReversal("r2", "ref-reversed", "r1", 3, -1, "stamps", "ord-rev")
+        makeReversal("r2", "ref-reversed", "r1", 3, -1, "stamps", "ord-rev"),
+        {
+          entry_id: "mig-1",
+          member_id: "ref-migrated",
+          operation: "manual",
+          amount: 10,
+          unit: "stamps",
+          occurred_at: daysAgo(20)
+        }
       ],
       customer_data: {
         profiles: [
           makeProfile("adv-1", { displayName: "Grace Kim", email: "grace@example.test", marketing: true, source: "signup" }),
-          makeProfile("ref-visited", { displayName: "Henry Cho", email: "henry@example.test", marketing: true, source: "signup" }),
-          makeProfile("ref-reversed", { displayName: "Iris Park", email: "iris@example.test", marketing: true, source: "signup" })
+          makeProfile("ref-one", { displayName: "Henry Cho", email: "henry@example.test", marketing: true, source: "signup" }),
+          makeProfile("ref-repeat", { displayName: "Maya Repeat", email: "repeat@example.test", marketing: true, source: "signup" }),
+          makeProfile("ref-reversed", { displayName: "Iris Park", email: "iris@example.test", marketing: true, source: "signup" }),
+          makeProfile("ref-migrated", { displayName: "Milo Migrated", email: "milo@example.test", marketing: true, source: "signup" })
         ]
       }
     });
 
     const { callTool, close } = await connectSnapshot(raw);
     try {
-      const blocked = await callTool("lip_check_referral_eligibility", {
+      // Exactly 1 qualifying order -> NEEDS VERIFICATION (ready for qualifying-order review; value/timing not checked)
+      const oneOrder = await callTool("lip_check_referral_eligibility", {
         advocate: "Grace",
         referee: "Henry"
       });
-      expect(blocked).toContain("Verdict: BLOCKED (referee_existing_guest)");
-      expect(blocked).toContain("1 qualifying visit(s), 1 accrual ledger entry/entries");
+      expect(oneOrder).toContain("Verdict: NEEDS VERIFICATION");
+      expect(oneOrder).toContain("ready for qualifying-order review");
+      expect(oneOrder).toMatch(/order value and timing not checked/i);
+      expect(oneOrder).not.toContain("BLOCKED (referee_existing_guest)");
 
-      const allowed = await callTool("lip_check_referral_eligibility", {
+      // >1 qualifying orders -> BLOCKED (referee_existing_guest) unless overridden
+      const repeatBlocked = await callTool("lip_check_referral_eligibility", {
         advocate: "Grace",
-        referee: "Henry",
+        referee: "Maya"
+      });
+      expect(repeatBlocked).toContain("Verdict: BLOCKED (referee_existing_guest)");
+      expect(repeatBlocked).toContain("2 qualifying visit(s), 2 accrual ledger entry/entries");
+
+      const repeatAllowed = await callTool("lip_check_referral_eligibility", {
+        advocate: "Grace",
+        referee: "Maya",
         allow_existing_referee: true
       });
-      expect(allowed).toContain("Verdict: ELIGIBLE FOR MANUAL REVIEW");
-      expect(allowed).toContain("override allow_existing_referee: true");
+      expect(repeatAllowed).toContain("Verdict: ELIGIBLE FOR MANUAL REVIEW");
+      expect(repeatAllowed).toContain("override allow_existing_referee: true");
 
+      // Reversed-only accrual (0 net visits, 1 accrual, 1 reversal) -> NEEDS VERIFICATION
       const reversed = await callTool("lip_check_referral_eligibility", {
         advocate: "Grace",
         referee: "Iris"
       });
-      expect(reversed).toContain("Verdict: BLOCKED (referee_existing_guest)");
-      expect(reversed).toContain("0 qualifying visit(s), 1 accrual ledger entry/entries");
+      expect(reversed).toContain("Verdict: NEEDS VERIFICATION");
+      expect(reversed).toContain("0 net qualifying visits, 1 accrual ledger entry");
+      expect(reversed).toContain("non-accrual");
 
-      const reversedAllowed = await callTool("lip_check_referral_eligibility", {
+      // Migrated / manual ledger entry with 0 accruals -> NEEDS VERIFICATION (never passes silently as new guest!)
+      const migrated = await callTool("lip_check_referral_eligibility", {
         advocate: "Grace",
-        referee: "Iris",
-        allow_existing_referee: true
+        referee: "Milo"
       });
-      expect(reversedAllowed).toContain("Verdict: ELIGIBLE FOR MANUAL REVIEW");
+      expect(migrated).toContain("Verdict: NEEDS VERIFICATION");
+      expect(migrated).toContain("1 non-accrual entry/entries (1 manual)");
+      expect(migrated).toMatch(/imported\/manual balances/i);
+    } finally {
+      await close();
+    }
+  });
+
+  it("never exposes an erased guest's leftover first name during ambiguous name lookup", async () => {
+    const raw = makeRawSnapshot({
+      members: [
+        makeMember("adv-1", { name: "Grace Kim" }),
+        makeMember("live-rosa", { name: "Rosa Live" }),
+        makeMember("erased-rosa", {
+          name: "Rosa Erased",
+          status: "closed",
+          identities: [{ issuer: "lip-erasure" }]
+        })
+      ],
+      customer_data: {
+        profiles: [
+          makeProfile("adv-1", { displayName: "Grace Kim", email: "grace@example.test", marketing: true, source: "signup" }),
+          makeProfile("live-rosa", { displayName: "Rosa Live", email: "rosa@example.test", marketing: true, source: "signup" })
+        ]
+      }
+    });
+
+    const { callTool, close } = await connectSnapshot(raw);
+    try {
+      const output = await callTool("lip_check_referral_eligibility", {
+        advocate: "Grace",
+        referee: "Rosa"
+      });
+      // Only live-rosa should match; erased-rosa must NOT appear in ambiguous list or leak "Rosa"!
+      expect(output).toContain("Verdict: ELIGIBLE FOR MANUAL REVIEW");
+      expect(output).toContain(referenceOf("live-rosa"));
+      expect(output).not.toContain(referenceOf("erased-rosa"));
+      expect(output).not.toContain("Erased");
     } finally {
       await close();
     }
@@ -658,14 +773,14 @@ describe("lip referral tools with a live guest workspace", () => {
     expect(tools.find(({ name }) => name === "lip_check_referral_eligibility")?.annotations?.readOnlyHint).toBe(true);
 
     // maya-chen and maya-okafor share maya@example.test in tests/guest-workspace.ts
+    // maya-okafor has 1 qualifying visit (ready for qualifying-order review, not repeat guest).
     const output = await tool("lip_check_referral_eligibility", {
       advocate: referenceOf("maya-chen"),
       referee: referenceOf("maya-okafor")
     });
     expect(output.startsWith(GUEST_TEXT_NOTICE)).toBe(true);
-    expect(output).toContain("BLOCKED");
-    expect(output).toContain("shared_email");
-    expect(output).toContain("referee_existing_guest");
+    expect(output).toContain("BLOCKED (shared_email)");
+    expect(output).toContain("ready for qualifying-order review");
     for (const leaked of [...SECRETS, "oat milk"]) expect(output).not.toContain(leaked);
   });
 

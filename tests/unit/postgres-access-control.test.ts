@@ -59,27 +59,50 @@ postgresDescribe("API keys on Postgres", () => {
     const note = (error: unknown) => { crashed.push(error); };
     const admin = new Client({ connectionString: connectionString! });
     await admin.connect();
-    const server = await openServer(`test-access-${randomUUID()}`, url.toString());
+    const tenantId = `test-access-${randomUUID()}`;
+    const server = await openServer(tenantId, url.toString());
     process.prependListener("uncaughtException", note);
     try {
       const { secret } = await mint(server.access);
       expect(await server.status(secret)).toBe(200);
-      // Terminate while the pool connection is idle so pg emits pool "error".
-      const droppedIdle = await admin.query(
-        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1 AND state = 'idle'",
-        [application]
-      );
-      expect(droppedIdle.rowCount).toBeGreaterThan(0);
-      await vi.waitFor(() => expect(lines.length).toBeGreaterThan(0));
+      // Terminate an idle pool connection so pg emits pool "error"; reconnect if a background save was dropped instead.
+      await vi.waitFor(async () => {
+        if (lines.length === 0) {
+          const droppedIdle = await admin.query(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1 AND state = 'idle'",
+            [application]
+          );
+          if (!droppedIdle.rowCount) {
+            await server.access.recordAudit(server.access.rootPrincipal(), "test.ping", "test").catch(() => undefined);
+          }
+        }
+        expect(lines.length).toBeGreaterThan(0);
+      }, { timeout: 3_000 });
       expect(await server.status(secret)).toBe(200);
-      const busy = Array.from({ length: 5 }, () => server.access.recordAudit(server.access.rootPrincipal(), "test.write", "test"));
-      const settled = Promise.allSettled(busy);
-      const droppedBusy = await admin.query(
-        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1",
-        [application]
-      );
-      expect(droppedBusy.rowCount).toBeGreaterThan(0);
-      await settled;
+      // Hold the access-control advisory lock so recordAudit blocks on an active checked-out client.
+      await admin.query("BEGIN");
+      let settled: Promise<PromiseSettledResult<void>[]> | undefined;
+      try {
+        await admin.query(
+          "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))",
+          [`lip:state:${tenantId}:access-control`]
+        );
+        const busy = Array.from({ length: 2 }, () => server.access.recordAudit(server.access.rootPrincipal(), "test.write", "test"));
+        settled = Promise.allSettled(busy);
+        await vi.waitFor(async () => {
+          // Postgres caches pg_stat_activity for the lifetime of a transaction unless cleared.
+          await admin.query("SELECT pg_stat_clear_snapshot()");
+          const droppedBusy = await admin.query(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1 AND state = 'active' AND wait_event_type = 'Lock'",
+            [application]
+          );
+          expect(droppedBusy.rowCount).toBeGreaterThan(0);
+        }, { timeout: 3_000 });
+      } finally {
+        await admin.query("ROLLBACK").catch(() => undefined);
+      }
+      const results = await settled!;
+      expect(results.some((result) => result.status === "rejected")).toBe(true);
       expect(await server.status(secret)).toBe(200);
       expect(crashed).toEqual([]);
       const events = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -94,7 +117,7 @@ postgresDescribe("API keys on Postgres", () => {
       await server.close();
       await admin.end();
     }
-  });
+  }, 10_000);
 
   it("shares new and revoked keys between two servers on one database", async () => {
     const tenantId = `test-access-${randomUUID()}`;

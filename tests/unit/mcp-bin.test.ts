@@ -22,7 +22,7 @@ describe("lip-mcp command", () => {
         command: process.execPath,
         args: ["--import", "tsx", bin]
       }));
-      expect((await client.listTools()).tools).toHaveLength(22);
+      expect((await client.listTools()).tools).toHaveLength(24);
     } finally {
       await client.close();
     }

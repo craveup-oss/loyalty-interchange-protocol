@@ -7,6 +7,7 @@ import { registerGiftTools } from "./gift-tools.js";
 import { GUEST_TEXT_NOTICE, guestRefs } from "./guest-text.js";
 import { registerGuestTools } from "./guest-tools.js";
 import { registerLifecycleTools } from "./lifecycle-tools.js";
+import { registerReferralTools } from "./referral-tools.js";
 import {
   registerRewardReadTools,
   registerRewardWriteTools,
@@ -66,7 +67,7 @@ export function buildLipMcpServer({ readOnly, shareContactDetails, workspace, re
         readOnly
           ? "This connection is read-only. To look at a restaurant's program or reward catalog, call lip_workspace_status or lip_list_rewards. lip_preview_program tries out a program without saving it, and needs a key with the operator role. Changes are made by a person in Admin."
           : "To set up or change a restaurant's program, call lip_workspace_status, then lip_preview_program, then lip_draft_program. To inspect or safely add a reward without replacing the whole program, call lip_list_rewards and lip_add_reward_draft. Publishing is always done by a person in Admin.",
-        "For questions about guests, call lip_guests_worth_a_look, lip_guest, lip_week_summary and lip_list_issued_rewards. lip_preview_gift_payload previews issued-reward payloads without issuing or sending anything. For debugging orders or reward eligibility, call lip_order_ledger and lip_explain_order. For duplicate accounts or locked-out guests, call lip_check_account_conflicts. For read-only merge or account lifecycle rehearsals (suspend, reactivate, close, erase), call lip_plan_member_merge and lip_member_lifecycle_plan. They only read. No tool sends a message, merges accounts, or changes a guest's points or rewards; the owner does that in Admin. Marketing may go only to guests whose marketing answer is yes, and only by email when it is by email only.",
+        "For questions about guests, call lip_guests_worth_a_look, lip_guest, lip_week_summary and lip_list_issued_rewards. lip_preview_gift_payload previews issued-reward payloads without issuing or sending anything. For debugging orders or reward eligibility, call lip_order_ledger and lip_explain_order. For duplicate accounts or locked-out guests, call lip_check_account_conflicts. For read-only merge or account lifecycle rehearsals (suspend, reactivate, close, erase), call lip_plan_member_merge and lip_member_lifecycle_plan. For referral programs, call lip_preview_referral_rules to simulate rules locally and lip_check_referral_eligibility to check an advocate/referee pair. They only read. No tool sends a message, merges accounts, or changes a guest's points or rewards; the owner does that in Admin. Marketing may go only to guests whose marketing answer is yes, and only by email when it is by email only.",
         GUEST_TEXT_NOTICE,
         "Use lip_index and lip_read_doc before implementing loyalty features.",
         "OpenRegulars is a transaction protocol — customer auth lives in the app BFF, not OpenRegulars.",
@@ -222,6 +223,15 @@ export function buildLipMcpServer({ readOnly, shareContactDetails, workspace, re
   );
 
   registerLifecycleTools(
+    server,
+    { shareContactDetails, refs },
+    async () => {
+      const snapshot = await workspace().guests(shareContactDetails);
+      return { snapshot, summary: summarizeGuests(snapshot) };
+    }
+  );
+
+  registerReferralTools(
     server,
     { shareContactDetails, refs },
     async () => {

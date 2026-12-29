@@ -10,6 +10,7 @@ import {
   registerRewardWriteTools,
   type AddRewardDraftInput
 } from "./reward-tools.js";
+import { parseOrderSnapshot, registerOrderTools, type OrderSnapshot } from "./order-tools.js";
 import { MCP_VERSION } from "./version.js";
 import { setupAnswersShape, type SetupAnswers } from "./workspace.js";
 import {
@@ -34,6 +35,7 @@ export interface Workspace {
   listRewards(): Promise<string>;
   addRewardDraft(input: AddRewardDraftInput): Promise<string>;
   guests(keepContactDetails: boolean): Promise<GuestSnapshot>;
+  orders?(keepContactDetails: boolean): Promise<OrderSnapshot>;
 }
 
 export interface LipToolOptions {
@@ -62,7 +64,7 @@ export function buildLipMcpServer({ readOnly, shareContactDetails, workspace, re
         readOnly
           ? "This connection is read-only. To look at a restaurant's program or reward catalog, call lip_workspace_status or lip_list_rewards. lip_preview_program tries out a program without saving it, and needs a key with the operator role. Changes are made by a person in Admin."
           : "To set up or change a restaurant's program, call lip_workspace_status, then lip_preview_program, then lip_draft_program. To inspect or safely add a reward without replacing the whole program, call lip_list_rewards and lip_add_reward_draft. Publishing is always done by a person in Admin.",
-        "For questions about guests, call lip_guests_worth_a_look, lip_guest, lip_week_summary and lip_list_issued_rewards. lip_preview_gift_payload previews issued-reward payloads without issuing or sending anything. They only read. No tool sends a message or changes a guest's points or rewards; the owner does that in Admin. Marketing may go only to guests whose marketing answer is yes, and only by email when it is by email only.",
+        "For questions about guests, call lip_guests_worth_a_look, lip_guest, lip_week_summary and lip_list_issued_rewards. lip_preview_gift_payload previews issued-reward payloads without issuing or sending anything. For debugging orders or reward eligibility, call lip_order_ledger and lip_explain_order. They only read. No tool sends a message or changes a guest's points or rewards; the owner does that in Admin. Marketing may go only to guests whose marketing answer is yes, and only by email when it is by email only.",
         GUEST_TEXT_NOTICE,
         "Use lip_index and lip_read_doc before implementing loyalty features.",
         "OpenRegulars is a transaction protocol — customer auth lives in the app BFF, not OpenRegulars.",
@@ -196,6 +198,17 @@ export function buildLipMcpServer({ readOnly, shareContactDetails, workspace, re
   );
 
   registerRewardReadTools(server, () => workspace().listRewards());
+
+  registerOrderTools(
+    server,
+    { shareContactDetails, refs },
+    async () => {
+      const ws = workspace();
+      return ws.orders
+        ? ws.orders(shareContactDetails)
+        : parseOrderSnapshot(await ws.guests(shareContactDetails), shareContactDetails);
+    }
+  );
 
   // Every tool that changes something is registered below this line, so read-only mode leaves it out.
   if (readOnly) return server;
